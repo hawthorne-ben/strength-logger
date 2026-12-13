@@ -6,3 +6,4 @@ local.properties
 android/templates/
 .kotlin/
 *.apk
+.DS_Store
