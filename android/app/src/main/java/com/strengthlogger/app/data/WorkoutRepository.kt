@@ -138,10 +138,11 @@ class WorkoutRepository(
     suspend fun clearWaitingUploads() = dao.clearWaitingUploads()
     suspend fun saveUpload(upload: StravaUpload) = dao.update(upload)
 
-    /** Starts from scratch, unless it is already on its way or has arrived. */
+    /** Carries on from where it failed, if it did. Does nothing if it is on its way or has arrived. */
     suspend fun queueUpload(sessionId: String): Unit = db.withTransaction {
         val old = dao.upload(sessionId)
-        if (old == null || old.error != null) dao.upsert(StravaUpload(sessionId))
+        if (old == null) dao.upsert(StravaUpload(sessionId))
+        else if (old.error != null) dao.update(old.copy(finished = false, error = null))
     }
 
     // ---- Backup ----

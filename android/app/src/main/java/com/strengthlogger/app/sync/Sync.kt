@@ -167,7 +167,7 @@ class Sync(
             }
             if (status.error?.contains("duplicate") == true) {
                 // Perhaps recorded by another app, so leave that one alone.
-                step { upload.copy(finished = true, error = "Strava already has an activity at that time.") }
+                step { upload.copy(uploadId = null, finished = true, error = "Strava already has an activity at that time.") }
                 return
             }
             if (status.activityId == null && status.error == null) throw IOException("Strava is still working on it.")
@@ -176,8 +176,23 @@ class Sync(
         if (upload.activityId == null) {
             step { upload.copy(activityId = strava.create(workout.name, workout.fullDescription, workout.startLocal, workout.elapsedSec)) }
         }
-        strava.mute(upload.activityId!!)
-        step { upload.copy(finished = true, error = null) }
+        val problem = mute(upload.activityId!!)
+        step { upload.copy(finished = true, error = problem?.let { "It's on Strava, but couldn't be kept out of feeds: $it" }) }
+    }
+
+    /** Strava can take a moment to find an activity it has only just made. Returns why it can't be done. */
+    private suspend fun mute(activityId: Long): String? {
+        var tries = 0
+        while (true) {
+            try {
+                strava.mute(activityId)
+                return null
+            } catch (e: ApiError) {
+                if (e.temporary) throw e
+                if (e.code != 404 || ++tries == 6) return e.message
+            }
+            delay(pollMs * tries)
+        }
     }
 
     // ---- Google Drive ----

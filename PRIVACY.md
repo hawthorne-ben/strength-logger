@@ -15,7 +15,9 @@ only the files it created itself. It uses this to:
 Google user data is used for nothing else, and is not shared with anyone.
 
 **Strava, only if you connect it.** Workouts you finish after connecting, and older ones you choose to send, are uploaded
-to your own Strava account with their sets, times and weights. The app does not read your other activities.
+to your own Strava account with their sets, times and weights. Strava only lets an app
+hide activities it can see, so the app also asks to read your activities. It uses that only for the ones it uploaded,
+and does not read your others.
 
 **Stopping.** Disconnect either service in the app at any time. To withdraw access fully, also remove the app in your
 [Google account](https://myaccount.google.com/connections) or [Strava settings](https://www.strava.com/settings/apps).

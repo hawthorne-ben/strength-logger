@@ -20,7 +20,9 @@ class Strava(
     private val lock = Mutex()
 
     val configured get() = clientId.isNotBlank() && clientSecret.isNotBlank()
-    val connected get() = configured && prefs.contains(REFRESH)
+    val connected get() = configured && prefs.contains(REFRESH) && granted(prefs.getString(GRANTED, null))
+
+    private fun granted(scopes: String?) = scopes.orEmpty().split(",", " ").containsAll(SCOPES)
 
     /** Opens in the Strava app if it is installed, otherwise in the browser. */
     fun authorizeUrl(): String {
@@ -31,7 +33,7 @@ class Strava(
             .appendQueryParameter("redirect_uri", REDIRECT)
             .appendQueryParameter("response_type", "code")
             .appendQueryParameter("approval_prompt", "auto")
-            .appendQueryParameter("scope", "read,$SCOPE")
+            .appendQueryParameter("scope", "read,${SCOPES.joinToString(",")}")
             .appendQueryParameter("state", state)
             .build().toString()
     }
@@ -43,10 +45,14 @@ class Strava(
         if (expected == null || redirect.getQueryParameter("state") != expected) return
         prefs.edit { remove(STATE) }
         val code = redirect.getQueryParameter("code") ?: throw SignInNeeded("Strava wasn't connected.")
-        if (SCOPE !in redirect.getQueryParameter("scope").orEmpty().split(",", " ")) {
-            throw SignInNeeded("Strava was connected without permission to upload. Connect again and leave that box ticked.")
+        val scopes = redirect.getQueryParameter("scope")
+        if (!granted(scopes)) {
+            throw SignInNeeded("Strava needs all the boxes ticked: to upload workouts, and to find them again to keep them out of feeds.")
         }
-        lock.withLock { save(tokenRequest("grant_type" to "authorization_code", "code" to code).orThrow().json()) }
+        lock.withLock {
+            prefs.edit { putString(GRANTED, scopes) }
+            save(tokenRequest("grant_type" to "authorization_code", "code" to code).orThrow().json())
+        }
     }
 
     suspend fun disconnect() {
@@ -76,7 +82,12 @@ class Strava(
     class UploadStatus(val activityId: Long?, val error: String?)
 
     suspend fun uploadStatus(uploadId: Long): UploadStatus {
-        val reply = call("GET", "/uploads/$uploadId").json()
+        val reply = try {
+            call("GET", "/uploads/$uploadId").json()
+        } catch (e: ApiError) {
+            if (e.code != 404) throw e
+            return UploadStatus(null, null)  // so new that Strava can't find it yet
+        }
         return UploadStatus(
             reply.optLong("activity_id").takeIf { it > 0 },
             if (reply.isNull("error")) null else reply.getString("error"),
@@ -94,7 +105,13 @@ class Strava(
 
     /** Keeps it out of followers' feeds. It still counts towards streaks, which "only me" would not. */
     suspend fun mute(activityId: Long) {
-        call("PUT", "/activities/$activityId", Body.form("hide_from_home" to true, "visibility" to VISIBILITY))
+        try {
+            call("PUT", "/activities/$activityId", Body.form("hide_from_home" to true, "visibility" to VISIBILITY))
+        } catch (e: ApiError) {
+            if (e.code !in listOf(400, 403, 422)) throw e
+            // Visibility can only be narrowed, and the user's own default may be narrower already.
+            call("PUT", "/activities/$activityId", Body.form("hide_from_home" to true))
+        }
     }
 
     private suspend fun call(method: String, path: String, body: Body? = null): Reply {
@@ -136,7 +153,9 @@ class Strava(
     companion object {
         /** Strava allows any link on localhost. Must match the intent filter in the manifest. */
         const val REDIRECT = "strengthlogger://localhost/strava"
-        private const val SCOPE = "activity:write"
+        /** An app can only edit activities it can see, and without reading it can't see its own unless they are public. */
+        private val SCOPES = listOf("activity:write", "activity:read_all")
+        private const val GRANTED = "granted"
         private const val SPORT = "WeightTraining"
         private const val VISIBILITY = "followers_only"
         private const val ACCESS = "access"

@@ -211,7 +211,7 @@ class ScreenTest {
         ui.onNodeWithText("Start a new one").performClick()
         ui.waitUntilExactlyOneExists(hasText("Last backup", substring = true), 5000)
         val state = Uri.parse(strava.authorizeUrl()).getQueryParameter("state")
-        sync.finishStrava(Uri.parse("${Strava.REDIRECT}?state=$state&code=c&scope=read,activity:write"))
+        sync.finishStrava(Uri.parse("${Strava.REDIRECT}?state=$state&code=c&scope=read,activity:write,activity:read_all"))
         ui.waitUntilExactlyOneExists(hasText("Connected.", substring = true), 5000)
         picture("${look}_11_connected")
         sites.stop()

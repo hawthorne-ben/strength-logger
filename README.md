@@ -71,7 +71,7 @@ as the privacy policy, and `github.com` as the authorised domain. Leave the logo
 What they do:
 
 - A workout goes to Strava about two minutes after it is finished, so sets still on the watch can arrive first. Only workouts finished after connecting are sent. Older ones have "Send to Strava" in their menu.
-- On Strava they are visible to followers only and muted, so they stay out of feeds. Later edits in the app are not sent.
+- On Strava they are visible to followers only and muted, so they stay out of feeds. That needs the permission to read activities too. If your own default audience is Only You, they stay that way, as apps can't widen it. Later edits in the app are not sent.
 - Strava only takes exercises it has a name for, listed in `sync/StravaWorkout.kt`. Your own exercises go in the description.
 - The backup is one SQLite file, `Strength Logger/strength.db`, updated after changes. You can open it with DuckDB or Python.
 - Connecting on a new phone offers to restore that file. Restoring only adds what is missing.

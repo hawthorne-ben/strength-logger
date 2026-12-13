@@ -135,7 +135,7 @@ class SyncTest {
     private fun state(url: String) = Uri.parse(url).getQueryParameter("state")
 
     private suspend fun connect() =
-        strava.finishConnecting(Uri.parse("${Strava.REDIRECT}?state=${state(strava.authorizeUrl())}&code=c&scope=read,activity:write"))
+        strava.finishConnecting(Uri.parse("${Strava.REDIRECT}?state=${state(strava.authorizeUrl())}&code=c&scope=read,activity:write,activity:read_all"))
 
     /** Two bench sets, a warm-up and an exercise of the user's own. Returns its id. */
     private suspend fun workout(): String {
@@ -154,9 +154,9 @@ class SyncTest {
     @Test fun connectingToStrava() = runBlocking {
         val url = Uri.parse(strava.authorizeUrl())
         assertEquals("strengthlogger://localhost/strava", url.getQueryParameter("redirect_uri"))
-        strava.finishConnecting(Uri.parse("${Strava.REDIRECT}?state=someone-else&code=c&scope=activity:write"))
+        strava.finishConnecting(Uri.parse("${Strava.REDIRECT}?state=someone-else&code=c&scope=activity:write,activity:read_all"))
         assertFalse("not something we asked for", strava.connected)
-        val refused = runCatching { strava.finishConnecting(Uri.parse("${Strava.REDIRECT}?state=${state("$url")}&code=c&scope=read")) }
+        val refused = runCatching { strava.finishConnecting(Uri.parse("${Strava.REDIRECT}?state=${state("$url")}&code=c&scope=read,activity:write")) }
         assertTrue(refused.exceptionOrNull() is SignInNeeded)
         assertFalse(strava.connected)
         connect()
@@ -234,6 +234,36 @@ class SyncTest {
         assertFalse(problem.strava.connected)
     }
 
+    @Test fun stravaNeedsAMomentToFindWhatItMade() = runBlocking {
+        connect()
+        val id = workout()
+        val missing = """{"message":"Record Not Found"}"""
+        sites.answer("GET /api/v3/uploads/7000000001", 404, missing)
+        repeat(2) { sites.answer("PUT /api/v3/activities/9000000001", 404, missing) }
+        assertTrue(sync.run())
+        assertEquals(StravaUpload(id, 7000000001, 9000000001, finished = true), repo.upload(id))
+
+        val stuck = workout()
+        repeat(6) { sites.answer("PUT /api/v3/activities/9000000001", 404, missing) }
+        assertTrue(sync.run())
+        assertTrue(repo.upload(stuck)!!.error!!.startsWith("It's on Strava, but"))
+        repo.queueUpload(stuck)
+        assertTrue(sync.run())
+        assertNull(repo.upload(stuck)!!.error)
+        assertEquals("sent once each", 2, sites.made("POST /api/v3/uploads").size)
+    }
+
+    /** As saved by 0.2.0, which gave up at the first 404. */
+    @Test fun finishesAnUploadThatWasGivenUpOn() = runBlocking {
+        connect()
+        val id = workout()
+        repo.saveUpload(StravaUpload(id, uploadId = 7000000001, finished = true, error = "Strava said no: 404"))
+        repo.queueUpload(id)
+        assertTrue(sync.run())
+        assertEquals(StravaUpload(id, 7000000001, 9000000001, finished = true), repo.upload(id))
+        assertEquals(0, sites.made("POST /api/v3/uploads").size)
+    }
+
     @Test fun everyBuiltInExerciseHasAStravaName() =
         assertEquals(ExerciseLibrary.builtIn.map { it.name }.toSet(), STRAVA_EXERCISES.keys)
 
@@ -251,7 +281,7 @@ class SyncTest {
         val id = workout()
         sync.enqueue()
         assertEquals("nothing is connected", 0, scheduled.size)
-        val back = "${Strava.REDIRECT}?state=${state(sync.stravaUrl())}&code=c&scope=read,activity:write"
+        val back = "${Strava.REDIRECT}?state=${state(sync.stravaUrl())}&code=c&scope=read,activity:write,activity:read_all"
         sync.finishStrava(Uri.parse(back)).join()
         sync.send(id).join()
         assertEquals(listOf(0L, 0L), scheduled.toList())
