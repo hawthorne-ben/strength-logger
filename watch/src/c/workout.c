@@ -135,37 +135,23 @@ bool workout_start_active(void) {
 
 void workout_cancel_start(void) { set_start(0); }
 
-static bool is_warmup(const SetInfo *set) { return strncmp(set->label, "Set ", 4) != 0; }
-
-static bool follows(const SetInfo *set) {
-  return strcmp(set->name, s_sets[0].name) == 0 && is_warmup(set) == is_warmup(&s_sets[0]);
-}
-
 static void edited(void) {
   s_meta.edit_pending = true;
   save_sets();
   save_meta();
 }
 
+static int32_t clamp(int32_t value, int32_t max) { return value < 0 ? 0 : value > max ? max : value; }
+
 void workout_change_weight(int32_t by) {
   if (!s_meta.set_count) return;
-  int32_t old = s_sets[0].weight, new = old + by;
-  if (new < 0) new = 0;
-  if (new > 999900) new = 999900;
-  for (int i = s_meta.set_count - 1; i >= 0; i--) {
-    if (i == 0 || (follows(&s_sets[i]) && s_sets[i].weight == old)) s_sets[i].weight = new;
-  }
+  s_sets[0].weight = clamp(s_sets[0].weight + by, 999900);
   edited();
 }
 
 void workout_change_reps(int by) {
   if (!s_meta.set_count) return;
-  int old = s_sets[0].reps, new = old + by;
-  if (new < 0) new = 0;
-  if (new > 999) new = 999;
-  for (int i = s_meta.set_count - 1; i >= 0; i--) {
-    if (i == 0 || (follows(&s_sets[i]) && s_sets[i].reps == old)) s_sets[i].reps = new;
-  }
+  s_sets[0].reps = clamp(s_sets[0].reps + by, 999);
   edited();
 }
 

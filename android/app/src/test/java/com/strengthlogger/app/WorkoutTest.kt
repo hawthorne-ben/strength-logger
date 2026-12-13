@@ -98,7 +98,7 @@ class WorkoutTest {
         startPushDay()
         val (a, b, c) = sets()
         repo.setNumbers(b.id, 140.0, 8)
-        assertEquals("later sets follow, earlier ones don't", listOf(135.0, 140.0, 140.0), sets().take(3).map { it.weightLb })
+        assertEquals("only that set", listOf(135.0, 140.0, 135.0), sets().take(3).map { it.weightLb })
         repo.complete(a.id, at = 1050, reps = 6)
         assertEquals("a missed rep doesn't lower the plan", listOf(6, 8, 8), sets().take(3).map { it.reps })
         repo.setNumbers(a.id, 500.0, 1)
@@ -141,17 +141,15 @@ class WorkoutTest {
         assertEquals(listOf("Bench", "Dips", "Dips", "Press", "Press"), names())
     }
 
-    @Test fun newNumbersCarryToMatchingSetsOnly() = runBlocking {
+    @Test fun newNumbersChangeOneSetOnly() = runBlocking {
         repo.start(null)
-        repo.edit { it + plan("Bench", 135.0, 8, 8, 8, 8) }
-        repo.edit { it.withNumbers(it[3].id, weightLb = 115.0) }       // a lighter back-off set
-        repo.edit { it.withWarmup(it[0].id, true) }
-        repo.edit { it.withNumbers(it[1].id, weightLb = 145.0, reps = 6) }
-        assertEquals(listOf(135.0, 145.0, 145.0, 115.0), sets().map { it.weightLb })
-        assertEquals(listOf(8, 6, 6, 6), sets().map { it.reps })
-        repo.complete(sets()[1].id)
-        repo.edit { it.withNumbers(it[1].id, reps = 5) }               // correcting a done set
-        assertEquals(listOf(8, 5, 6, 6), sets().map { it.reps })
+        repo.edit { it + plan("Bench", 135.0, 8, 8, 8) }
+        repo.edit { it.withNumbers(it[0].id, weightLb = 145.0) }
+        repo.edit { it.withNumbers(it[1].id, reps = 6) }
+        assertEquals(listOf(145.0 to 8, 135.0 to 6, 135.0 to 8), sets().map { it.weightLb to it.reps })
+        repo.setNumbers(sets()[0].id, 155.0, 4)  // from the watch
+        repo.complete(sets()[0].id, reps = 3)
+        assertEquals(listOf(155.0 to 3, 135.0 to 6, 135.0 to 8), sets().map { it.weightLb to it.reps })
     }
 
     @Test fun setRemovedOnPhoneButDoneOnWatchIsKept() = runBlocking {

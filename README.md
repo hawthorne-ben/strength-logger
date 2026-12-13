@@ -27,7 +27,7 @@ Select does whatever its icon shows: start the set, finish it, then confirm the 
 
 - Finishing a set starts the rest at once, so time spent confirming doesn't count.
 - The rest counts down to a suggested target, then turns red and counts on until the next set starts.
-- An edited weight or rep goal carries over to later sets that had the same number. A missed rep doesn't.
+- Edits change only the set you are on, as in a pyramid one set says nothing about the next.
 - Up to five finished sets are kept on the watch while the phone is out of range, and sent when it is back.
   A push from the phone carries four sets, so that is how far you can get without it.
 
@@ -74,7 +74,7 @@ Keys are in `watch/package.json` and mirrored in `WatchProtocol.kt`.
 The feature set follows what Strong and Hevy have in common:
 
 - Sets are edited in place, next to what you did last time. Tap "Last time" to copy it. Tap a set's number to mark it as a warm-up or remove it.
-- A new weight or rep count carries down to the following sets that had the same number.
+- A new weight or rep count changes only that set.
 - Warm-ups are left out of volume and records.
 - One-rep maxes are Epley estimates, with reps capped at 12.
 - A record means beating every earlier workout, so the first time doing an exercise never counts.

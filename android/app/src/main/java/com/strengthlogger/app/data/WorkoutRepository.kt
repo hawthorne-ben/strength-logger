@@ -75,18 +75,17 @@ class WorkoutRepository(
     suspend fun cancelStart(setId: String) = dao.setStart(setId, null)
 
     /**
-     * Changes a set still to do, in any workout, and the sets that follow it. Does
-     * nothing once it is done, so a message sent twice can't undo a later correction.
+     * Changes a set still to do, in any workout. Does nothing once it is done, so a
+     * message sent twice can't undo a later correction.
      */
     suspend fun setNumbers(setId: String, weightLb: Double, reps: Int): Unit = db.withTransaction {
         val set = dao.setNow(setId)?.takeIf { !it.done } ?: return@withTransaction
-        val before = if (set.removed) listOf(set) else dao.setsNow(set.sessionId)
-        dao.updateSets(before.withNumbers(setId, weightLb, reps).filter { it !in before })
+        dao.updateSets(listOf(set.copy(weightLb = weightLb, reps = reps)))
     }
 
     /**
      * Marks a set done, which starts the rest after it. [startedAt] fills in a start we
-     * never heard about. [reps] is what was managed, so unlike a new plan, later sets don't follow it.
+     * never heard about. [reps] is what was managed, if it was corrected.
      */
     suspend fun complete(setId: String, at: Long = nowSec(), startedAt: Long? = null, reps: Int? = null) {
         dao.complete(setId, at, startedAt?.takeIf { it <= at }, reps)

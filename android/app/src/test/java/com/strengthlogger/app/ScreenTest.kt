@@ -79,7 +79,7 @@ class ScreenTest {
             listOf(125.0, 130.0, 130.0, 135.0, 140.0, 140.0, 145.0, 150.0, 155.0).forEachIndexed { i, lb ->
                 now = today - (63 - 7 * i) * 86_400L
                 repo.start("push")
-                repo.edit { it.withNumbers(it[0].id, weightLb = lb).let { s -> s.withNumbers(s[3].id, weightLb = 85.0 + i) } }
+                repo.edit { it.mapIndexed { n, set -> set.copy(weightLb = if (n < 3) lb else 85.0 + i) } }
                 val start = now
                 now += 3000
                 val short = i % 2 == 1  // rests, which cost a rep or so
@@ -110,7 +110,7 @@ class ScreenTest {
         ui.onNodeWithText("Finish set").performClick()
         ui.waitUntilExactlyOneExists(hasText("1/5 sets  ·  1,320 lb", substring = true), 5000)
         ui.waitUntilExactlyOneExists(hasText("Start set"), 5000)
-        runBlocking { assertEquals(listOf(165.0, 165.0, 165.0, 95.0, 95.0), repo.activeNow()!!.sets.map { it.weightLb }) }
+        runBlocking { assertEquals(listOf(165.0, 155.0, 155.0, 95.0, 95.0), repo.activeNow()!!.sets.map { it.weightLb }) }
         ui.mainClock.advanceTimeBy(2000)
         ui.onNodeWithText("165 × 8", substring = true).assertExists()
         picture("${look}_2_session")
@@ -120,8 +120,8 @@ class ScreenTest {
         ui.waitUntilExactlyOneExists(hasText("Tap one to use", substring = true), 5000)
         ui.onNodeWithText("lb × 5").performClick()
         ui.waitUntilExactlyOneExists(hasText("1/5 sets", substring = true), 5000)
-        ui.waitUntil(5000) { runBlocking { repo.activeNow()!!.sets.map { it.reps } == listOf(8, 5, 5, 10, 10) } }
-        runBlocking { repo.edit { it.withNumbers(it[1].id, 165.0, 8) } }
+        ui.waitUntil(5000) { runBlocking { repo.activeNow()!!.sets.map { it.reps } == listOf(8, 5, 8, 10, 10) } }
+        runBlocking { repo.edit { it.withNumbers(it[1].id, 165.0, 8).withNumbers(it[2].id, 165.0, 8) } }
 
         ui.onNodeWithText("Add exercise").performScrollTo().performClick()
         ui.onNode(hasSetTextAction()).performTextInput("cable")

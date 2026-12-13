@@ -27,22 +27,9 @@ fun List<SessionSet>.withoutSet(setId: String) = filter { it.id != setId }
 /** Drops what is left of an exercise. Sets already done are kept. */
 fun List<SessionSet>.withoutExercise(groupId: String) = filter { it.groupId != groupId || it.done }
 
-/**
- * Changes a set. Sets after it in the same exercise that had the same numbers
- * and are still to do follow along, so a new weight is typed once.
- */
-fun List<SessionSet>.withNumbers(setId: String, weightLb: Double? = null, reps: Int? = null): List<SessionSet> {
-    val at = indexOfFirst { it.id == setId }
-    if (at < 0) return this
-    val old = this[at]
-    return mapIndexed { i, s ->
-        val follows = !old.done && i > at && s.groupId == old.groupId && s.warmup == old.warmup && !s.done
-        var out = s
-        if (weightLb != null && (i == at || follows && s.weightLb == old.weightLb)) out = out.copy(weightLb = weightLb)
-        if (reps != null && (i == at || follows && s.reps == old.reps)) out = out.copy(reps = reps)
-        out
-    }
-}
+/** Changes one set only. In a pyramid, one set's numbers say nothing about the next. */
+fun List<SessionSet>.withNumbers(setId: String, weightLb: Double? = null, reps: Int? = null) =
+    map { if (it.id == setId) it.copy(weightLb = weightLb ?: it.weightLb, reps = reps ?: it.reps) else it }
 
 fun List<SessionSet>.withWarmup(setId: String, warmup: Boolean) =
     map { if (it.id == setId) it.copy(warmup = warmup) else it }

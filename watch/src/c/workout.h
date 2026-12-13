@@ -46,8 +46,7 @@ time_t workout_set_start(void);         // when the active set was started, or 0
 bool workout_start_active(void);        // ends the rest
 void workout_cancel_start(void);        // the rest carries on
 
-// Changes the active set. Later sets of the exercise that had the same number
-// follow along, as they do on the phone.
+// Changes the active set only.
 void workout_change_weight(int32_t by);
 void workout_change_reps(int by);
 
