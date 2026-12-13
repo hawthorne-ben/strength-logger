@@ -15,6 +15,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.strengthlogger.app.App
 import com.strengthlogger.app.data.StravaUpload
+import com.strengthlogger.app.data.TemplateWithSets
 import com.strengthlogger.app.data.WorkoutRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -68,6 +69,8 @@ class Sync(
     private val prefs: SharedPreferences,
     private val scope: CoroutineScope,
     private val pollMs: Long = 1500,
+    /** Templates a backup may replace. */
+    private val replaceable: (TemplateWithSets) -> Boolean = { false },
     /** Arranges for [run] to be called after so many seconds. */
     private val schedule: (Long) -> Unit,
 ) {
@@ -201,7 +204,7 @@ class Sync(
         val backup = found ?: return@launch
         driveState.update { it.copy(busy = true, problem = null) }
         val problem = attempt {
-            repository.restore(context, drive.download(backup.id))
+            repository.restore(context, drive.download(backup.id), replaceable)
             turnOn(backup.id)
         }
         driveState.update { it.copy(busy = false, found = found?.modifiedAt, problem = problem) }

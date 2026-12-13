@@ -202,7 +202,7 @@ class ScreenTest {
         picture("${look}_7_template")
 
         ui.onNodeWithContentDescription("Back").performClick()
-        ui.onNodeWithText("Strava and Google Drive").performScrollTo().performClick()
+        ui.onNodeWithText("Backup and Strava").performScrollTo().performClick()
         ui.waitUntilExactlyOneExists(hasText("streak", substring = true), 5000)
         picture("${look}_10_connections")
         sites.driveFile = ByteArray(1)

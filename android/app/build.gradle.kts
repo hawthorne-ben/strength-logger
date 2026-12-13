@@ -39,6 +39,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    // templates.txt in here is built into the app. Kept out of git, as it is personal.
+    androidResources.ignoreAssetsPatterns += "!*.csv"
+    sourceSets["main"].assets.srcDir(rootProject.file("templates"))
     buildFeatures { compose = true; buildConfig = true }
     testOptions { unitTests.isIncludeAndroidResources = true }
 }

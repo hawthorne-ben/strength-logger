@@ -23,6 +23,7 @@ import com.strengthlogger.app.data.ExerciseLibrary
 import com.strengthlogger.app.data.Phase
 import com.strengthlogger.app.data.phase
 import com.strengthlogger.app.data.Stats
+import com.strengthlogger.app.data.TemplateFile
 import com.strengthlogger.app.data.WorkoutRepository
 import com.strengthlogger.app.sync.Sync
 import com.strengthlogger.app.watch.WatchLink
@@ -77,7 +78,7 @@ fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, 
                         "done" -> WorkoutDetail(arg, true, stats, templates, connections, sync, repository, write, nav)
                         "past" -> WorkoutDetail(arg, false, stats, templates, connections, sync, repository, write, nav)
                         "exercise" -> ExerciseDetail(arg, stats, active, nav, repository, write)
-                        "connections" -> ConnectionsScreen(connections, sync, nav)
+                        "connections" -> ConnectionsScreen(connections, sync, { TemplateFile.write(templates, custom) }, nav)
                         else -> Scaffold(
                             contentWindowInsets = WindowInsets(0),
                             bottomBar = {

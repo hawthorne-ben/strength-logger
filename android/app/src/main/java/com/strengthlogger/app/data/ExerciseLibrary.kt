@@ -24,8 +24,8 @@ object ExerciseLibrary {
         "Hamstrings" to "Romanian Deadlift, Dumbbell Romanian Deadlift, Stiff-Leg Deadlift, Lying Leg Curl, " +
             "Seated Leg Curl, Nordic Curl, Good Morning, Single-Leg Romanian Deadlift",
         "Glutes" to "Hip Thrust, Glute Bridge, Sumo Deadlift, Cable Pull-Through, Cable Kickback, Hip Abduction, Hip Adduction",
-        "Calves" to "Standing Calf Raise, Seated Calf Raise, Leg Press Calf Raise, Single-Leg Calf Raise",
-        "Core" to "Hanging Leg Raise, Captain's Chair Leg Raise, Cable Crunch, Crunch, Sit-Up, Decline Sit-Up, " +
+        "Calves" to "Standing Calf Raise, Seated Calf Raise, Leg Press Calf Raise, Single-Leg Calf Raise, Tibialis Raise",
+        "Core" to "Hanging Leg Raise, Hanging Knee Raise, Captain's Chair Leg Raise, Cable Crunch, Crunch, Sit-Up, Decline Sit-Up, " +
             "Russian Twist, Ab Wheel Rollout, Pallof Press, Cable Woodchop",
         "Full body" to "Trap Bar Deadlift, Power Clean, Clean and Jerk, Snatch, Thruster, Kettlebell Swing, Burpee",
     ).flatMap { (muscle, names) -> names.split(", ").map { Exercise(it, muscle) } }

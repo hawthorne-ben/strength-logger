@@ -46,7 +46,7 @@ update has to come from the same computer.
 
 ## Connecting Strava and Google Drive
 
-Both are optional. Set up either one, then sign in under "Strava and Google Drive" on the app's home screen.
+Both are optional. Set up either one, then sign in under "Backup and Strava" on the app's home screen.
 
 **Strava** needs a client ID and secret, and Strava only gives those to subscribers.
 
@@ -76,6 +76,20 @@ What they do:
 - The backup is one SQLite file, `Strength Logger/strength.db`, updated after changes. You can open it with DuckDB or Python.
 - Connecting on a new phone offers to restore that file. Restoring only adds what is missing.
 - Without a network, both wait and try again.
+
+## Building in your templates
+
+Put them in `android/templates/templates.txt`, which git ignores, and they are on the phone after the next install:
+
+    # Push day
+    Bench Press: 45 x 10 warm-up, 3 sets of 135 x 8, 140 x 6
+    Push-Up: 2 sets of 15
+    Sled Drag [Quads]: 90 x 20
+
+- Use the names in `data/ExerciseLibrary.kt`. Any other name becomes an exercise of your own, filed under the muscle in brackets.
+- Changes made on the phone win. A template is only updated from the file if you haven't edited it, and a deleted one stays deleted until its part of the file changes.
+- "Share" under "Backup and Strava" gives you the phone's templates in the same format. They are also part of the Google Drive backup.
+- `./gradlew testDebugUnitTest` checks the file. If the app can't read it, it says which line is wrong and loads none of it.
 
 ## Test
 

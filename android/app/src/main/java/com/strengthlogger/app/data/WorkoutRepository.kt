@@ -41,6 +41,7 @@ class WorkoutRepository(
     // ---- Templates and exercises ----
 
     suspend fun template(id: String) = dao.template(id)
+    suspend fun templatesNow() = dao.allTemplates()
 
     suspend fun saveTemplate(id: String, name: String, sets: List<SessionSet>) = db.withTransaction {
         dao.upsert(Template(id, name))
@@ -49,6 +50,8 @@ class WorkoutRepository(
     }
 
     suspend fun deleteTemplate(id: String) = dao.deleteTemplate(id)
+
+    suspend fun addMissingExercise(exercise: CustomExercise) { dao.insertNew(exercise) }
 
     suspend fun addCustomExercise(name: String, muscle: String) = dao.upsert(CustomExercise(name, muscle))
 
@@ -149,8 +152,11 @@ class WorkoutRepository(
         db.openHelper.writableDatabase.execSQL("VACUUM INTO ?", arrayOf(file.path))
     }
 
-    /** Adds whatever is in [backup] and not on the phone. Nothing on the phone is changed or removed. */
-    suspend fun restore(context: Context, backup: ByteArray) = withContext(Dispatchers.IO) {
+    /**
+     * Adds whatever is in [backup] and not on the phone. Nothing on the phone is changed or
+     * removed, except templates that are [replaceable].
+     */
+    suspend fun restore(context: Context, backup: ByteArray, replaceable: (TemplateWithSets) -> Boolean = { false }) = withContext(Dispatchers.IO) {
         require(backup.decodeToString(0, minOf(15, backup.size)) == "SQLite format 3") { "that isn't a backup" }
         val name = "restore.db"
         context.deleteDatabase(name)
@@ -163,7 +169,10 @@ class WorkoutRepository(
             val exercises = old.allCustomExercises()
             val uploads = old.allFinishedUploads()
             db.withTransaction {
-                templates.forEach { if (dao.insertNew(it.template) >= 0) dao.insertTemplateSets(it.rows) }
+                templates.forEach {
+                    dao.template(it.template.id)?.takeIf(replaceable)?.let { mine -> dao.deleteTemplate(mine.template.id) }
+                    if (dao.insertNew(it.template) >= 0) dao.insertTemplateSets(it.rows)
+                }
                 sessions.forEach { if (dao.insertNew(it.session) >= 0) dao.insertSets(it.sets) }
                 exercises.forEach { dao.insertNew(it) }
                 uploads.forEach { dao.insertNew(it) }

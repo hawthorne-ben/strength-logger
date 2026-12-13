@@ -1,7 +1,9 @@
 package com.strengthlogger.app
 
 import android.app.Application
+import android.widget.Toast
 import com.strengthlogger.app.data.AppDatabase
+import com.strengthlogger.app.data.BuiltInTemplates
 import com.strengthlogger.app.data.WorkoutRepository
 import com.strengthlogger.app.sync.Drive
 import com.strengthlogger.app.sync.GoogleAuth
@@ -18,6 +20,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class Writer(scope: CoroutineScope) {
     private val jobs = Channel<suspend () -> Unit>(Channel.UNLIMITED)
@@ -45,7 +48,15 @@ class App : Application() {
         val strava = Strava(getSharedPreferences("strava", MODE_PRIVATE), BuildConfig.STRAVA_CLIENT_ID, BuildConfig.STRAVA_CLIENT_SECRET)
         val auth = GoogleAuth(this)
         repository = WorkoutRepository(AppDatabase.builder(this, "strength.db").build(), toStrava = { strava.connected })
-        sync = Sync(this, repository, strava, Drive(auth), auth, getSharedPreferences("drive", MODE_PRIVATE), scope) { SyncWorker.schedule(this, it) }
+        val builtIn = BuiltInTemplates(repository, getSharedPreferences("templates", MODE_PRIVATE))
+        writer {
+            try {
+                if ("templates.txt" in assets.list("").orEmpty()) builtIn.load(assets.open("templates.txt").bufferedReader().use { it.readText() })
+            } catch (e: IllegalArgumentException) {
+                withContext(Dispatchers.Main) { Toast.makeText(this@App, "templates.txt, ${e.message}", Toast.LENGTH_LONG).show() }
+            }
+        }
+        sync = Sync(this, repository, strava, Drive(auth), auth, getSharedPreferences("drive", MODE_PRIVATE), scope, replaceable = builtIn::untouched) { SyncWorker.schedule(this, it) }
         // Whenever the history or a template changes, and once at the start in case that was missed.
         scope.launch {
             combine(repository.stats, repository.templates, repository.customExercises) { _, _, _ -> }.collectLatest {

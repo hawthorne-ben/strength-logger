@@ -24,7 +24,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 @Composable
-fun ConnectionsScreen(state: ConnectionsState, sync: Sync, nav: Navigator) {
+fun ConnectionsScreen(state: ConnectionsState, sync: Sync, templatesText: () -> String, nav: Navigator) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var connect by remember { mutableStateOf({}) }
@@ -86,6 +86,14 @@ fun ConnectionsScreen(state: ConnectionsState, sync: Sync, nav: Navigator) {
                     BoxButton("Disconnect") { sync.disconnectDrive() }
                 }
                 else -> BoxButton("Connect", solid = true) { connect() }
+            }
+        }
+
+        Service("Templates", "Your templates as plain text, to keep somewhere or to build into the app. The README has the details.", null) {
+            BoxButton("Share") {
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_SUBJECT, "templates.txt").putExtra(Intent.EXTRA_TEXT, templatesText())
+                context.startActivity(Intent.createChooser(send, null))
             }
         }
     }
