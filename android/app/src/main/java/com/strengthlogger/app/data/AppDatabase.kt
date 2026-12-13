@@ -1,0 +1,149 @@
+package com.strengthlogger.app.data
+
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Embedded
+import androidx.room.Insert
+import androidx.room.Query
+import androidx.room.Relation
+import androidx.room.RoomDatabase
+import androidx.room.Transaction
+import androidx.room.Update
+import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import kotlinx.coroutines.flow.Flow
+
+@Database(
+    entities = [Template::class, TemplateSet::class, Session::class, SessionSet::class, CustomExercise::class],
+    version = 2,
+)
+abstract class AppDatabase : RoomDatabase() {
+    abstract fun dao(): WorkoutDao
+
+    companion object {
+        /** Templates go from "3 sets of 8" to one row per set. Sets gain warm-ups and a start time, and lose their fixed rest. */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE Session ADD COLUMN templateId TEXT")
+                db.execSQL(
+                    "CREATE TABLE NewSet (id TEXT NOT NULL, sessionId TEXT NOT NULL, groupId TEXT NOT NULL, " +
+                        "position INTEGER NOT NULL, exercise TEXT NOT NULL, reps INTEGER NOT NULL, " +
+                        "weightLb REAL NOT NULL, startedAt INTEGER, completedAt INTEGER, removed INTEGER NOT NULL, " +
+                        "warmup INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(id), " +
+                        "FOREIGN KEY(sessionId) REFERENCES Session(id) ON UPDATE NO ACTION ON DELETE CASCADE)"
+                )
+                db.execSQL(
+                    "INSERT INTO NewSet (id, sessionId, groupId, position, exercise, reps, weightLb, completedAt, removed) " +
+                        "SELECT id, sessionId, groupId, position, exercise, reps, weightLb, completedAt, removed FROM SessionSet"
+                )
+                db.execSQL("DROP TABLE SessionSet")
+                db.execSQL("ALTER TABLE NewSet RENAME TO SessionSet")
+                db.execSQL("CREATE INDEX index_SessionSet_sessionId ON SessionSet (sessionId)")
+                db.execSQL("CREATE INDEX index_SessionSet_exercise ON SessionSet (exercise)")
+                db.execSQL(
+                    "CREATE TABLE CustomExercise (name TEXT NOT NULL, muscle TEXT NOT NULL, PRIMARY KEY(name))"
+                )
+                db.execSQL(
+                    "CREATE TABLE TemplateSet (id TEXT NOT NULL, templateId TEXT NOT NULL, groupId TEXT NOT NULL, " +
+                        "position INTEGER NOT NULL, exercise TEXT NOT NULL, reps INTEGER NOT NULL, " +
+                        "weightLb REAL NOT NULL, warmup INTEGER NOT NULL, PRIMARY KEY(id), " +
+                        "FOREIGN KEY(templateId) REFERENCES Template(id) ON UPDATE NO ACTION ON DELETE CASCADE)"
+                )
+                db.execSQL("CREATE INDEX index_TemplateSet_templateId ON TemplateSet (templateId)")
+                db.execSQL(
+                    "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 19) " +
+                        "INSERT INTO TemplateSet SELECT e.id || '-' || n.i, e.templateId, e.id, " +
+                        "e.position * 20 + n.i, e.name, e.reps, e.weightLb, 0 " +
+                        "FROM TemplateExercise e JOIN n ON n.i < e.sets"
+                )
+                db.execSQL("DROP TABLE TemplateExercise")
+            }
+        }
+    }
+}
+
+data class SessionWithSets(
+    @Embedded val session: Session,
+    @Relation(parentColumn = "id", entityColumn = "sessionId") val sets: List<SessionSet>,
+)
+
+data class TemplateWithSets(
+    @Embedded val template: Template,
+    @Relation(parentColumn = "id", entityColumn = "templateId") val rows: List<TemplateSet>,
+) {
+    val sets get() = rows.sortedBy { it.position }.map { it.toSet() }
+}
+
+@Dao
+interface WorkoutDao {
+    @Transaction
+    @Query("SELECT * FROM Template ORDER BY name COLLATE NOCASE")
+    fun templates(): Flow<List<TemplateWithSets>>
+
+    @Transaction
+    @Query("SELECT * FROM Template WHERE id = :id")
+    suspend fun template(id: String): TemplateWithSets?
+
+    @Upsert suspend fun upsert(template: Template)
+    @Insert suspend fun insertTemplateSets(sets: List<TemplateSet>)
+
+    @Query("DELETE FROM TemplateSet WHERE templateId = :templateId")
+    suspend fun clearTemplateSets(templateId: String)
+
+    @Query("DELETE FROM Template WHERE id = :id")
+    suspend fun deleteTemplate(id: String)
+
+    @Query("SELECT * FROM CustomExercise")
+    fun customExercises(): Flow<List<CustomExercise>>
+
+    @Upsert suspend fun upsert(exercise: CustomExercise)
+
+    @Query("SELECT * FROM Session WHERE finishedAt IS NULL ORDER BY startedAt DESC LIMIT 1")
+    fun activeSession(): Flow<Session?>
+
+    @Query("SELECT * FROM Session WHERE finishedAt IS NULL ORDER BY startedAt DESC LIMIT 1")
+    suspend fun activeSessionNow(): Session?
+
+    @Query("SELECT * FROM SessionSet WHERE sessionId = :sessionId AND NOT removed ORDER BY position")
+    fun sets(sessionId: String): Flow<List<SessionSet>>
+
+    @Query("SELECT * FROM SessionSet WHERE sessionId = :sessionId AND NOT removed ORDER BY position")
+    suspend fun setsNow(sessionId: String): List<SessionSet>
+
+    @Query("SELECT * FROM SessionSet WHERE id = :id")
+    suspend fun setNow(id: String): SessionSet?
+
+    @Transaction
+    @Query("SELECT * FROM Session WHERE finishedAt IS NOT NULL ORDER BY startedAt DESC")
+    fun finished(): Flow<List<SessionWithSets>>
+
+    @Insert suspend fun insert(session: Session)
+    @Update suspend fun update(session: Session)
+    @Insert suspend fun insertSets(sets: List<SessionSet>)
+    @Update suspend fun updateSets(sets: List<SessionSet>)
+
+    /** Does nothing if the set is already done, so a resent message is harmless. */
+    @Query(
+        "UPDATE SessionSet SET startedAt = COALESCE(:startedAt, startedAt), completedAt = :at, " +
+            "reps = COALESCE(:reps, reps), removed = 0 " +
+            "WHERE id = :setId AND completedAt IS NULL"
+    )
+    suspend fun complete(setId: String, at: Long, startedAt: Long?, reps: Int?): Int
+
+    @Query("UPDATE SessionSet SET startedAt = :at WHERE id = :setId AND completedAt IS NULL")
+    suspend fun setStart(setId: String, at: Long?)
+
+    /** Only one set can be under way. */
+    @Query(
+        "UPDATE SessionSet SET startedAt = NULL WHERE completedAt IS NULL AND id != :setId " +
+            "AND sessionId = (SELECT sessionId FROM SessionSet WHERE id = :setId)"
+    )
+    suspend fun clearOtherStarts(setId: String)
+
+    @Query("UPDATE SessionSet SET startedAt = NULL, completedAt = NULL WHERE id = :setId")
+    suspend fun uncomplete(setId: String)
+
+    @Query("DELETE FROM Session WHERE id = :id")
+    suspend fun deleteSession(id: String)
+}

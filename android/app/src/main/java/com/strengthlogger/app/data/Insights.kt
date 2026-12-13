@@ -1,0 +1,92 @@
+package com.strengthlogger.app.data
+
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
+import kotlin.math.sqrt
+
+/** The smallest jump worth suggesting: 5 lb, or 2.5 lb for light weights. */
+private fun step(lb: Double) = if (lb < 50) 2.5 else 5.0
+
+private fun perRepMax(reps: Int) = SessionSet(groupId = "", exercise = "", reps = reps, weightLb = 1.0).oneRepMax()
+
+data class RepMax(val reps: Int, val weightLb: Double)
+
+/** What a one-rep max suggests for more reps, rounded to weights you can load. */
+fun repMaxes(oneRepMax: Double): List<RepMax> = listOf(3, 5, 8, 10).map { reps ->
+    val lb = oneRepMax / perRepMax(reps)
+    RepMax(reps, (lb / step(lb)).roundToLong() * step(lb))
+}
+
+/** [reached] means a set in this workout already is the best one. */
+data class RecordTarget(val weightLb: Double, val reps: Int, val reached: Boolean)
+
+/**
+ * The nearest set that would be a record, judged the same way as [Stats.records].
+ * Stays at the planned weight if a rep or two more would do it, and otherwise adds weight.
+ */
+fun Stats.target(group: List<SessionSet>): RecordTarget? {
+    val best = days(group.first().exercise).mapNotNull { it.best }
+    if (best.isEmpty()) return null
+    val bestMax = best.maxOf { it.oneRepMax() }
+    val bestReps = best.maxOf { it.reps }
+    val today = ExerciseDay(Session(name = "", startedAt = 0), group).best
+    val planned = group.firstOrNull { !it.done && !it.warmup }
+
+    if (bestMax == 0.0) {
+        if (today != null && today.weightLb == 0.0 && today.reps > bestReps) return RecordTarget(0.0, today.reps, true)
+        return if (planned != null && planned.weightLb == 0.0) RecordTarget(0.0, bestReps + 1, false) else null
+    }
+    val toBeat = bestMax + 0.01
+    if (today != null && today.oneRepMax() > toBeat) return RecordTarget(today.weightLb, today.reps, true)
+    if (planned == null || planned.weightLb <= 0 || planned.reps < 1) return null
+    val most = minOf(planned.reps + 2, 12)
+    (1..most).firstOrNull { planned.weightLb * perRepMax(it) > toBeat }?.let { return RecordTarget(planned.weightLb, it, false) }
+    val reps = minOf(planned.reps, 12)
+    val lb = toBeat / perRepMax(reps)
+    return RecordTarget((floor(lb / step(lb)) + 1) * step(lb), reps, false)
+}
+
+/** How many reps are lost from one set to the next, after shorter and longer rests. */
+sealed interface RestEffect {
+    data class NotEnough(val setsToGo: Int) : RestEffect
+    data class TooAlike(val typicalSec: Int) : RestEffect
+
+    /** [clear] is false when the difference is small enough to be chance. */
+    data class Found(val splitSec: Int, val shortLoss: Double, val longLoss: Double, val clear: Boolean) : RestEffect
+}
+
+private const val ENOUGH = 8  // sets on each side
+
+/** Compares back-to-back sets at the same weight, where both the rest and the reps are known. Null if there are none. */
+fun Stats.restEffect(exercise: String): RestEffect? {
+    val pairs = sessions.flatMap { past ->
+        val timings = past.sets.timings()
+        past.sets.filter { it.done }.sortedBy { it.completedAt }.zipWithNext().mapNotNull { (a, b) ->
+            val rest = timings[b.id]?.restSec?.toInt()
+            val comparable = a.exercise == exercise && b.exercise == exercise && !a.warmup && !b.warmup &&
+                a.weightLb == b.weightLb && a.reps > 0
+            if (comparable && rest != null) rest to (a.reps - b.reps).toDouble() else null
+        }
+    }
+    if (pairs.isEmpty()) return null
+    if (pairs.size < 2 * ENOUGH) return RestEffect.NotEnough(2 * ENOUGH - pairs.size)
+
+    // Rests tend to bunch up at a few lengths, so split wherever divides the sets most evenly,
+    // in the middle of the gap if several places do.
+    val splits = (15..MAX_REST_SEC.toInt() step 15).groupBy { s -> minOf(pairs.count { it.first < s }, pairs.count { it.first >= s }) }
+    val split = splits.maxBy { it.key }.value.let { it[it.size / 2] }
+    val (short, long) = pairs.partition { it.first < split }
+    if (short.size < ENOUGH || long.size < ENOUGH ||
+        long.map { it.first }.average() - short.map { it.first }.average() < 30
+    ) return RestEffect.TooAlike((pairs.map { it.first }.average() / 15).roundToInt() * 15)
+
+    val a = short.map { it.second }
+    val b = long.map { it.second }
+    val difference = abs(a.average() - b.average())
+    val error = sqrt(a.variance() / a.size + b.variance() / b.size)
+    return RestEffect.Found(split, a.average(), b.average(), clear = difference >= 0.5 && difference >= 2 * error)
+}
+
+private fun List<Double>.variance(): Double = average().let { mean -> sumOf { (it - mean) * (it - mean) } / (size - 1) }

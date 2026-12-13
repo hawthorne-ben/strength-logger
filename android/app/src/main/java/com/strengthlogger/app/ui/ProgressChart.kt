@@ -1,0 +1,111 @@
+package com.strengthlogger.app.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.log10
+import kotlin.math.pow
+
+data class ProgressPoint(val at: Long, val value: Double, val detail: String)
+
+/** One line over time. Touch or drag to read a workout; the caption shows the latest otherwise. */
+@Composable
+fun ProgressChart(points: List<ProgressPoint>, unit: String) {
+    var picked by remember(points) { mutableStateOf<Int?>(null) }
+    val measurer = rememberTextMeasurer()
+    val line = colors.primary
+    val grid = colors.outlineVariant
+    val ink = colors.onSurfaceVariant
+    val surface = colors.surface
+    val label = type.labelSmall.copy(color = ink)
+
+    val step = niceStep(points.maxOf { it.value } - points.minOf { it.value })
+    val low = floor(points.minOf { it.value } / step) * step
+    val high = maxOf(ceil(points.maxOf { it.value } / step) * step, low + step)
+    val first = points.first().at
+    val span = maxOf(1L, points.last().at - first)
+    val shown = points[picked ?: points.lastIndex]
+
+    Column(Modifier.padding(horizontal = MARGIN)) {
+        Text(
+            "${dayText(shown.at)}: ${shown.value.toInt()} $unit" + if (unit == "lb") "  (${shown.detail})" else "",
+            style = type.bodyMedium,
+        )
+        Canvas(
+            Modifier.fillMaxWidth().height(190.dp).padding(top = 8.dp)
+                .semantics { contentDescription = "Progress from ${points.first().value.toInt()} to ${points.last().value.toInt()} $unit" }
+                .pointerInput(points) {
+                    val left = 40.dp.toPx()
+                    val right = 8.dp.toPx()
+                    fun pick(x: Float) {
+                        val at = first + (x - left) / (size.width - left - right) * span
+                        picked = points.indices.minByOrNull { abs(points[it].at - at) }
+                    }
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        pick(down.position.x)
+                        horizontalDrag(down.id) { pick(it.position.x); it.consume() }
+                    }
+                },
+        ) {
+            val left = 40.dp.toPx()
+            val right = size.width - 8.dp.toPx()
+            val top = 8.dp.toPx()
+            val bottom = size.height - 24.dp.toPx()
+            fun x(p: ProgressPoint) = left + (p.at - first).toFloat() / span * (right - left)
+            fun y(v: Double) = bottom - ((v - low) / (high - low)).toFloat() * (bottom - top)
+
+            var v = low
+            while (v <= high + step / 2) {
+                drawLine(grid, Offset(left, y(v)), Offset(right, y(v)), 1.dp.toPx())
+                val text = measurer.measure("${v.toInt()}", label)
+                drawText(text, topLeft = Offset(left - text.size.width - 8.dp.toPx(), y(v) - text.size.height / 2))
+                v += step
+            }
+            val start = measurer.measure(dayText(first), label)
+            drawText(start, topLeft = Offset(left, size.height - start.size.height))
+            val end = measurer.measure(dayText(points.last().at), label)
+            if (start.size.width + end.size.width + 16.dp.toPx() < right - left) {
+                drawText(end, topLeft = Offset(right - end.size.width, size.height - end.size.height))
+            }
+
+            picked?.let { drawLine(ink, Offset(x(points[it]), top), Offset(x(points[it]), bottom), 1.dp.toPx()) }
+            val path = Path()
+            points.forEachIndexed { i, p -> if (i == 0) path.moveTo(x(p), y(p.value)) else path.lineTo(x(p), y(p.value)) }
+            drawPath(path, line, style = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            // With many workouts the dots would merge, so mark only the one being read.
+            points.forEachIndexed { i, p ->
+                if (points.size <= 20 || i == (picked ?: points.lastIndex)) {
+                    drawCircle(surface, 5.dp.toPx(), Offset(x(p), y(p.value)))
+                    drawCircle(line, 3.dp.toPx(), Offset(x(p), y(p.value)))
+                }
+            }
+        }
+    }
+}
+
+/** A round step (1, 2 or 5 times a power of ten) that gives two to five grid lines. */
+private fun niceStep(range: Double): Double {
+    val rough = maxOf(range / 3, 1.0)
+    val power = 10.0.pow(floor(log10(rough)))
+    return listOf(1.0, 2.0, 5.0, 10.0).first { it * power >= rough } * power
+}

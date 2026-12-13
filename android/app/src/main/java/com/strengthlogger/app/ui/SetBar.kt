@@ -1,0 +1,89 @@
+package com.strengthlogger.app.ui
+
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.strengthlogger.app.data.*
+
+/** The clock for a phase, and whether it has run past its target. */
+fun Phase.clockText(now: Long): String? = when (this) {
+    is Phase.Lifting -> clock(now - since)
+    is Phase.Resting -> if (isLate(now)) "−${clock(now - targetAt)}" else clock(targetAt - now)
+    else -> null
+}
+
+fun Phase.isLate(now: Long) = this is Phase.Resting && now >= targetAt
+
+/**
+ * Starts and stops sets. Counts up while lifting. While resting, counts down to the suggested
+ * target, then turns red and keeps going below zero until the next set is started.
+ */
+@Composable
+fun SetBar(workout: ActiveWorkout, onStart: (SessionSet) -> Unit, onCancel: (SessionSet) -> Unit, onDone: (SessionSet) -> Unit) {
+    val now = rememberNow()
+    val phase = workout.phase(now)
+    if (phase == Phase.Idle) return
+    if (phase is Phase.Ready) {
+        Column {
+            Rule()
+            Row(Modifier.padding(horizontal = MARGIN).height(75.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    workout.describe(phase.next), Modifier.weight(1f).padding(end = 12.dp), style = type.bodyLarge,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                BoxButton("Start set", solid = true, height = 48.dp) { onStart(phase.next) }
+            }
+        }
+        return
+    }
+
+    val late = phase.isLate(now)
+    val share by animateFloatAsState(
+        if (phase is Phase.Resting && !late) (phase.targetAt - now).toFloat() / phase.targetSec else 1f,
+        tween(if (phase is Phase.Resting && !late) 1000 else 0, easing = LinearEasing), label = "rest",
+    )
+    val live = if (late) Late else colors.primary
+    val spent = lerp(colors.primary, colors.surface, 0.22f)
+    val ink = if (late) Color.White else colors.onPrimary
+    Row(
+        Modifier.fillMaxWidth().drawBehind {
+            drawRect(if (late) live else spent)
+            drawRect(live, size = Size(size.width * share, size.height))
+        }.padding(start = MARGIN, end = 8.dp).height(76.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(phase.clockText(now).orEmpty(), Modifier.weight(1f), style = type.displaySmall, color = ink, maxLines = 1)
+        when (phase) {
+            is Phase.Lifting -> {
+                BarAction("Cancel", ink) { onCancel(phase.set) }
+                BarAction("Finish set", ink) { onDone(phase.set) }
+            }
+            is Phase.Resting -> BarAction("Start set", ink) { onStart(phase.next) }
+            else -> {}
+        }
+    }
+}
+
+private fun ActiveWorkout.describe(set: SessionSet): String {
+    val group = sets.filter { it.groupId == set.groupId }
+    return "${set.exercise}, " + if (set.warmup) "warm-up" else "set ${group.setLabel(set)}"
+}
+
+@Composable
+private fun BarAction(text: String, ink: Color, onClick: () -> Unit) = Box(
+    Modifier.height(60.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp),
+    contentAlignment = Alignment.Center,
+) { Text(text, style = type.labelLarge, color = ink) }

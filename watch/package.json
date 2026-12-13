@@ -1,0 +1,40 @@
+{
+  "name": "strength-logger",
+  "author": "Ben Hawthorne",
+  "version": "0.4.0",
+  "keywords": ["pebble-app"],
+  "private": true,
+  "dependencies": {},
+  "pebble": {
+    "displayName": "Strength",
+    "uuid": "436f93b1-8204-4e78-be48-cb7a03910060",
+    "sdkVersion": "3",
+    "enableMultiJS": true,
+    "targetPlatforms": ["gabbro"],
+    "watchapp": { "watchface": false },
+    "messageKeys": {
+      "MSG_TYPE": 0,
+      "STATE_SEQ": 1,
+      "SET_COUNT": 2,
+      "COMPLETED_TS": 3,
+      "REPS_DONE": 4,
+      "REST_START": 5,
+      "REST_TARGET": 6,
+      "STARTED_TS": 7,
+      "SET_ID": 10,
+      "EXERCISE_NAME": 20,
+      "SET_LABEL": 30,
+      "TARGET_TEXT": 40,
+      "REST_SEC": 50,
+      "WEIGHT": 60,
+      "REPS": 70
+    },
+    "resources": { "media": [] },
+    "companionApp": {
+      "android": {
+        "url": "https://example.invalid/strength-logger",
+        "apps": [{ "package": "com.strengthlogger.app" }]
+      }
+    }
+  }
+}

@@ -1,0 +1,138 @@
+package com.strengthlogger.app.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.strengthlogger.app.Writer
+import com.strengthlogger.app.data.ActiveWorkout
+import com.strengthlogger.app.data.ExerciseLibrary
+import com.strengthlogger.app.data.Phase
+import com.strengthlogger.app.data.phase
+import com.strengthlogger.app.data.Stats
+import com.strengthlogger.app.data.WorkoutRepository
+import com.strengthlogger.app.watch.WatchLink
+
+private enum class Tab(val label: String) { Workout("Workout"), History("History"), Exercises("Exercises") }
+
+/** Screens stacked over the tabs, kept as plain strings so they survive the app being restarted. */
+class Navigator(private val stack: SnapshotStateList<String>) {
+    val top get() = stack.lastOrNull()
+    fun back() { stack.removeLastOrNull() }
+    fun open(kind: String, arg: String = "") { stack += "$kind/$arg" }
+    fun replace(kind: String, arg: String = "") { stack.clear(); open(kind, arg) }
+    fun clear() = stack.clear()
+}
+
+@Composable
+fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer) {
+    StrengthTheme {
+        Surface(Modifier.fillMaxSize()) {
+            val active by repository.active.collectAsStateWithLifecycle(null)
+            val stats by repository.stats.collectAsStateWithLifecycle(Stats())
+            val templates by repository.templates.collectAsStateWithLifecycle(emptyList())
+            val custom by repository.customExercises.collectAsStateWithLifecycle(emptyList())
+            val exercises = remember(custom, stats) { ExerciseLibrary.all(custom, stats.exercises) }
+
+            val stack = rememberSaveable(
+                saver = listSaver<SnapshotStateList<String>, String>({ it.toList() }, { it.toMutableStateList() })
+            ) { mutableStateListOf() }
+            val nav = remember(stack) { Navigator(stack) }
+            var tab by rememberSaveable { mutableStateOf(Tab.Workout) }
+            val addCustom = { name: String, muscle: String -> write { repository.addCustomExercise(name, muscle) } }
+
+            BackHandler(nav.top != null) { nav.back() }
+            BackHandler(nav.top == null && tab != Tab.Workout) { tab = Tab.Workout }
+
+            val start = { templateId: String? ->
+                write {
+                    repository.start(templateId)
+                    watch.openWatchApp()
+                }
+                nav.replace("session")
+            }
+
+            val kind = nav.top?.substringBefore('/')
+            val arg = nav.top?.substringAfter('/').orEmpty()
+            Box(Modifier.safeDrawingPadding()) {
+                key(nav.top) {
+                    when (kind) {
+                        "session" -> SessionScreen(active, stats, exercises, repository, watch, write, nav, addCustom)
+                        "template" -> TemplateEditor(arg, stats, exercises, repository, write, nav, addCustom)
+                        "done" -> WorkoutDetail(arg, true, stats, templates, repository, write, nav)
+                        "past" -> WorkoutDetail(arg, false, stats, templates, repository, write, nav)
+                        "exercise" -> ExerciseDetail(arg, stats, active, nav, repository, write)
+                        else -> Scaffold(
+                            contentWindowInsets = WindowInsets(0),
+                            bottomBar = {
+                                Column {
+                                    active?.let { ActiveBar(it) { nav.open("session") } }
+                                    Rule()
+                                    Row {
+                                        Tab.entries.forEach {
+                                            Text(
+                                                it.label,
+                                                Modifier.weight(1f).selectable(tab == it, role = Role.Tab) { tab = it }
+                                                    .padding(vertical = 19.dp),
+                                                textAlign = TextAlign.Center, style = type.labelLarge,
+                                                color = if (tab == it) colors.onSurface else colors.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            },
+                        ) { padding ->
+                            Box(Modifier.padding(padding)) {
+                                when (tab) {
+                                    Tab.Workout -> HomeScreen(templates, stats, active != null, start, nav, repository, write)
+                                    Tab.History -> HistoryScreen(stats, nav)
+                                    Tab.Exercises -> ExerciseList(exercises, stats, "Exercises", null, addCustom) {
+                                        nav.open("exercise", it)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The workout in progress, while looking at something else. */
+@Composable
+private fun ActiveBar(workout: ActiveWorkout, onOpen: () -> Unit) {
+    val now = rememberNow()
+    val phase = workout.phase(now)
+    val late = phase.isLate(now)
+    val ink = if (late) Color.White else colors.onPrimary
+    Row(
+        Modifier.fillMaxWidth().background(if (late) Late else colors.primary).clickable(onClick = onOpen)
+            .padding(horizontal = MARGIN, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(workout.session.name, style = type.titleMedium, color = ink, maxLines = 1)
+            val doing = when (phase) {
+                is Phase.Lifting -> ", lifting"
+                is Phase.Resting -> ", resting"
+                else -> ""
+            }
+            Text("${workout.sets.count { it.done }} of ${countText(workout.sets.size, "set")}$doing", style = type.bodySmall, color = ink)
+        }
+        Text(phase.clockText(now) ?: clock(now - workout.session.startedAt), style = type.headlineMedium, color = ink)
+    }
+}

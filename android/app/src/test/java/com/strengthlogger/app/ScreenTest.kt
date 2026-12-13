@@ -1,0 +1,197 @@
+package com.strengthlogger.app
+
+import android.app.Application
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import android.view.inspector.WindowInspector
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.strengthlogger.app.data.AppDatabase
+import com.strengthlogger.app.data.SessionSet
+import com.strengthlogger.app.data.newExercise
+import com.strengthlogger.app.data.withNumbers
+import com.strengthlogger.app.data.withWarmup
+import com.strengthlogger.app.data.WorkoutRepository
+import com.strengthlogger.app.ui.StrengthApp
+import com.strengthlogger.app.watch.WatchLink
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/** Walks through a workout by hand. Pictures go to app/build/screens. */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(application = Application::class)
+@OptIn(ExperimentalTestApi::class)
+class ScreenTest {
+    @get:Rule val ui = createComposeRule()
+
+    private lateinit var view: View
+
+    private fun picture(name: String) {
+        ui.waitForIdle()
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        ui.runOnUiThread { view.draw(Canvas(bitmap)) }
+        val file = File("build/screens/$name.png").apply { parentFile!!.mkdirs() }
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /** Dialogs and menus live in windows of their own. */
+    private fun topWindow(name: String) {
+        ui.waitForIdle()
+        ui.runOnUiThread { view = WindowInspector.getGlobalWindowViews().last() }
+        picture(name)
+    }
+
+    @Test fun inLight() = planStartLogAndFinish("light")
+
+    @Test @Config(qualifiers = "+night") fun inDark() = planStartLogAndFinish("dark")
+
+    private fun planStartLogAndFinish(look: String) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        var now = 0L
+        val repo = WorkoutRepository(db) { if (now > 0) now else System.currentTimeMillis() / 1000 }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val link = WatchLink(FakeSender(), repo, context.getSharedPreferences("s", 0), scope)
+        fun exercise(name: String, lb: Double, vararg reps: Int) = newExercise(
+            name, reps.map { SessionSet(groupId = "", exercise = name, reps = it, weightLb = lb) },
+        )
+        // Nine weeks of made-up training.
+        runBlocking {
+            repo.saveTemplate("push", "Push day", exercise("Bench Press", 155.0, 8, 8, 8) + exercise("Overhead Press", 95.0, 10, 10))
+            repo.saveTemplate("pull", "Pull day", exercise("Deadlift", 275.0, 5, 5) + exercise("Lat Pulldown", 130.0, 12, 12, 12))
+            val today = System.currentTimeMillis() / 1000
+            listOf(125.0, 130.0, 130.0, 135.0, 140.0, 140.0, 145.0, 150.0, 155.0).forEachIndexed { i, lb ->
+                now = today - (63 - 7 * i) * 86_400L
+                repo.start("push")
+                repo.edit { it.withNumbers(it[0].id, weightLb = lb).let { s -> s.withNumbers(s[3].id, weightLb = 85.0 + i) } }
+                val start = now
+                now += 3000
+                val short = i % 2 == 1  // rests, which cost a rep or so
+                repo.activeNow()!!.sets.forEachIndexed { n, set ->
+                    val at = start + n * (if (short) 105L else 190L)
+                    if (short && n < 3) repo.setNumbers(set.id, set.weightLb, set.reps - n)
+                    repo.complete(set.id, at = at + 38, startedAt = at)
+                }
+                repo.finish()
+            }
+            now = 0
+        }
+        link.start()
+        ui.setContent {
+            view = LocalView.current
+            StrengthApp(repo, link, Writer(scope))
+        }
+
+        ui.waitUntilExactlyOneExists(hasText("Push day"), 5000)
+        picture("${look}_1_home")
+        ui.onAllNodesWithText("Start").onLast().performClick()
+        ui.waitUntilExactlyOneExists(hasText("0/5 sets", substring = true), 5000)
+        ui.onNodeWithContentDescription("Bench Press set 1 weight").performTextReplacement("165")
+        ui.onNodeWithText("Start set").performClick()
+        ui.waitUntilExactlyOneExists(hasText("Finish set"), 5000)
+        ui.mainClock.advanceTimeBy(2000)
+        picture("${look}_2a_lifting")
+        ui.onNodeWithText("Finish set").performClick()
+        ui.waitUntilExactlyOneExists(hasText("1/5 sets  ·  1,320 lb", substring = true), 5000)
+        ui.waitUntilExactlyOneExists(hasText("Start set"), 5000)
+        runBlocking { assertEquals(listOf(165.0, 165.0, 165.0, 95.0, 95.0), repo.activeNow()!!.sets.map { it.weightLb }) }
+        ui.mainClock.advanceTimeBy(2000)
+        ui.onNodeWithText("165 × 8", substring = true).assertExists()
+        picture("${look}_2_session")
+
+        // Rep maxes from the exercise page go into the next set.
+        ui.onNodeWithText("Bench Press").performClick()
+        ui.waitUntilExactlyOneExists(hasText("Tap one to use", substring = true), 5000)
+        ui.onNodeWithText("lb × 5").performClick()
+        ui.waitUntilExactlyOneExists(hasText("1/5 sets", substring = true), 5000)
+        ui.waitUntil(5000) { runBlocking { repo.activeNow()!!.sets.map { it.reps } == listOf(8, 5, 5, 10, 10) } }
+        runBlocking { repo.edit { it.withNumbers(it[1].id, 165.0, 8) } }
+
+        ui.onNodeWithText("Add exercise").performScrollTo().performClick()
+        ui.onNode(hasSetTextAction()).performTextInput("cable")
+        ui.waitUntilExactlyOneExists(hasText("Cable Crunch"), 5000)
+        picture("${look}_3_picker")
+        ui.onNodeWithText("Cable Crunch").performClick()
+        ui.waitUntilExactlyOneExists(hasText("1/8 sets", substring = true), 5000)
+
+        // Two sets with their rest, first part of the way through the next one and then past it.
+        runBlocking {
+            val now = System.currentTimeMillis() / 1000
+            fun restingFor(sec: Long): (List<SessionSet>) -> List<SessionSet> = { sets ->
+                sets.mapIndexed { i, set ->
+                    when (i) {
+                        0 -> set.copy(startedAt = now - sec - 260, completedAt = now - sec - 221)
+                        1 -> set.copy(startedAt = now - sec - 44, completedAt = now - sec)
+                        else -> set
+                    }
+                }.withWarmup(sets[3].id, true)
+            }
+            repo.edit(restingFor(55))
+            ui.waitUntil(5000) { ui.onAllNodesWithText("2:57 rest").fetchSemanticsNodes().isNotEmpty() }
+            ui.mainClock.advanceTimeBy(3000)
+            picture("${look}_2b_resting")
+            repo.edit(restingFor(172))
+            ui.waitUntil(5000) { ui.onAllNodesWithText("−0:2", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            ui.mainClock.advanceTimeBy(3000)
+            picture("${look}_2c_late")
+        }
+        val screen = view
+        ui.onNodeWithContentDescription("Options for Bench Press set 3").performClick()
+        topWindow("${look}_9_menu")
+        view = screen
+        ui.onNodeWithText("Make it a warm-up").performClick()
+        ui.waitForIdle()
+        ui.onNodeWithText("Finish").performClick()
+        val main = view
+        topWindow("${look}_8_dialog")
+        view = main
+        ui.onAllNodesWithText("Finish").onLast().performClick()
+        ui.waitUntilExactlyOneExists(hasText("New record"), 5000)
+        picture("${look}_4_done")
+        ui.onNodeWithText("Update template").performClick()
+        ui.waitUntilExactlyOneExists(hasText("now matches", substring = true), 5000)
+        runBlocking { assertEquals(8, repo.template("push")!!.sets.size) }  // unfinished sets stay planned
+        ui.onNodeWithText("Close").performScrollTo().performClick()
+
+        ui.onNodeWithText("History").performClick()
+        ui.waitForIdle()
+        picture("${look}_5_history")
+        ui.onNodeWithText("Exercises").performClick()
+        ui.onAllNodesWithText("Bench Press").onFirst().performClick()
+        ui.waitUntilExactlyOneExists(hasText("lb, estimated one-rep max"), 5000)
+        picture("${look}_6_exercise")
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Average change", substring = true))
+        ui.waitForIdle()
+        picture("${look}_6b_exercise")
+
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.onNode(hasSetTextAction()).performTextInput("Zercher Squat")
+        ui.onNodeWithText("Add “Zercher Squat”").performClick()
+        ui.onNodeWithText("Quads").performClick()
+        ui.waitUntilExactlyOneExists(hasText("Zercher Squat"), 5000)
+        ui.onNodeWithContentDescription("Back").performClick()
+
+        ui.onNodeWithText("Workout").performClick()
+        ui.waitUntilExactlyOneExists(hasText("One workout this week."), 5000)
+        picture("${look}_1b_home")
+        ui.onNodeWithText("Pull day").performClick()
+        ui.waitUntilExactlyOneExists(hasText("Lat Pulldown"), 5000)
+        picture("${look}_7_template")
+    }
+}
