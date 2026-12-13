@@ -24,6 +24,7 @@ import com.strengthlogger.app.data.Phase
 import com.strengthlogger.app.data.phase
 import com.strengthlogger.app.data.Stats
 import com.strengthlogger.app.data.WorkoutRepository
+import com.strengthlogger.app.sync.Sync
 import com.strengthlogger.app.watch.WatchLink
 
 private enum class Tab(val label: String) { Workout("Workout"), History("History"), Exercises("Exercises") }
@@ -38,13 +39,14 @@ class Navigator(private val stack: SnapshotStateList<String>) {
 }
 
 @Composable
-fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer) {
+fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, sync: Sync) {
     StrengthTheme {
         Surface(Modifier.fillMaxSize()) {
             val active by repository.active.collectAsStateWithLifecycle(null)
             val stats by repository.stats.collectAsStateWithLifecycle(Stats())
             val templates by repository.templates.collectAsStateWithLifecycle(emptyList())
             val custom by repository.customExercises.collectAsStateWithLifecycle(emptyList())
+            val connections by sync.state.collectAsStateWithLifecycle()
             val exercises = remember(custom, stats) { ExerciseLibrary.all(custom, stats.exercises) }
 
             val stack = rememberSaveable(
@@ -72,9 +74,10 @@ fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer) 
                     when (kind) {
                         "session" -> SessionScreen(active, stats, exercises, repository, watch, write, nav, addCustom)
                         "template" -> TemplateEditor(arg, stats, exercises, repository, write, nav, addCustom)
-                        "done" -> WorkoutDetail(arg, true, stats, templates, repository, write, nav)
-                        "past" -> WorkoutDetail(arg, false, stats, templates, repository, write, nav)
+                        "done" -> WorkoutDetail(arg, true, stats, templates, connections, sync, repository, write, nav)
+                        "past" -> WorkoutDetail(arg, false, stats, templates, connections, sync, repository, write, nav)
                         "exercise" -> ExerciseDetail(arg, stats, active, nav, repository, write)
+                        "connections" -> ConnectionsScreen(connections, sync, nav)
                         else -> Scaffold(
                             contentWindowInsets = WindowInsets(0),
                             bottomBar = {

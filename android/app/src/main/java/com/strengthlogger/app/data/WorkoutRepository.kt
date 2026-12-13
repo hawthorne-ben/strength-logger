@@ -1,17 +1,23 @@
 package com.strengthlogger.app.data
 
+import android.content.Context
 import androidx.room.withTransaction
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import java.io.File
 
 data class ActiveWorkout(val session: Session, val sets: List<SessionSet>)
 
 class WorkoutRepository(
     private val db: AppDatabase,
+    /** Whether workouts should go to Strava once they are finished. */
+    private val toStrava: () -> Boolean = { false },
     private val nowSec: () -> Long = { System.currentTimeMillis() / 1000 },
 ) {
     private val dao = db.dao()
@@ -19,9 +25,9 @@ class WorkoutRepository(
     val templates: Flow<List<TemplateWithSets>> = dao.templates()
     val customExercises = dao.customExercises()
 
-    val stats: Flow<Stats> = dao.finished().distinctUntilChanged().map { rows ->
-        Stats(rows.map { (s, sets) -> PastSession(s, sets.filter { !it.removed }.sortedBy { it.position }) })
-    }
+    val stats: Flow<Stats> = dao.finished().distinctUntilChanged().map { rows -> Stats(rows.map { it.past() }) }
+
+    private fun SessionWithSets.past() = PastSession(session, sets.filter { !it.removed }.sortedBy { it.position })
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val active: Flow<ActiveWorkout?> = dao.activeSession().distinctUntilChanged().flatMapLatest { session ->
@@ -94,7 +100,9 @@ class WorkoutRepository(
     suspend fun uncomplete(setId: String) = dao.uncomplete(setId)
 
     suspend fun finish(): Unit = db.withTransaction {
-        dao.activeSessionNow()?.let { dao.update(it.copy(finishedAt = nowSec())) }
+        val session = dao.activeSessionNow() ?: return@withTransaction
+        dao.update(session.copy(finishedAt = nowSec()))
+        if (toStrava() && dao.setsNow(session.id).any { it.done }) dao.upsert(StravaUpload(session.id))
     }
 
     suspend fun discard(): Unit = db.withTransaction {
@@ -115,5 +123,54 @@ class WorkoutRepository(
             after.filter { it.id in old && it != old[it.id] } +
                 before.filter { it.id !in kept }.map { it.copy(removed = true) }
         )
+    }
+
+    // ---- Strava ----
+
+    val uploads: Flow<List<StravaUpload>> = dao.uploads().distinctUntilChanged()
+
+    suspend fun past(sessionId: String): PastSession? = dao.finishedNow(sessionId)?.past()
+    suspend fun upload(sessionId: String) = dao.upload(sessionId)
+    suspend fun waitingUploads() = dao.waitingUploads()
+    suspend fun clearWaitingUploads() = dao.clearWaitingUploads()
+    suspend fun saveUpload(upload: StravaUpload) = dao.update(upload)
+
+    /** Starts from scratch, unless it is already on its way or has arrived. */
+    suspend fun queueUpload(sessionId: String): Unit = db.withTransaction {
+        val old = dao.upload(sessionId)
+        if (old == null || old.error != null) dao.upsert(StravaUpload(sessionId))
+    }
+
+    // ---- Backup ----
+
+    /** Writes a complete copy of the database, whatever else is going on. */
+    suspend fun copyTo(file: File) = withContext(Dispatchers.IO) {
+        file.delete()
+        db.openHelper.writableDatabase.execSQL("VACUUM INTO ?", arrayOf(file.path))
+    }
+
+    /** Adds whatever is in [backup] and not on the phone. Nothing on the phone is changed or removed. */
+    suspend fun restore(context: Context, backup: ByteArray) = withContext(Dispatchers.IO) {
+        require(backup.decodeToString(0, minOf(15, backup.size)) == "SQLite format 3") { "that isn't a backup" }
+        val name = "restore.db"
+        context.deleteDatabase(name)
+        context.getDatabasePath(name).apply { parentFile!!.mkdirs() }.writeBytes(backup)
+        val from = AppDatabase.builder(context, name).build()  // which also brings an older backup up to date
+        try {
+            val old = from.dao()
+            val templates = old.allTemplates()
+            val sessions = old.allFinished()
+            val exercises = old.allCustomExercises()
+            val uploads = old.allFinishedUploads()
+            db.withTransaction {
+                templates.forEach { if (dao.insertNew(it.template) >= 0) dao.insertTemplateSets(it.rows) }
+                sessions.forEach { if (dao.insertNew(it.session) >= 0) dao.insertSets(it.sets) }
+                exercises.forEach { dao.insertNew(it) }
+                uploads.forEach { dao.insertNew(it) }
+            }
+        } finally {
+            from.close()
+            context.deleteDatabase(name)
+        }
     }
 }

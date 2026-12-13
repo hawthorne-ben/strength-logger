@@ -1,8 +1,15 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
+}
+
+// Kept out of git. See "Connecting Strava and Google Drive" in the README.
+val local = Properties().apply {
+    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
 
 android {
@@ -13,10 +20,13 @@ android {
     defaultConfig {
         // Must match companionApp.android.apps in watch/package.json.
         applicationId = "com.strengthlogger.app"
-        minSdk = 29
+        minSdk = 30  // for SQLite's VACUUM INTO
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
+        for ((field, key) in listOf("STRAVA_CLIENT_ID" to "strava.clientId", "STRAVA_CLIENT_SECRET" to "strava.clientSecret")) {
+            buildConfigField("String", field, "\"${local.getProperty(key, "").trim()}\"")
+        }
     }
     buildTypes {
         // Debug-signed, as it is only sideloaded. Compose is far smoother than in a debug build.
@@ -29,7 +39,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     testOptions { unitTests.isIncludeAndroidResources = true }
 }
 
@@ -45,6 +55,8 @@ dependencies {
     implementation("androidx.room:room-runtime:2.7.2")
     implementation("androidx.room:room-ktx:2.7.2")
     ksp("androidx.room:room-compiler:2.7.2")
+    implementation("androidx.work:work-runtime-ktx:2.10.5")
+    implementation("com.google.android.gms:play-services-auth:21.6.0")
     // 1.1+ needs Kotlin 2.2 or newer, and 1.3+ also needs compileSdk 37.
     implementation("io.rebble.pebblekit2:client:1.0.0")
 

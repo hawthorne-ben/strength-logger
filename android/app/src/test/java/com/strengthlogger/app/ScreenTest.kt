@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.net.Uri
 import android.view.View
 import android.view.inspector.WindowInspector
 import androidx.compose.ui.platform.LocalView
@@ -18,6 +19,9 @@ import com.strengthlogger.app.data.newExercise
 import com.strengthlogger.app.data.withNumbers
 import com.strengthlogger.app.data.withWarmup
 import com.strengthlogger.app.data.WorkoutRepository
+import com.strengthlogger.app.sync.Drive
+import com.strengthlogger.app.sync.Strava
+import com.strengthlogger.app.sync.Sync
 import com.strengthlogger.app.ui.StrengthApp
 import com.strengthlogger.app.watch.WatchLink
 import kotlinx.coroutines.CoroutineScope
@@ -93,9 +97,12 @@ class ScreenTest {
             now = 0
         }
         link.start()
+        val sites = FakeSites()
+        val strava = Strava(context.getSharedPreferences("strava", 0), "id", "secret", sites.url)
+        val sync = Sync(context, repo, strava, Drive(FakeAuth(), sites.url), FakeAuth(), context.getSharedPreferences("drive", 0), scope) {}
         ui.setContent {
             view = LocalView.current
-            StrengthApp(repo, link, Writer(scope))
+            StrengthApp(repo, link, Writer(scope), sync)
         }
 
         ui.waitUntilExactlyOneExists(hasText("Push day"), 5000)
@@ -193,5 +200,20 @@ class ScreenTest {
         ui.onNodeWithText("Pull day").performClick()
         ui.waitUntilExactlyOneExists(hasText("Lat Pulldown"), 5000)
         picture("${look}_7_template")
+
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.onNodeWithText("Strava and Google Drive").performScrollTo().performClick()
+        ui.waitUntilExactlyOneExists(hasText("streak", substring = true), 5000)
+        picture("${look}_10_connections")
+        sites.driveFile = ByteArray(1)
+        ui.onAllNodesWithText("Connect").onLast().performClick()
+        ui.waitUntilExactlyOneExists(hasText("Restore"), 5000)
+        ui.onNodeWithText("Start a new one").performClick()
+        ui.waitUntilExactlyOneExists(hasText("Last backup", substring = true), 5000)
+        val state = Uri.parse(strava.authorizeUrl()).getQueryParameter("state")
+        sync.finishStrava(Uri.parse("${Strava.REDIRECT}?state=$state&code=c&scope=read,activity:write"))
+        ui.waitUntilExactlyOneExists(hasText("Connected.", substring = true), 5000)
+        picture("${look}_11_connected")
+        sites.stop()
     }
 }

@@ -69,6 +69,8 @@ fun HomeScreen(
                 Rule(Modifier.padding(horizontal = MARGIN))
             }
             ActionRow("New template") { nav.open("template", newId()) }
+            Rule(Modifier.padding(horizontal = MARGIN))
+            ActionRow("Strava and Google Drive") { nav.open("connections") }
         }
     }
     deleting?.let { t ->

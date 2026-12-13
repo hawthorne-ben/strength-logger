@@ -1,11 +1,14 @@
 package com.strengthlogger.app.data
 
+import android.content.Context
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Embedded
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Relation
+import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.Update
@@ -15,13 +18,26 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Database(
-    entities = [Template::class, TemplateSet::class, Session::class, SessionSet::class, CustomExercise::class],
-    version = 2,
+    entities = [Template::class, TemplateSet::class, Session::class, SessionSet::class, CustomExercise::class, StravaUpload::class],
+    version = 3,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): WorkoutDao
 
     companion object {
+        fun builder(context: Context, name: String) = Room.databaseBuilder(context, AppDatabase::class.java, name)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE StravaUpload (sessionId TEXT NOT NULL, uploadId INTEGER, activityId INTEGER, " +
+                        "finished INTEGER NOT NULL, error TEXT, PRIMARY KEY(sessionId), " +
+                        "FOREIGN KEY(sessionId) REFERENCES Session(id) ON UPDATE NO ACTION ON DELETE CASCADE)"
+                )
+            }
+        }
+
         /** Templates go from "3 sets of 8" to one row per set. Sets gain warm-ups and a start time, and lose their fixed rest. */
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -143,6 +159,31 @@ interface WorkoutDao {
 
     @Query("UPDATE SessionSet SET startedAt = NULL, completedAt = NULL WHERE id = :setId")
     suspend fun uncomplete(setId: String)
+
+    // ---- Strava ----
+
+    @Query("SELECT * FROM StravaUpload") fun uploads(): Flow<List<StravaUpload>>
+    @Query("SELECT * FROM StravaUpload WHERE sessionId = :sessionId") suspend fun upload(sessionId: String): StravaUpload?
+    @Query("SELECT * FROM StravaUpload WHERE NOT finished") suspend fun waitingUploads(): List<StravaUpload>
+    @Query("DELETE FROM StravaUpload WHERE NOT finished") suspend fun clearWaitingUploads()
+    @Upsert suspend fun upsert(upload: StravaUpload)
+    /** Does nothing if the workout has been deleted meanwhile. */
+    @Update suspend fun update(upload: StravaUpload)
+
+    @Transaction
+    @Query("SELECT * FROM Session WHERE id = :id AND finishedAt IS NOT NULL")
+    suspend fun finishedNow(id: String): SessionWithSets?
+
+    // ---- Restoring a backup. Returns -1 for rows that are already there. ----
+
+    @Transaction @Query("SELECT * FROM Template") suspend fun allTemplates(): List<TemplateWithSets>
+    @Transaction @Query("SELECT * FROM Session WHERE finishedAt IS NOT NULL") suspend fun allFinished(): List<SessionWithSets>
+    @Query("SELECT * FROM CustomExercise") suspend fun allCustomExercises(): List<CustomExercise>
+    @Query("SELECT * FROM StravaUpload WHERE finished") suspend fun allFinishedUploads(): List<StravaUpload>
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertNew(template: Template): Long
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertNew(session: Session): Long
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertNew(exercise: CustomExercise): Long
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertNew(upload: StravaUpload): Long
 
     @Query("DELETE FROM Session WHERE id = :id")
     suspend fun deleteSession(id: String)

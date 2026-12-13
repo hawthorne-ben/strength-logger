@@ -2,7 +2,6 @@ package com.strengthlogger.app
 
 import android.app.Application
 import android.content.Context
-import androidx.room.Room
 import androidx.room.testing.MigrationTestHelper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -25,8 +24,7 @@ class MigrationTest {
     @get:Rule val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), AppDatabase::class.java)
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
-    private fun open(name: String) = Room.databaseBuilder(context, AppDatabase::class.java, name)
-        .addMigrations(AppDatabase.MIGRATION_1_2).allowMainThreadQueries().build()
+    private fun open(name: String) = AppDatabase.builder(context, name).allowMainThreadQueries().build()
 
     @Test fun version1KeepsWorkoutsAndTemplates() = runBlocking {
         helper.createDatabase("m.db", 1).use {
@@ -37,6 +35,7 @@ class MigrationTest {
             it.execSQL("INSERT INTO SessionSet VALUES ('a', 's', 'g', 0, 'Bench', 8, 135, 90, 150, 0)")
         }
         helper.runMigrationsAndValidate("m.db", 2, true, AppDatabase.MIGRATION_1_2).close()
+        helper.runMigrationsAndValidate("m.db", 3, true, AppDatabase.MIGRATION_2_3).close()
         val db = open("m.db")
         val repo = WorkoutRepository(db)
         val sets = repo.template("t")!!.sets

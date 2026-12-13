@@ -66,6 +66,17 @@ data class SessionSet(
     val done get() = completedAt != null
 }
 
+/** Where a finished workout has got to on its way to Strava. */
+@Entity(foreignKeys = [ForeignKey(Session::class, ["id"], ["sessionId"], onDelete = ForeignKey.CASCADE)])
+data class StravaUpload(
+    @PrimaryKey val sessionId: String,
+    val uploadId: Long? = null,
+    val activityId: Long? = null,
+    /** Nothing more will be tried. It worked if there is no [error]. */
+    val finished: Boolean = false,
+    val error: String? = null,
+)
+
 /** An exercise the user added. Built-in ones are in [ExerciseLibrary]. */
 @Entity
 data class CustomExercise(@PrimaryKey val name: String, val muscle: String)

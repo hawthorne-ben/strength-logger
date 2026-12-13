@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- A tally of five, the oldest way to log reps. -->
+  <path fill="#0B0B0B" d="M0 0h1024v1024H0z"/>
+  <path fill="#F2F2F0" d="M300 262h52v500h-52zM424 262h52v500h-52zM548 262h52v500h-52zM672 262h52v500h-52z"/>
+  <path stroke="#0B0B0B" stroke-width="96" d="M176 699.2 848 324.8"/>
+  <path stroke="#F2F2F0" stroke-width="52" d="M196 690 828 334"/>
+</svg>

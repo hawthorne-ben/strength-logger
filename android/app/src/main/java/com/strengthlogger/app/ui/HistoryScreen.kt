@@ -19,6 +19,8 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 import com.strengthlogger.app.data.*
+import com.strengthlogger.app.sync.ConnectionsState
+import com.strengthlogger.app.sync.Sync
 import com.strengthlogger.app.watch.WatchProtocol
 
 @Composable
@@ -71,18 +73,24 @@ private fun PastRow(past: PastSession, records: Int, onClick: () -> Unit) {
 @Composable
 fun WorkoutDetail(
     id: String, justFinished: Boolean, stats: Stats, templates: List<TemplateWithSets>,
-    repository: WorkoutRepository, write: Writer, nav: Navigator,
+    connections: ConnectionsState, sync: Sync, repository: WorkoutRepository, write: Writer, nav: Navigator,
 ) {
     val past = stats.sessions.find { it.session.id == id } ?: return
     val records = remember(stats, id) { stats.records(id) }
     val timings = remember(past) { past.sets.timings() }
+    val upload = connections.uploads[id]
     var deleting by remember { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             if (justFinished) {
                 Header("${past.session.name}, done.")
             } else {
-                Header(past.session.name, nav::back) { ActionMenu("Workout options", "Delete workout" to { deleting = true }) }
+                Header(past.session.name, nav::back) { 
+                    val delete = "Delete workout" to { deleting = true }
+                    val send = "Send to Strava" to { sync.send(id); Unit }
+                    if (connections.strava.connected && (upload == null || upload.error != null)) ActionMenu("Workout options", send, delete)
+                    else ActionMenu("Workout options", delete)
+                 }
                 Note(dayText(past.session.startedAt), Modifier.padding(start = MARGIN, bottom = 20.dp))
             }
             Figures(
@@ -93,6 +101,18 @@ fun WorkoutDetail(
             if (lifted > 0) {
                 Note(
                     "${clock(lifted)} lifting, ${clock(timings.values.sumOf { it.restSec ?: 0 })} resting",
+                    Modifier.padding(start = MARGIN, end = MARGIN, top = 12.dp), type.bodyLarge,
+                )
+            }
+        }
+        if (upload != null) {
+            item {
+                Note(
+                    when {
+                        upload.error != null -> upload.error
+                        upload.finished -> "Sent to Strava"
+                        else -> "Waiting to go to Strava"
+                    },
                     Modifier.padding(start = MARGIN, end = MARGIN, top = 12.dp), type.bodyLarge,
                 )
             }

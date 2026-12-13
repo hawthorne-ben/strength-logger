@@ -10,9 +10,10 @@ and the app records how long you lifted, how long you rested, and what to beat n
 *Pictures use made-up data.*
 
 - `watch/`: the Pebble app, in C, for the `gabbro` platform (260 x 260, round)
-- `android/`: the phone app, in Kotlin and Compose. It stores everything, on the phone only.
+- `android/`: the phone app, in Kotlin and Compose. It stores everything on the phone, and can copy it to your own Strava and Google Drive.
 
-It is a personal project: there is no app store build, weights are in pounds, and workouts are not backed up.
+It is a personal project: there is no app store build, weights are in pounds, and you need your own Strava and Google keys
+to use those two.
 
 ## On the watch
 
@@ -42,6 +43,39 @@ The watch app needs the Pebble SDK (4.44), and the phone app needs JDK 21 and th
 
 Install both together, since their messages have to match. The release build is signed with the local debug key, so an
 update has to come from the same computer.
+
+## Connecting Strava and Google Drive
+
+Both are optional. Set up either one, then sign in under "Strava and Google Drive" on the app's home screen.
+
+**Strava** needs a client ID and secret, and Strava only gives those to subscribers.
+
+1. Create an app at [strava.com/settings/api](https://www.strava.com/settings/api), with `localhost` as the Authorization Callback Domain.
+2. Put its keys in `android/local.properties`, which git ignores, and build again:
+
+       strava.clientId=12345
+       strava.clientSecret=...
+
+The secret ends up inside the APK, so don't share a build that has one.
+
+**Google Drive** needs no keys in the code. Google recognises the app by its package name and signature.
+
+1. In the [Google Cloud console](https://console.cloud.google.com), create a project and enable the Google Drive API.
+2. Set up the consent screen as External, with the scope `.../auth/drive.file`, and publish it. Left in testing, Google signs you out every 7 days.
+3. Create an OAuth client of type Android, with package name `com.strengthlogger.app` and the SHA-1 from
+   `keytool -list -v -keystore ~/.android/debug.keystore -storepass android`.
+
+The console also wants links before it lets you publish. This repository works as the home page, [PRIVACY.md](PRIVACY.md)
+as the privacy policy, and `github.com` as the authorised domain. Leave the logo out, since adding one means a review.
+
+What they do:
+
+- A workout goes to Strava about two minutes after it is finished, so sets still on the watch can arrive first. Only workouts finished after connecting are sent. Older ones have "Send to Strava" in their menu.
+- On Strava they are visible to followers only and muted, so they stay out of feeds. Later edits in the app are not sent.
+- Strava only takes exercises it has a name for, listed in `sync/StravaWorkout.kt`. Your own exercises go in the description.
+- The backup is one SQLite file, `Strength Logger/strength.db`, updated after changes. You can open it with DuckDB or Python.
+- Connecting on a new phone offers to restore that file. Restoring only adds what is missing.
+- Without a network, both wait and try again.
 
 ## Test
 
@@ -98,10 +132,18 @@ The look is a training logbook, set up in `ui/Theme.kt`:
 
 The watch uses the same palette and set squares with Pebble's own fonts, round layout and bouncing transitions.
 
+`SyncTest` runs the Strava and Drive code against a stand-in server, so it needs no keys.
+
 `ScreenTest` saves a picture of each screen in both to `app/build/screens`.
 
 Database changes need a migration in `AppDatabase.kt` and a test in `MigrationTest.kt`.
 
 ## Not built yet
 
-Strava upload, Google Drive backup, supersets, and a plate calculator.
+Supersets and a plate calculator.
+
+## Privacy and license
+
+Nothing leaves the phone unless you connect Strava or Google Drive. See [PRIVACY.md](PRIVACY.md).
+
+[MIT](LICENSE). The fonts are under the [SIL Open Font License](docs/OFL.txt).
