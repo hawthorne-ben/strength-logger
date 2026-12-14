@@ -1,7 +1,7 @@
 {
   "name": "strength-logger",
   "author": "Ben Hawthorne",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "keywords": ["pebble-app"],
   "private": true,
   "dependencies": {},
@@ -21,13 +21,15 @@
       "REST_START": 5,
       "REST_TARGET": 6,
       "STARTED_TS": 7,
+      "REPS_LEFT": 8,
       "SET_ID": 10,
       "EXERCISE_NAME": 20,
       "SET_LABEL": 30,
       "TARGET_TEXT": 40,
       "REST_SEC": 50,
       "WEIGHT": 60,
-      "REPS": 70
+      "REPS": 70,
+      "BEST": 80
     },
     "resources": { "media": [] },
     "companionApp": {

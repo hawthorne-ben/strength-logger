@@ -2,6 +2,7 @@ package com.strengthlogger.app.watch
 
 import com.strengthlogger.app.data.ActiveWorkout
 import com.strengthlogger.app.data.SessionSet
+import com.strengthlogger.app.data.bestFor
 import com.strengthlogger.app.data.current
 import com.strengthlogger.app.data.lastDone
 import com.strengthlogger.app.data.restTargetSec
@@ -35,6 +36,7 @@ object WatchProtocol {
     const val REST_START = 5u
     const val REST_TARGET = 6u
     const val STARTED_TS = 7u
+    const val REPS_LEFT = 8u
     const val SET_ID = 10u
     const val EXERCISE_NAME = 20u
     const val SET_LABEL = 30u
@@ -42,13 +44,14 @@ object WatchProtocol {
     const val REST_SEC = 50u
     const val WEIGHT = 60u  // hundredths of a pound
     const val REPS = 70u
+    const val BEST = 80u  // to guess the reps left from: hundredths of a pound, or minus the reps if unweighted
 
     // Buffer sizes in watch/src/c/workout.h, less the terminating zero.
     private const val MAX_TEXT = 24
     private const val MAX_LABEL = 12
 
-    /** What the watch should show, without the sequence number. Null means no workout. */
-    fun state(workout: ActiveWorkout?): PebbleDictionary {
+    /** What the watch should show, without the sequence number. Null means no workout. [history] is from earlier ones. */
+    fun state(workout: ActiveWorkout?, history: List<SessionSet> = emptyList()): PebbleDictionary {
         val sets = workout?.sets
         val current = sets.orEmpty().current()
         // The set under way goes first, even if the order was changed since.
@@ -71,6 +74,9 @@ object WatchProtocol {
             out[SET_LABEL + slot] = text(label, MAX_LABEL)
             out[WEIGHT + slot] = PebbleDictionaryItem.Int32(weight(set.weightLb))
             out[REPS + slot] = PebbleDictionaryItem.Int32(set.reps)
+            val best = bestFor(set, sets.orEmpty(), history)
+            out[BEST + slot] =
+                PebbleDictionaryItem.Int32(if (best == null) 0 else if (set.weightLb > 0) weight(best) else -best.toInt())
             out[REST_SEC + slot] = PebbleDictionaryItem.UInt16(restTargetSec(set))
         }
         if (todo.isEmpty() && sets != null) {

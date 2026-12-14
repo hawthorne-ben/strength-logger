@@ -19,14 +19,18 @@ import kotlinx.coroutines.flow.Flow
 
 @Database(
     entities = [Template::class, TemplateSet::class, Session::class, SessionSet::class, CustomExercise::class, StravaUpload::class],
-    version = 3,
+    version = 4,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): WorkoutDao
 
     companion object {
         fun builder(context: Context, name: String) = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) = db.execSQL("ALTER TABLE SessionSet ADD COLUMN repsLeft INTEGER")
+        }
 
         val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -130,6 +134,12 @@ interface WorkoutDao {
     @Query("SELECT * FROM SessionSet WHERE id = :id")
     suspend fun setNow(id: String): SessionSet?
 
+    @Query(
+        "SELECT SessionSet.* FROM SessionSet JOIN Session ON Session.id = sessionId " +
+            "WHERE exercise IN (:exercises) AND finishedAt IS NOT NULL AND completedAt IS NOT NULL AND NOT removed"
+    )
+    suspend fun pastSets(exercises: Set<String>): List<SessionSet>
+
     @Transaction
     @Query("SELECT * FROM Session WHERE finishedAt IS NOT NULL ORDER BY startedAt DESC")
     fun finished(): Flow<List<SessionWithSets>>
@@ -142,10 +152,10 @@ interface WorkoutDao {
     /** Does nothing if the set is already done, so a resent message is harmless. */
     @Query(
         "UPDATE SessionSet SET startedAt = COALESCE(:startedAt, startedAt), completedAt = :at, " +
-            "reps = COALESCE(:reps, reps), removed = 0 " +
+            "reps = COALESCE(:reps, reps), repsLeft = COALESCE(:repsLeft, repsLeft), removed = 0 " +
             "WHERE id = :setId AND completedAt IS NULL"
     )
-    suspend fun complete(setId: String, at: Long, startedAt: Long?, reps: Int?): Int
+    suspend fun complete(setId: String, at: Long, startedAt: Long?, reps: Int?, repsLeft: Int?): Int
 
     @Query("UPDATE SessionSet SET startedAt = :at WHERE id = :setId AND completedAt IS NULL")
     suspend fun setStart(setId: String, at: Long?)

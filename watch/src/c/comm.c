@@ -48,6 +48,7 @@ static void send_next(void) {
       dict_write_uint32(out, MESSAGE_KEY_STARTED_TS, event->started_ts);
       dict_write_uint32(out, MESSAGE_KEY_COMPLETED_TS, event->started_ts + event->lifted_sec);
       dict_write_int32(out, MESSAGE_KEY_REPS_DONE, event->reps_done);
+      if (event->reps_left != LEFT_UNKNOWN) dict_write_int32(out, MESSAGE_KEY_REPS_LEFT, event->reps_left);
       if (event->reps >= 0) write_numbers(out, event->weight, event->reps);
     } else if (update) {
       // Only what was changed here, so that nothing done on the phone is undone.
@@ -109,6 +110,7 @@ static void handle_push(DictionaryIterator *iter) {
     read_str(iter, MESSAGE_KEY_SET_LABEL + i, sets[i].label, sizeof(sets[i].label));
     sets[i].weight = read_int(iter, MESSAGE_KEY_WEIGHT + i, 0);
     sets[i].reps = read_int(iter, MESSAGE_KEY_REPS + i, 0);
+    sets[i].best = read_int(iter, MESSAGE_KEY_BEST + i, 0);
     sets[i].rest_sec = read_int(iter, MESSAGE_KEY_REST_SEC + i, 0);
   }
   // With no sets left, slot 0 carries a message to show instead.

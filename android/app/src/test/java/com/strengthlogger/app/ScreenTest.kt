@@ -8,6 +8,7 @@ import android.net.Uri
 import android.view.View
 import android.view.inspector.WindowInspector
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.room.Room
@@ -90,7 +91,7 @@ class ScreenTest {
                 repo.activeNow()!!.sets.forEachIndexed { n, set ->
                     val at = start + n * (if (short) 105L else 190L)
                     if (short && n < 3) repo.setNumbers(set.id, set.weightLb, set.reps - n)
-                    repo.complete(set.id, at = at + 38, startedAt = at)
+                    repo.complete(set.id, at = at + 38, startedAt = at, repsLeft = if (n < 3 && i > 5) 2 - n else null)
                 }
                 repo.finish()
             }
@@ -118,6 +119,15 @@ class ScreenTest {
         ui.waitUntilExactlyOneExists(hasText("1/5 sets  ·  1,320 lb", substring = true), 5000)
         ui.waitUntilExactlyOneExists(hasText("Start set"), 5000)
         runBlocking { assertEquals(listOf(165.0, 155.0, 155.0, 95.0, 95.0), repo.activeNow()!!.sets.map { it.weightLb }) }
+        fun rate(set: Int, typed: String, kept: Int?) {
+            ui.onNodeWithContentDescription("Bench Press set $set reps left").performTextReplacement(typed)
+            ui.onNodeWithContentDescription("Bench Press set $set reps left").performImeAction()
+            ui.waitUntil(5000) { runBlocking { repo.activeNow()!!.sets[set - 1].repsLeft == kept } }
+        }
+        rate(1, "7", com.strengthlogger.app.data.MORE_REPS_LEFT)
+        ui.waitUntilExactlyOneExists(hasText("3+"), 5000)
+        rate(1, "", null)
+        rate(1, "2", 2)
         ui.mainClock.advanceTimeBy(2000)
         ui.onNodeWithText("165 × 8", substring = true).assertExists()
         picture("${look}_2_session")
@@ -130,7 +140,8 @@ class ScreenTest {
         ui.waitUntil(5000) { runBlocking { repo.activeNow()!!.sets.map { it.reps } == listOf(8, 5, 8, 10, 10) } }
         runBlocking { repo.edit { it.withNumbers(it[1].id, 165.0, 8).withNumbers(it[2].id, 165.0, 8) } }
 
-        ui.onNodeWithText("Add exercise").performScrollTo().performClick()
+        ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Add exercise"))
+        ui.onNodeWithText("Add exercise").performClick()
         ui.onNode(hasSetTextAction()).performTextInput("cable")
         ui.waitUntilExactlyOneExists(hasText("Cable Crunch"), 5000)
         picture("${look}_3_picker")
@@ -179,6 +190,10 @@ class ScreenTest {
         ui.onNodeWithText("History").performClick()
         ui.waitForIdle()
         picture("${look}_5_history")
+        ui.onNode(hasText("Time") and isSelectable()).performClick()
+        ui.onNodeWithContentDescription("Time by week", substring = true).performTouchInput { click(Offset(width * 0.75f, height * 0.5f)) }
+        ui.waitForIdle()
+        picture("${look}_5b_history")
         ui.onNodeWithText("Exercises").performClick()
         ui.onAllNodesWithText("Bench Press").onFirst().performClick()
         ui.waitUntilExactlyOneExists(hasText("lb, estimated one-rep max"), 5000)
@@ -195,7 +210,7 @@ class ScreenTest {
         ui.onNodeWithContentDescription("Back").performClick()
 
         ui.onNodeWithText("Workout").performClick()
-        ui.waitUntilExactlyOneExists(hasText("One workout this week."), 5000)
+        ui.waitUntilExactlyOneExists(hasText("lb lifted in the last 7 days"), 5000)
         picture("${look}_1b_home")
         ui.onNodeWithText("Pull day").performClick()
         ui.waitUntilExactlyOneExists(hasText("Lat Pulldown"), 5000)

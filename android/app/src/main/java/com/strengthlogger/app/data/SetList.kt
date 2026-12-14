@@ -12,13 +12,13 @@ fun newExercise(name: String, last: List<SessionSet>): List<SessionSet> {
             SessionSet(groupId = group, exercise = name, reps = 10, weightLb = 0.0)
         }
     }
-    return plan.map { it.copy(id = newId(), groupId = group, exercise = name, startedAt = null, completedAt = null, removed = false) }
+    return plan.map { it.copy(id = newId(), groupId = group, exercise = name, startedAt = null, completedAt = null, removed = false, repsLeft = null) }
 }
 
 fun List<SessionSet>.withSetAdded(groupId: String): List<SessionSet> {
     val last = indexOfLast { it.groupId == groupId }
     if (last < 0) return this
-    val copy = this[last].copy(id = newId(), startedAt = null, completedAt = null)
+    val copy = this[last].copy(id = newId(), startedAt = null, completedAt = null, repsLeft = null)
     return toMutableList().apply { add(last + 1, copy) }
 }
 
@@ -32,7 +32,11 @@ fun List<SessionSet>.withNumbers(setId: String, weightLb: Double? = null, reps: 
     map { if (it.id == setId) it.copy(weightLb = weightLb ?: it.weightLb, reps = reps ?: it.reps) else it }
 
 fun List<SessionSet>.withWarmup(setId: String, warmup: Boolean) =
-    map { if (it.id == setId) it.copy(warmup = warmup) else it }
+    map { if (it.id == setId) it.copy(warmup = warmup, repsLeft = it.repsLeft.takeIf { !warmup }) else it }
+
+/** Null takes the answer back. */
+fun List<SessionSet>.withRepsLeft(setId: String, repsLeft: Int?) =
+    map { if (it.id == setId) it.copy(repsLeft = repsLeft) else it }
 
 /** Swaps the exercise for the sets still to do. Sets already done keep their name. */
 fun List<SessionSet>.withExerciseSwapped(groupId: String, replacement: List<SessionSet>): List<SessionSet> {

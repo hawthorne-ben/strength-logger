@@ -15,13 +15,19 @@ typedef struct {
   char label[13];
   int32_t weight;     // hundredths of a pound, 0 for bodyweight
   int16_t reps;
+  int32_t best;       // what to guess the reps left from: hundredths of a pound, minus the reps for bodyweight, or 0
   uint16_t rest_sec;  // the target once this set is done
 } SetInfo;
 
 // Packed so that a full queue fits in one persist key.
+// How many more reps there were in a set, if that was answered.
+#define LEFT_MAX 4  // stands for more than 3
+#define LEFT_UNKNOWN 15
+
 typedef struct __attribute__((packed)) {
   char set_id[37];
-  int16_t reps_done;
+  uint16_t reps_done : 10;
+  uint16_t reps_left : 4;
   int16_t reps;    // the plan, if changed here: both -1 if the phone already has it
   int32_t weight;
   uint32_t started_ts;
@@ -50,15 +56,19 @@ void workout_cancel_start(void);        // the rest carries on
 void workout_change_weight(int32_t by);
 void workout_change_reps(int by);
 
-// Finishing a set takes two steps, so the reps can be put right in between. The
+// Finishing a set takes a few steps, so the reps can be put right in between. The
 // first stops the clock and starts the rest. It fails if the queue is full.
 bool workout_finish_active(void);
 time_t workout_finished_at(void);       // 0 unless in between
 int workout_finished_reps(void);
 void workout_set_finished_reps(int reps);
-void workout_resume_active(void);       // not finished after all
+void workout_ask_reps_left(void);       // an optional second question, with a guess filled in
+bool workout_asking_reps_left(void);
+int workout_reps_left(void);            // LEFT_UNKNOWN if there is nothing to guess from
+void workout_set_reps_left(int left);
+void workout_step_back(void);           // to the first question, or not finished after all
 
-// The second queues the set as done and advances the window. A push that has moved
+// The last queues the set as done and advances the window. A push that has moved
 // on to another set does the same, so a finished set is never lost.
 void workout_log_finished(void);
 

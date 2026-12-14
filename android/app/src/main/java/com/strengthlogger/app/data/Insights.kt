@@ -48,6 +48,25 @@ fun Stats.target(group: List<SessionSet>): RecordTarget? {
     return RecordTarget((floor(lb / step(lb)) + 1) * step(lb), reps, false)
 }
 
+/**
+ * What to judge [set] against when guessing how many reps were left in it: the estimated max, or
+ * the most reps if unweighted. Null if there is nothing to go by.
+ *
+ * The last set today that was rated says the most, as it knows how tired you are. Before that it
+ * is the best of [history].
+ */
+fun bestFor(set: SessionSet, today: List<SessionSet>, history: List<SessionSet>): Double? {
+    if (set.warmup) return null
+    val weighted = set.weightLb > 0
+    fun List<SessionSet>.alike() = working().filter { it.exercise == set.exercise && (it.weightLb > 0) == weighted }
+    fun SessionSet.most() = reps + (repsLeft?.takeIf { it <= MAX_REPS_LEFT } ?: 0)
+    fun SessionSet.worth() = if (weighted) estimatedMax() else most().toDouble()
+
+    val done = today.alike()
+    val rated = done.filter { it.repsLeft != null && it.repsLeft <= MAX_REPS_LEFT && (!weighted || it.most() <= 12) }
+    return rated.maxByOrNull { it.completedAt!! }?.worth() ?: (done + history.alike()).maxOfOrNull { it.worth() }
+}
+
 /** How many reps are lost from one set to the next, after shorter and longer rests. */
 sealed interface RestEffect {
     data class NotEnough(val setsToGo: Int) : RestEffect
@@ -67,7 +86,10 @@ fun Stats.restEffect(exercise: String): RestEffect? {
             val rest = timings[b.id]?.restSec?.toInt()
             val comparable = a.exercise == exercise && b.exercise == exercise && !a.warmup && !b.warmup &&
                 a.weightLb == b.weightLb && a.reps > 0
-            if (comparable && rest != null) rest to (a.reps - b.reps).toDouble() else null
+            // Stopping early isn't losing reps, so count what was left if both sets say.
+            val counted = listOf(a, b).all { it.repsLeft != null && it.repsLeft <= MAX_REPS_LEFT }
+            val lost = if (counted) a.reps + a.repsLeft!! - b.reps - b.repsLeft!! else a.reps - b.reps
+            if (comparable && rest != null) rest to lost.toDouble() else null
         }
     }
     if (pairs.isEmpty()) return null

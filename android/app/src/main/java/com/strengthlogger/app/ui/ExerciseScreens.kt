@@ -105,7 +105,11 @@ fun ExerciseDetail(
     val working = days.flatMap { it.sets.working() }
     val weighted = working.any { it.weightLb > 0 }
     val points = days.reversed().mapNotNull { d ->
-        d.best?.let { ProgressPoint(d.session.startedAt, if (weighted) it.oneRepMax() else it.reps.toDouble(), setText(it)) }
+        val best = if (weighted) d.sets.working().maxByOrNull { it.estimatedMax() } else d.best
+        best?.let {
+            val text = listOfNotNull(setText(it), leftText(it)).joinToString(", ")
+            ProgressPoint(d.session.startedAt, if (weighted) it.estimatedMax() else it.reps.toDouble(), text)
+        }
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item { Header(name, nav::back) }
@@ -120,10 +124,14 @@ fun ExerciseDetail(
             item {
                 if (weighted) {
                     val heaviest = working.maxWith(compareBy({ it.weightLb }, { it.reps }))
-                    BestFigure("${working.maxOf { it.oneRepMax() }.toInt()}", "lb, estimated one-rep max")
+                    val top = working.maxBy { it.estimatedMax() }
+                    BigFigure("${top.estimatedMax().toInt()}", "lb, estimated one-rep max")
+                    if (top.estimatedMax() > top.oneRepMax()) {
+                        Note("From ${setText(top)} with ${top.repsLeft} left", Modifier.padding(horizontal = MARGIN), type.bodyLarge)
+                    }
                     Note("Heaviest set: ${setText(heaviest)}", Modifier.padding(horizontal = MARGIN), type.bodyLarge)
                 } else {
-                    BestFigure("${working.maxOf { it.reps }}", "reps, best set")
+                    BigFigure("${working.maxOf { it.reps }}", "reps, best set")
                 }
             }
             if (points.size >= 2) {
@@ -134,7 +142,7 @@ fun ExerciseDetail(
             }
             if (weighted) {
                 item {
-                    RepMaxes(working.maxOf { it.oneRepMax() }, upNext?.let { set ->
+                    RepMaxes(working.maxOf { it.estimatedMax() }, upNext?.let { set ->
                         { max: RepMax ->
                             write { repository.edit { it.withNumbers(set.id, max.weightLb, max.reps) } }
                             nav.replace("session")
@@ -219,8 +227,9 @@ private fun changeText(loss: Double): String {
     }
 }
 
+/** The one figure a screen is about. */
 @Composable
-private fun BestFigure(value: String, meaning: String) {
+fun BigFigure(value: String, meaning: String) {
     Text(value, Modifier.padding(horizontal = MARGIN), style = type.displayLarge)
     Text(meaning, Modifier.padding(horizontal = MARGIN), style = type.bodyLarge)
 }
@@ -236,7 +245,7 @@ fun TimedSetLines(sets: List<SessionSet>, timings: Map<String, Timing>, modifier
         sets.forEach { set ->
             Row(Modifier.padding(top = 4.dp)) {
                 Text(setText(set), style = type.bodyLarge)
-                Note(if (set.warmup) "warm-up" else "", Modifier.weight(1f).padding(start = 12.dp), type.bodyLarge)
+                Note(if (set.warmup) "warm-up" else leftText(set).orEmpty(), Modifier.weight(1f).padding(start = 12.dp), type.bodyLarge)
                 val timing = timings[set.id]
                 listOf(timing?.restSec, timing?.liftSec).forEach {
                     Note(it?.let(::clock) ?: "–", Modifier.width(72.dp), type.bodyLarge.copy(textAlign = TextAlign.End))
@@ -255,7 +264,7 @@ fun SetLines(sets: List<SessionSet>, modifier: Modifier = Modifier) {
                 Text(setText(run.first()), style = type.bodyLarge)
                 val count = if (run.size > 1) countText(run.size, "set") else ""
                 val warmup = if (run.first().warmup) "warm-up" else ""
-                Note(listOf(count, warmup).filter { it.isNotEmpty() }.joinToString(", "), style = type.bodyLarge)
+                Note(listOf(count, warmup, leftText(run.first()).orEmpty()).filter { it.isNotEmpty() }.joinToString(", "), style = type.bodyLarge)
             }
         }
     }
@@ -263,6 +272,6 @@ fun SetLines(sets: List<SessionSet>, modifier: Modifier = Modifier) {
 
 private fun List<SessionSet>.runs(): List<List<SessionSet>> = fold(emptyList()) { runs, set ->
     val last = runs.lastOrNull()
-    val same = last != null && last.first().let { it.reps == set.reps && it.weightLb == set.weightLb && it.warmup == set.warmup }
+    val same = last != null && last.first().let { it.reps == set.reps && it.weightLb == set.weightLb && it.warmup == set.warmup && it.repsLeft == set.repsLeft }
     if (same) runs.dropLast(1) + listOf(last!! + set) else runs + listOf(listOf(set))
 }

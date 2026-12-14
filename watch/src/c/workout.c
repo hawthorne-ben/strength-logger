@@ -4,13 +4,16 @@
 #define KEY_META 2
 #define KEY_QUEUE 3
 #define KEY_SET_BASE 10
-#define STORAGE_VERSION 5
+#define STORAGE_VERSION 7
 
 typedef struct {
   int32_t seq;
   int32_t set_start;
   int32_t finished_at;
   int16_t finished_reps;
+  uint8_t reps_left;
+  bool asking_left;
+  bool left_guessed;  // not looked at yet
   int32_t rest_start;
   uint16_t rest_target;
   bool start_pending;
@@ -78,6 +81,7 @@ bool workout_apply_push(int32_t seq, const SetInfo *sets, int count,
                         time_t rest_start, uint16_t rest_target) {
   if (seq < s_meta.seq) return false;  // equal is allowed: a resend is harmless
   if (workout_finished_at() && (!count || strcmp(sets[0].set_id, s_sets[0].set_id) != 0)) {
+    if (s_meta.left_guessed) s_meta.reps_left = LEFT_UNKNOWN;
     workout_log_finished();
   }
   SetInfo mine = s_sets[0];
@@ -177,6 +181,8 @@ bool workout_finish_active(void) {
   if (!s_meta.set_count || s_queue.count >= QUEUE_SIZE) return false;
   s_meta.finished_at = time(NULL);
   s_meta.finished_reps = s_sets[0].reps;
+  s_meta.reps_left = LEFT_UNKNOWN;
+  s_meta.asking_left = s_meta.left_guessed = false;
   save_meta();
   return true;
 }
@@ -189,8 +195,44 @@ void workout_set_finished_reps(int reps) {
   save_meta();
 }
 
-void workout_resume_active(void) {
-  s_meta.finished_at = 0;
+// The reps the best set says are possible at this weight, turning the phone's Epley estimate
+// (Stats.kt) around, less those done. Rounds down, so that accepting a guess can never raise
+// the estimate it came from. Beyond 12 reps the estimate means nothing.
+static int guess_reps_left(void) {
+  const SetInfo *set = &s_sets[0];
+  int possible;
+  if (set->weight > 0 && set->best > 0 && s_meta.finished_reps <= 12) {
+    // The twentieth of a rep makes up for the estimate arriving rounded.
+    possible = (30 * (set->best - set->weight) + set->weight / 20) / set->weight;
+  } else if (set->weight == 0 && set->best < 0) {
+    possible = -set->best;
+  } else {
+    return LEFT_UNKNOWN;
+  }
+  int left = possible - s_meta.finished_reps;
+  return left < 0 ? 0 : left > LEFT_MAX ? LEFT_MAX : left;
+}
+
+void workout_ask_reps_left(void) {
+  s_meta.asking_left = s_meta.left_guessed = true;
+  s_meta.reps_left = guess_reps_left();
+  save_meta();
+}
+
+bool workout_asking_reps_left(void) { return workout_finished_at() && s_meta.asking_left; }
+int workout_reps_left(void) { return s_meta.reps_left; }
+
+void workout_set_reps_left(int left) {
+  s_meta.left_guessed = false;
+  s_meta.reps_left = left < 0 ? 0 : left > LEFT_MAX ? LEFT_MAX : left;
+  save_meta();
+}
+
+void workout_step_back(void) {
+  s_meta.reps_left = LEFT_UNKNOWN;
+  s_meta.left_guessed = false;
+  if (s_meta.asking_left) s_meta.asking_left = false;
+  else s_meta.finished_at = 0;
   save_meta();
 }
 
@@ -201,6 +243,7 @@ void workout_log_finished(void) {
   memset(event, 0, sizeof(*event));
   copy(event->set_id, s_sets[0].set_id, sizeof(event->set_id));
   event->reps_done = s_meta.finished_reps;
+  event->reps_left = s_meta.reps_left;
   event->weight = s_meta.edit_pending ? s_sets[0].weight : -1;
   event->reps = s_meta.edit_pending ? s_sets[0].reps : -1;
   event->started_ts = s_meta.set_start;

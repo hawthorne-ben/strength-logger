@@ -38,6 +38,9 @@ class WorkoutRepository(
     suspend fun activeNow(): ActiveWorkout? =
         dao.activeSessionNow()?.let { ActiveWorkout(it, dao.setsNow(it.id)) }
 
+    /** Every set done of these exercises in finished workouts. */
+    suspend fun pastSets(exercises: Set<String>) = dao.pastSets(exercises)
+
     // ---- Templates and exercises ----
 
     suspend fun template(id: String) = dao.template(id)
@@ -96,8 +99,8 @@ class WorkoutRepository(
      * Marks a set done, which starts the rest after it. [startedAt] fills in a start we
      * never heard about. [reps] is what was managed, if it was corrected.
      */
-    suspend fun complete(setId: String, at: Long = nowSec(), startedAt: Long? = null, reps: Int? = null) {
-        dao.complete(setId, at, startedAt?.takeIf { it <= at }, reps)
+    suspend fun complete(setId: String, at: Long = nowSec(), startedAt: Long? = null, reps: Int? = null, repsLeft: Int? = null) {
+        dao.complete(setId, at, startedAt?.takeIf { it <= at }, reps, repsLeft?.coerceIn(0, MORE_REPS_LEFT))
     }
 
     suspend fun uncomplete(setId: String) = dao.uncomplete(setId)

@@ -16,7 +16,6 @@ import androidx.compose.ui.unit.dp
 import com.strengthlogger.app.Writer
 import com.strengthlogger.app.data.*
 import com.strengthlogger.app.watch.WatchProtocol
-import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -31,7 +30,7 @@ fun HomeScreen(
 ) {
     var deleting by remember { mutableStateOf<Template?>(null) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { Week(stats.thisWeek()) }
+        item { Opening(stats) }
         if (templates.isEmpty()) {
             item {
                 Rule(Modifier.padding(horizontal = MARGIN))
@@ -81,42 +80,42 @@ fun HomeScreen(
 }
 
 private val longDay = DateTimeFormatter.ofPattern("EEEE, MMMM d")
-private val numbers = listOf("", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine")
 
-/** The week in a sentence, with a square for each day filled in once you've trained. */
+/** The weight lifted in the last seven days, and a square for each of them, filled in if you trained. */
 @Composable
-private fun Week(week: List<PastSession>) {
+private fun Opening(stats: Stats) {
     val today = LocalDate.now()
-    val trained = week.map { Instant.ofEpochSecond(it.session.startedAt).atZone(ZoneId.systemDefault()).dayOfWeek }.toSet()
-    Column(Modifier.padding(start = MARGIN, end = MARGIN, top = 28.dp, bottom = 32.dp)) {
-        Note(today.format(longDay))
-        Text(
-            when (week.size) {
-                0 -> "No workouts this week."
-                1 -> "One workout this week."
-                else -> "${numbers.getOrNull(week.size) ?: week.size} workouts this week."
-            },
-            Modifier.padding(top = 6.dp, bottom = 24.dp), style = type.headlineLarge,
-        )
-        Row(verticalAlignment = Alignment.Bottom) {
-            Row(Modifier.weight(1f).clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                DayOfWeek.entries.forEach { day ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(
-                            Modifier.size(18.dp).then(
-                                if (day in trained) Modifier.background(colors.primary)
-                                else Modifier.border(1.dp, if (day == today.dayOfWeek) colors.onSurface else colors.outlineVariant)
-                            )
+    val (last, week) = remember(stats, today) { stats.weeks(2, today) }
+    val trained = week.sessions.map { Instant.ofEpochSecond(it.session.startedAt).atZone(ZoneId.systemDefault()).toLocalDate() }.toSet()
+    Column(Modifier.padding(top = 28.dp, bottom = 32.dp)) {
+        if (week.volumeLb > 0) {
+            Note(today.format(longDay), Modifier.padding(start = MARGIN, end = MARGIN, bottom = 8.dp))
+            BigFigure(WatchProtocol.formatVolume(week.volumeLb).removeSuffix(" lb"), "lb lifted in the last 7 days")
+            if (last.volumeLb > 0) {
+                Note("7 days before: ${WatchProtocol.formatVolume(last.volumeLb)}", Modifier.padding(horizontal = MARGIN), type.bodyLarge)
+            }
+        } else {
+            Text(today.format(longDay), Modifier.padding(horizontal = MARGIN), style = type.headlineLarge)
+        }
+        Row(
+            Modifier.padding(start = MARGIN, end = MARGIN, top = 24.dp).clearAndSetSemantics {},
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            (0L..6).map(week.start::plusDays).forEach { day ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        Modifier.size(18.dp).then(
+                            if (day in trained) Modifier.background(colors.primary)
+                            else Modifier.border(1.dp, if (day == today) colors.onSurface else colors.outlineVariant)
                         )
-                        Text(
-                            day.getDisplayName(TextStyle.NARROW, Locale.getDefault()), Modifier.padding(top = 6.dp),
-                            style = type.labelSmall,
-                            color = if (day == today.dayOfWeek) colors.onSurface else colors.onSurfaceVariant,
-                        )
-                    }
+                    )
+                    Text(
+                        day.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault()), Modifier.padding(top = 6.dp),
+                        style = type.labelSmall,
+                        color = if (day == today) colors.onSurface else colors.onSurfaceVariant,
+                    )
                 }
             }
-            if (week.isNotEmpty()) Note("${WatchProtocol.formatVolume(week.sumOf { it.volumeLb })} lifted", style = type.bodySmall)
         }
     }
 }

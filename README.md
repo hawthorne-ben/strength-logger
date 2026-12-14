@@ -3,9 +3,9 @@
 Plan workouts on an Android phone and log them from a Pebble Round 2. Press once to start a set and once to finish it,
 and the app records how long you lifted, how long you rested, and what to beat next time.
 
-![The watch: ready, editing, lifting, confirming reps, resting, and past the rest target](docs/watch.png)
+![The watch: ready, editing, lifting, confirming reps, reps left, resting, and past the rest target](docs/watch.png)
 
-![The phone: home, a set under way, resting, past the rest target, and a finished workout](docs/phone.png)
+![The phone: home, a set under way, resting, past the rest target, history, and an exercise's progress](docs/phone.png)
 
 *Pictures use made-up data.*
 
@@ -17,15 +17,20 @@ to use those two.
 
 ## On the watch
 
-Select does whatever its icon shows: start the set, finish it, then confirm the reps.
+Select does whatever its icon shows: start the set, finish it, confirm the reps, then say how many more you could have done.
 
-| Screen | Select | Up and Down | Back |
+| Screen | Select | Up and Down | Undo |
 | --- | --- | --- | --- |
-| Before a set, or resting | Start the set | Up opens the editor | Leave the app |
-| Editing | Save the weight, then the reps | Change by 5 lb or 1 rep | One step back, without saving |
-| Lifting | Finish the set | | Cancel the start |
-| Confirming | Log the set | Correct the reps | Resume the set |
+| Before a set, or resting | Start the set | Up opens the editor | |
+| Editing | Save the weight, then the reps | Change the number | |
+| Lifting | Finish the set | | Press Down to cancel the start |
+| Confirming the reps | Save the reps | Correct them | Hold Down to resume the set |
+| Reps left | Log the set | Answer: 0, 1, 2, 3 or 3+ | Hold Down to go back to the reps |
 
+- Back does nothing during a workout, because a bent wrist presses it. Hold it to leave the app.
+- Reps left starts from a guess, so often Select is enough. It shows "?" for an exercise with no history, and there Select skips it. Warm-ups don't ask.
+- Weights change by 5 lb from 100 up, 2.5 lb from 25, and 1 lb below that. A weight that ends in .5 always changes by 2.5.
+- One short tap on the wrist means a new screen, and two mean the rest is up. Four mean the watch can't hold any more sets until the phone is back.
 - Finishing a set starts the rest at once, so time spent confirming doesn't count.
 - The rest counts down to a suggested target, then turns red and counts on until the next set starts.
 - Edits change only the set you are on, as in a pyramid one set says nothing about the next.
@@ -96,7 +101,7 @@ Put them in `android/templates/templates.txt`, which git ignores, and they are o
     cd android && ./gradlew testDebugUnitTest      # screen pictures go to app/build/screens
 
     cd watch && pebble install --emulator gabbro
-    ~/.local/share/uv/tools/pebble-tool/bin/python test/emulator_test.py /tmp
+    ~/.local/share/uv/tools/pebble-tool/bin/python test/emulator_test.py /tmp guess    # or leave out the section to run all
 
 ## How the two talk
 
@@ -104,8 +109,8 @@ Keys are in `watch/package.json` and mirrored in `WatchProtocol.kt`.
 
 | Message | Direction | Meaning |
 | --- | --- | --- |
-| `STATE_PUSH` | to watch | The active set and up to three more, when the active set was started (`STARTED_TS`, or 0), when the last set was finished and the rest target after it (`REST_START`, `REST_TARGET`), and a rising `STATE_SEQ`. Older pushes are ignored. |
-| `SET_DONE` | to phone | A set was finished, with its times and `REPS_DONE`. Saved on the watch and resent until acknowledged. Also carries `WEIGHT` and `REPS` if the plan was changed and that was never confirmed. |
+| `STATE_PUSH` | to watch | The active set and up to three more, each with what to guess its reps left from (`BEST`), when the active set was started (`STARTED_TS`, or 0), when the last set was finished and the rest target after it (`REST_START`, `REST_TARGET`), and a rising `STATE_SEQ`. Older pushes are ignored. |
+| `SET_DONE` | to phone | A set was finished, with its times, `REPS_DONE`, and `REPS_LEFT` if that was answered. Saved on the watch and resent until acknowledged. Also carries `WEIGHT` and `REPS` if the plan was changed and that was never confirmed. |
 | `ACK` | to watch | The set is stored, so the watch can forget it. |
 | `HELLO` | to phone | The watchapp opened or reconnected and wants the current state. |
 | `SET_UPDATE` | to phone | Changes to the active set: `STARTED_TS` if it was started (0 takes that back), `WEIGHT` and `REPS` if the plan was edited. Resent until confirmed. |
@@ -124,8 +129,12 @@ The feature set follows what Strong and Hevy have in common:
 - Sets are edited in place, next to what you did last time. Tap "Last time" to copy it. Tap a set's number to mark it as a warm-up or remove it.
 - A new weight or rep count changes only that set.
 - Warm-ups are left out of volume and records.
-- One-rep maxes are Epley estimates, with reps capped at 12.
-- A record means beating every earlier workout, so the first time doing an exercise never counts.
+- "Left" is how many more reps there could have been, or empty if you didn't say. Type over it like the other numbers: anything above 3 becomes 3+.
+- One-rep maxes are Epley estimates, with reps capped at 12. On an exercise's page they count the reps left too, so 165 x 8 with 2 left is judged as 10 reps. "3+" is too vague to count.
+- A record means beating every earlier workout, so the first time doing an exercise never counts. Only reps actually done count.
+
+The home screen opens with the weight lifted in the last 7 days. History charts volume, sets or time in twelve bars of 7 days
+each, counted back from today. Warm-ups and bodyweight sets add nothing to the volume.
 
 The rest target after a set is `60 + 2.5 * sqrt(weight * reps)` seconds, rounded to 15 and kept between 1:00 and 4:00
 (`data/Phase.kt`). Warm-ups get half, and bodyweight reps count as 100 lb. It is a rule of thumb: the timer runs past it
@@ -135,7 +144,13 @@ Three stats are worked out in `data/Insights.kt`:
 
 - **What to beat:** the nearest set that would count as a record, at the planned weight if up to two more reps would do it, and otherwise at a higher weight.
 - **Rep maxes:** the one-rep max turned back into weights for 3, 5, 8 and 10 reps, rounded to 5 lb (2.5 lb under 50).
-- **Rest between sets:** compares reps lost between back-to-back sets at the same weight after shorter and longer rests. It needs 16 such pairs, 8 on each side, and only claims a difference of at least half a rep and twice the standard error.
+- **Rest between sets:** compares reps lost between back-to-back sets at the same weight after shorter and longer rests. If both sets say how many reps were left, those count too, so stopping early isn't mistaken for tiring. It needs 16 such pairs, 8 on each side, and only claims a difference of at least half a rep and twice the standard error.
+
+The watch's guess at the reps left turns that estimate around: the reps it says are possible at the set's weight, less the
+reps done. It goes by the last set of the exercise you rated today, since that one knows how tired you are, or else by your
+best ever. It rounds down, so accepting guesses can't push the estimate up. Bodyweight sets go by the most reps instead,
+and weighted sets of more than 12 reps get no guess. The phone sends what to judge each set against (`BEST`) and the watch
+does the sum, as the weight and reps may change there.
 
 The look is a training logbook, set up in `ui/Theme.kt`:
 

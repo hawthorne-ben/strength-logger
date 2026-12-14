@@ -26,6 +26,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.strengthlogger.app.data.MAX_REPS_LEFT
+import com.strengthlogger.app.data.MORE_REPS_LEFT
 import com.strengthlogger.app.data.SessionSet
 import com.strengthlogger.app.watch.WatchProtocol
 import kotlinx.coroutines.delay
@@ -234,6 +236,11 @@ fun minutesText(minutes: Int) = if (minutes >= 60) "${minutes / 60}h ${minutes %
 /** Weight first, like the columns you log it in. */
 fun setText(set: SessionSet) =
     if (set.weightLb > 0) "${WatchProtocol.formatWeight(set.weightLb)} lb × ${set.reps}" else countText(set.reps, "rep")
+
+/** "2", "3+", or null if it wasn't answered. */
+fun leftNumber(set: SessionSet): String? = set.repsLeft?.let { if (it >= MORE_REPS_LEFT) "$MAX_REPS_LEFT+" else "$it" }
+
+fun leftText(set: SessionSet): String? = leftNumber(set)?.let { "$it left" }
 
 fun countText(count: Int, noun: String) = if (count == 1) "1 $noun" else "$count ${noun}s"
 

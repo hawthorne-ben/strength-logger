@@ -116,6 +116,22 @@ class WorkoutTest {
         assertNull(ack[WatchProtocol.STARTED_TS])
     }
 
+    @Test fun repsLeftBelongToTheSetJustDone() = runBlocking {
+        repo.start(null)
+        repo.edit { newExercise("Bench Press", emptyList()) }
+        val (a, b) = repo.activeNow()!!.sets
+        repo.complete(a.id, repsLeft = 1)
+        repo.complete(a.id, repsLeft = 4)
+        assertEquals("a resent message changes nothing", 1, repo.activeNow()!!.sets[0].repsLeft)
+        repo.edit { it.withRepsLeft(a.id, 3).withRepsLeft(b.id, 2).withSetAdded(a.groupId) }
+        repo.complete(b.id)
+        val sets = repo.activeNow()!!.sets
+        assertEquals("typed before ticking is kept", listOf(3, 2, null, null), sets.map { it.repsLeft })
+        assertTrue("next time starts blank", newExercise("Bench Press", sets).all { it.repsLeft == null })
+        repo.edit { it.withRepsLeft(a.id, null).withWarmup(b.id, true) }
+        assertTrue(repo.activeNow()!!.sets.all { it.repsLeft == null })
+    }
+
     @Test fun startingTwiceKeepsTheFirstAndTemplatesStayIndependent() = runBlocking {
         startPushDay()
         repo.start(null)
@@ -255,11 +271,13 @@ class WorkoutTest {
         assertNull(stats().previous(longer.last(), longer))
     }
 
-    @Test fun weekStartsOnMonday() = runBlocking {
+    @Test fun weeksCountBackFromToday() = runBlocking {
         val sunday = LocalDate.of(2026, 12, 6).atTime(18, 0).toEpochSecond(ZoneOffset.UTC)
         didWorkout(sunday, "Bench", 135.0, 8)
         didWorkout(sunday + 86_400, "Bench", 135.0, 8)
-        assertEquals(1, stats().thisWeek(LocalDate.of(2026, 12, 12), ZoneOffset.UTC).size)
+        suspend fun volumes(day: Int) = stats().weeks(3, LocalDate.of(2026, 12, day), ZoneOffset.UTC).map { "${it.start}" to it.volumeLb }
+        assertEquals("Sunday to Saturday", listOf("2026-11-22" to 0.0, "2026-11-29" to 0.0, "2026-12-06" to 2160.0), volumes(12))
+        assertEquals("a day later", listOf("2026-11-23" to 0.0, "2026-11-30" to 1080.0, "2026-12-07" to 1080.0), volumes(13))
     }
 
     @Test fun searchFindsWordStarts() {
@@ -320,6 +338,7 @@ class WorkoutTest {
         repo.complete(first.id); link.acknowledge(first.id)
         until("ack") { sender.sent.any { it[0u] == PebbleDictionaryItem.UInt8(WatchProtocol.ACK) && it.string(10u) == first.id } }
         until("next set pushed") { pushes().last().string(30u) == "Set 2 of 3" }
+        assertEquals("what it is judged against, from today", PebbleDictionaryItem.Int32(17100), pushes().last()[80u])
         delay(200)
         val count = pushes().size
         link.acknowledge(first.id); delay(300)

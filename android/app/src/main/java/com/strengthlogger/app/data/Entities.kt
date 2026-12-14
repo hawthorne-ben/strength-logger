@@ -62,6 +62,8 @@ data class SessionSet(
     val removed: Boolean = false,
     /** Left out of volume and records. */
     @ColumnInfo(defaultValue = "0") val warmup: Boolean = false,
+    /** Reps in reserve: how many more there would have been, or [MORE_REPS_LEFT]. Null if not answered. */
+    val repsLeft: Int? = null,
 ) {
     val done get() = completedAt != null
 }
@@ -80,6 +82,10 @@ data class StravaUpload(
 /** An exercise the user added. Built-in ones are in [ExerciseLibrary]. */
 @Entity
 data class CustomExercise(@PrimaryKey val name: String, val muscle: String)
+
+/** Guesses beyond this are noise, so there is one answer for anything more. */
+const val MAX_REPS_LEFT = 3
+const val MORE_REPS_LEFT = MAX_REPS_LEFT + 1
 
 fun SessionSet.toTemplateSet(templateId: String, position: Int) =
     TemplateSet(newId(), templateId, groupId, position, exercise, reps, weightLb, warmup)

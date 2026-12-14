@@ -9,6 +9,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -100,6 +101,62 @@ fun ProgressChart(points: List<ProgressPoint>, unit: String) {
                 }
             }
         }
+    }
+}
+
+/** Bars from zero, evenly spaced. Touch or drag to pick one. */
+@Composable
+fun BarChart(
+    values: List<Double>, picked: Int, onPick: (Int) -> Unit, axis: (Double) -> String,
+    start: String, end: String, description: String,
+) {
+    val measurer = rememberTextMeasurer()
+    val strong = colors.primary
+    val faint = colors.outline.copy(alpha = 0.7f)
+    val grid = colors.outlineVariant
+    val label = type.labelSmall.copy(color = colors.onSurfaceVariant)
+    val pick by rememberUpdatedState(onPick)
+    val step = niceStep(values.max())
+    val high = maxOf(ceil(values.max() / step) * step, step)
+
+    Canvas(
+        Modifier.padding(horizontal = MARGIN).fillMaxWidth().height(160.dp).padding(top = 8.dp)
+            .semantics { contentDescription = "$description: " + values.joinToString(", ", transform = axis) }
+            .pointerInput(values.size) {
+                val left = 40.dp.toPx()
+                fun at(x: Float) = pick(((x - left) / (size.width - left) * values.size).toInt().coerceIn(values.indices))
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    at(down.position.x)
+                    horizontalDrag(down.id) { at(it.position.x); it.consume() }
+                }
+            },
+    ) {
+        val left = 40.dp.toPx()
+        val top = 8.dp.toPx()
+        val bottom = size.height - 24.dp.toPx()
+        fun y(v: Double) = bottom - (v / high).toFloat() * (bottom - top)
+
+        var v = 0.0
+        while (v <= high + step / 2) {
+            drawLine(grid, Offset(left, y(v)), Offset(size.width, y(v)), 1.dp.toPx())
+            val text = measurer.measure(axis(v), label)
+            drawText(text, topLeft = Offset(left - text.size.width - 8.dp.toPx(), y(v) - text.size.height / 2))
+            v += step
+        }
+        val slot = (size.width - left) / values.size
+        val bar = minOf(slot * 0.6f, 16.dp.toPx())
+        values.forEachIndexed { i, value ->
+            val x = left + slot * (i + 0.5f) - bar / 2
+            if (value > 0) drawRect(if (i == picked) strong else faint, Offset(x, y(value)), Size(bar, bottom - y(value)))
+        }
+        // A week without a workout has no bar, so this marks what is being read.
+        val x = left + slot * picked
+        drawLine(strong, Offset(x, bottom), Offset(x + slot, bottom), 2.dp.toPx())
+        val from = measurer.measure(start, label)
+        drawText(from, topLeft = Offset(left, size.height - from.size.height))
+        val to = measurer.measure(end, label)
+        drawText(to, topLeft = Offset(size.width - to.size.width, size.height - to.size.height))
     }
 }
 

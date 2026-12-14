@@ -87,4 +87,34 @@ class InsightsTest {
             stats(listOf(set(135.0, 8, 100), set(50.0, 8, 150, name = "Row"), set(135.0, 8, 200))).restEffect("Bench"),
         )
     }
+
+    @Test fun repsLeftCountTowardsTheEstimateButNotRecords() {
+        val easy = set(165.0, 8, 1).copy(repsLeft = 3)
+        assertEquals(set(165.0, 11, 1).oneRepMax(), easy.estimatedMax(), 0.001)
+        assertEquals(set(165.0, 8, 1).oneRepMax(), easy.oneRepMax(), 0.001)
+        assertEquals("too vague", easy.oneRepMax(), easy.copy(repsLeft = MORE_REPS_LEFT).estimatedMax(), 0.001)
+        assertEquals(easy.oneRepMax(), easy.copy(repsLeft = null).estimatedMax(), 0.001)
+        assertEquals("no more reps were done than before", 0, stats(listOf(easy), listOf(set(165.0, 8, 1))).records("0").size)
+        assertEquals(goal(165.0, 9), stats(listOf(easy)).target(listOf(set(165.0, 8))))
+    }
+
+    @Test fun repsLeftAreGuessedFromTodayFirst() {
+        val next = set(165.0, 8)
+        val history = listOf(set(165.0, 8, 1).copy(repsLeft = 2), set(225.0, 9, 2, name = "Squat"), set(0.0, 30, 3))
+        assertEquals("165 x 10", 220.0, bestFor(next, emptyList(), history)!!, 0.001)
+        val tired = set(165.0, 8, 10).copy(repsLeft = 0)
+        assertEquals("the last rated set today", 209.0, bestFor(next, listOf(set(165.0, 8, 9).copy(repsLeft = 3), tired), history)!!, 0.001)
+        assertEquals("3+ says nothing", 220.0, bestFor(next, listOf(set(95.0, 8, 9).copy(repsLeft = MORE_REPS_LEFT)), history)!!, 0.001)
+        assertEquals("unless unrated ones did better", 225 * 1.1, bestFor(next, listOf(set(225.0, 3, 9)), history)!!, 0.001)
+        assertEquals("bodyweight goes by reps", 30.0, bestFor(set(0.0, 20), emptyList(), history)!!, 0.001)
+        assertNull(bestFor(next, emptyList(), emptyList()))
+        assertNull(bestFor(next.copy(warmup = true), emptyList(), history))
+    }
+
+    @Test fun stoppingEarlyIsNotLosingReps() {
+        // Short rests: 10, then 8 with nothing left. Long rests: 10, then 8 with two still left.
+        fun pair(gap: Int, left: Int) = listOf(set(135.0, 10, 1000L).copy(repsLeft = 0), set(135.0, 8, 1000L + gap).copy(repsLeft = left))
+        val effect = stats(*(List(8) { pair(60, 0) } + List(8) { pair(240, 2) }).toTypedArray()).restEffect("Bench") as RestEffect.Found
+        assertEquals(2.0 to 0.0, effect.shortLoss to effect.longLoss)
+    }
 }

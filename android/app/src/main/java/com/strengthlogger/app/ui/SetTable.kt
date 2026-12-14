@@ -44,8 +44,9 @@ import com.strengthlogger.app.watch.WatchProtocol
 typealias EditSets = ((List<SessionSet>) -> List<SessionSet>) -> Unit
 
 private val LABEL_WIDTH = 36.dp
-private val WEIGHT_WIDTH = 78.dp
-private val REPS_WIDTH = 62.dp
+private val WEIGHT_WIDTH = 72.dp
+private val REPS_WIDTH = 52.dp
+private val LEFT_WIDTH = 48.dp
 private val TICK_WIDTH = 48.dp
 private val TICK_INSET = 11.dp  // lines the square up with the margin, not its touch area
 
@@ -82,6 +83,7 @@ fun ExerciseSets(
             ColumnLabel("Last time", Modifier.weight(1f), TextAlign.Start)
             ColumnLabel("lb", Modifier.width(WEIGHT_WIDTH))
             ColumnLabel("Reps", Modifier.width(REPS_WIDTH))
+            if (onToggle != null) ColumnLabel("Left", Modifier.width(LEFT_WIDTH))
             Spacer(Modifier.width(if (onToggle != null) TICK_WIDTH else TICK_INSET))
         }
         group.forEach { set ->
@@ -168,11 +170,14 @@ private fun SetRow(
                 },
             contentAlignment = Alignment.CenterStart,
         ) {
-            Note(
-                previous?.let {
-                    if (it.weightLb > 0) "${WatchProtocol.formatWeight(it.weightLb)} × ${it.reps}" else "${it.reps} reps"
-                } ?: "–",
-            )
+            Column {
+                Note(
+                    previous?.let {
+                        if (it.weightLb > 0) "${WatchProtocol.formatWeight(it.weightLb)} × ${it.reps}" else "${it.reps} reps"
+                    } ?: "–",
+                )
+                previous?.let(::leftText)?.let { Note(it, style = type.labelSmall) }
+            }
         }
         NumberCell(
             if (set.weightLb > 0) WatchProtocol.formatWeight(set.weightLb) else "", "$spoken weight",
@@ -185,6 +190,17 @@ private fun SetRow(
             text.toIntOrNull()?.takeIf { it in 0..999 }?.let { reps -> edit { it.withNumbers(set.id, reps = reps) } }
         }
         if (onToggle != null) {
+            // How many more there could have been. There is no plan for it, so it starts empty.
+            if (set.warmup) {
+                Spacer(Modifier.width(LEFT_WIDTH))
+            } else {
+                NumberCell(leftNumber(set).orEmpty(), "$spoken reps left", KeyboardType.Number, LEFT_WIDTH, ink, !set.done) { text ->
+                    val left = text.removeSuffix("+").toIntOrNull()
+                    if (text.isBlank() || left != null) edit {
+                        it.withRepsLeft(set.id, if (text.endsWith("+")) MORE_REPS_LEFT else left?.coerceIn(0, MORE_REPS_LEFT))
+                    }
+                }
+            }
             Tick(set.done, isNext, "$spoken ${if (set.done) "done" else "not done"}") {
                 focus.clearFocus()  // saves what was being typed first
                 onToggle(set)
@@ -241,7 +257,7 @@ private fun NumberCell(
     fun commit() { if (text.text != shown) save(text.text) }
     DisposableEffect(Unit) { onDispose { if (focused) commit() } }
     BasicTextField(
-        text, { new -> if (new.text.length <= 6 && new.text.all { it.isDigit() || it in ".," }) text = new },
+        text, { new -> if (new.text.length <= 6 && new.text.all { it.isDigit() || it in ".,+" }) text = new },
         Modifier.width(width)
             .semantics { contentDescription = description }
             .onFocusChanged {

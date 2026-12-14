@@ -12,12 +12,12 @@
 #define COLOR_LATE GColorRed
 #define RING_WIDTH 10
 #define FRAME_MS 33
-#define WEIGHT_STEP 500  // hundredths of a pound
+#define HOLD_MS 600        // to undo with Down where a press already means minus
 
 static Window *s_window;
 static Layer *s_canvas;
 
-typedef enum { VIEW_IDLE, VIEW_READY, VIEW_LIFTING, VIEW_CHECK, VIEW_REST, VIEW_EDIT } ViewKind;
+typedef enum { VIEW_IDLE, VIEW_READY, VIEW_LIFTING, VIEW_CHECK, VIEW_LEFT, VIEW_REST, VIEW_EDIT } ViewKind;
 typedef enum { EDIT_NONE, EDIT_WEIGHT, EDIT_REPS } Edit;
 
 // Everything on screen, so the outgoing screen can still be drawn while it leaves.
@@ -26,6 +26,7 @@ typedef struct {
   Edit edit;        // the number that Up and Down change, drawn inverted
   SetInfo set;
   int goal;         // planned reps, while checking how many were done
+  int left;         // reps left, while asking
   bool resting;
   int clock;        // seconds, negative once a rest is past its target
   int rest_target;
@@ -44,12 +45,28 @@ static int s_slide_dir;  // 1 moves up to the next thing, -1 back down
 static AppTimer *s_tick_timer;
 static time_t s_buzzed_for;  // start of the last rest that reached its target
 static uint64_t s_locked_until;
+static uint64_t s_down_since;  // when Down was pressed, or 0 once a hold has been used
 
 static uint64_t now_ms(void) {
   time_t s;
   uint16_t ms;
   time_ms(&s, &ms);
   return (uint64_t)s * 1000 + ms;
+}
+
+// Vibrations are as short as can still be felt: one for a new screen, two for the end of a rest.
+static void vibrate(const uint32_t *pattern, int count) {
+  vibes_enqueue_custom_pattern((VibePattern) { .durations = pattern, .num_segments = count });
+}
+
+static void tap_once(void) {
+  static const uint32_t pattern[] = { 45 };
+  vibrate(pattern, 1);
+}
+
+static void tap_twice(void) {
+  static const uint32_t pattern[] = { 45, 110, 45 };
+  vibrate(pattern, 3);
 }
 
 static void lock_input(int ms) { s_locked_until = now_ms() + ms; }
@@ -85,7 +102,7 @@ static void schedule_tick(void) {
     if (left <= 0 && s_buzzed_for != workout_rest_start()) {
       s_buzzed_for = workout_rest_start();
       if (left > -10) {  // not for a rest that ran over while the app was closed
-        vibes_long_pulse();
+        tap_twice();
         light_enable_interaction();
       }
     }
@@ -146,16 +163,9 @@ static void weight_text(int32_t weight, char *out, size_t size) {
   else snprintf(out, size, "%d.%02d lb", whole, part);
 }
 
-// "135 lb x 8" or "8 reps", with the number being edited inverted. Returns the
-// width, and only measures if `ctx` is NULL.
-static int draw_target(GContext *ctx, const SetInfo *set, Edit edit, const TargetStyle *style) {
-  char weight[24], reps[8];
-  weight_text(set->weight, weight, sizeof(weight));
-  snprintf(reps, sizeof(reps), "%d", set->reps);
-  bool weighted = set->weight > 0 || edit == EDIT_WEIGHT;
-  const char *parts[] = { weighted ? weight : reps, weighted ? "x" : set->reps == 1 ? "rep" : "reps", weighted ? reps : NULL };
-  int edited = edit == EDIT_NONE ? -1 : edit == EDIT_WEIGHT || !weighted ? 0 : 2;
-
+// Up to three words on a line, the `edited` one inverted. Returns the width, and only
+// measures if `ctx` is NULL.
+static int draw_words(GContext *ctx, const char *const parts[3], int edited, const TargetStyle *style) {
   int total = 0, widths[3];
   for (int i = 0; i < 3 && parts[i]; i++) {
     widths[i] = text_width(parts[i], style->font);
@@ -176,6 +186,16 @@ static int draw_target(GContext *ctx, const SetInfo *set, Edit edit, const Targe
   return total;
 }
 
+// "135 lb x 8" or "8 reps", with the number being edited inverted.
+static int draw_target(GContext *ctx, const SetInfo *set, Edit edit, const TargetStyle *style) {
+  char weight[24], reps[8];
+  weight_text(set->weight, weight, sizeof(weight));
+  snprintf(reps, sizeof(reps), "%d", set->reps);
+  bool weighted = set->weight > 0 || edit == EDIT_WEIGHT;
+  const char *parts[] = { weighted ? weight : reps, weighted ? "x" : set->reps == 1 ? "rep" : "reps", weighted ? reps : NULL };
+  return draw_words(ctx, parts, edit == EDIT_NONE ? -1 : edit == EDIT_WEIGHT || !weighted ? 0 : 2, style);
+}
+
 // What each button does, drawn beside it.
 static void draw_icons(GContext *ctx, ViewKind kind) {
   const int x = 234, y = PBL_DISPLAY_HEIGHT / 2;
@@ -194,7 +214,12 @@ static void draw_icons(GContext *ctx, ViewKind kind) {
   graphics_context_set_stroke_width(ctx, 4);
   graphics_draw_line(ctx, GPoint(x - 7, y), GPoint(x - 2, y + 6));
   graphics_draw_line(ctx, GPoint(x - 2, y + 6), GPoint(x + 8, y - 6));
-  if (kind == VIEW_LIFTING) return;
+  if (kind == VIEW_LIFTING) {  // Down takes the start back
+    graphics_context_set_stroke_width(ctx, 3);
+    graphics_draw_line(ctx, GPoint(ex - 6, down - 6), GPoint(ex + 6, down + 6));
+    graphics_draw_line(ctx, GPoint(ex - 6, down + 6), GPoint(ex + 6, down - 6));
+    return;
+  }
   graphics_fill_rect(ctx, GRect(ex - 7, up - 1, 15, 3), 0, GCornerNone);
   graphics_fill_rect(ctx, GRect(ex - 1, up - 7, 3, 15), 0, GCornerNone);
   graphics_fill_rect(ctx, GRect(ex - 7, down - 1, 15, 3), 0, GCornerNone);
@@ -238,8 +263,7 @@ static void draw_status(GContext *ctx) {
   char text[24];
   if (pending) snprintf(text, sizeof(text), "%d to sync", pending);
   else if (!connected) snprintf(text, sizeof(text), "No phone");
-  else if (s_view.kind == VIEW_LIFTING) snprintf(text, sizeof(text), "Back to cancel");
-  else if (s_view.kind == VIEW_CHECK) snprintf(text, sizeof(text), "Back to resume");
+  else if (s_view.kind == VIEW_CHECK || s_view.kind == VIEW_LEFT) snprintf(text, sizeof(text), "Hold - to undo");
   else return;
   draw_line(ctx, text, FONT_KEY_GOTHIC_18, s_dim, 210, 22, 120);
 }
@@ -291,6 +315,18 @@ static void draw_view(GContext *ctx, GRect bounds, const View *view) {
     else if (set->weight) snprintf(text, sizeof(text), "%s, goal %d", weight, view->goal);
     else snprintf(text, sizeof(text), "Goal %d", view->goal);
     draw_line(ctx, text, FONT_KEY_GOTHIC_24, s_dim, 162, 30, 150);
+  } else if (view->kind == VIEW_LEFT) {
+    draw_rest_label(ctx, view);
+    draw_name(ctx, set->name, 64, 152);
+    char left[8], text[40], weight[24];
+    if (view->left == LEFT_UNKNOWN) snprintf(left, sizeof(left), "?");
+    else if (view->left == LEFT_MAX) snprintf(left, sizeof(left), "%d+", LEFT_MAX - 1);
+    else snprintf(left, sizeof(left), "%d", view->left);
+    draw_words(ctx, (const char *const[]) { left, "left", NULL }, 0, &TARGET_CHECK);
+    weight_text(set->weight, weight, sizeof(weight));
+    if (set->weight) snprintf(text, sizeof(text), "%s x %d", weight, set->reps);
+    else snprintf(text, sizeof(text), "%d reps", set->reps);
+    draw_line(ctx, text, FONT_KEY_GOTHIC_24, s_dim, 162, 30, 150);
   } else if (view->kind == VIEW_READY || view->kind == VIEW_EDIT) {
     draw_rest_label(ctx, view);
     draw_name(ctx, set->name, 64, 152);
@@ -322,7 +358,8 @@ static void read_view(View *view) {
     view->rest_target = workout_rest_target();
   }
   if (workout_finished_at()) {
-    view->kind = VIEW_CHECK;
+    view->kind = workout_asking_reps_left() ? VIEW_LEFT : VIEW_CHECK;
+    view->left = workout_reps_left();
     view->edit = EDIT_REPS;
     view->goal = set->reps;
     view->set.reps = workout_finished_reps();
@@ -370,7 +407,8 @@ static void refresh(void) {
   bool still = same_set && ((view.kind == VIEW_READY && s_view.kind == VIEW_EDIT) ||
                              (view.kind == VIEW_EDIT && s_view.kind == VIEW_READY));
   if ((view.kind != s_view.kind || !same_set) && !still) {
-    bool back = same_set && (view.kind == VIEW_READY || view.kind == VIEW_REST || s_view.kind == VIEW_CHECK);
+    bool back = same_set && (view.kind == VIEW_READY || view.kind == VIEW_REST || s_view.kind == VIEW_LEFT ||
+                              (view.kind == VIEW_LIFTING && s_view.kind == VIEW_CHECK));
     s_old_view = s_view;
     s_slide_dir = back ? -1 : 1;
     s_slide_frame = 0;
@@ -384,6 +422,7 @@ static void refresh(void) {
 // ---- Input ---------------------------------------------------------------
 
 static void changed_here(int cooldown_ms) {
+  tap_once();
   lock_input(cooldown_ms);
   schedule_tick();
   comm_flush();
@@ -396,6 +435,7 @@ static void save_draft(void) {
   if (s_edit == EDIT_WEIGHT) {
     if (s_draft.weight != set->weight) workout_change_weight(s_draft.weight - set->weight);
     s_edit = EDIT_REPS;
+    tap_once();
     comm_flush();
     refresh();
   } else {
@@ -405,36 +445,48 @@ static void save_draft(void) {
   }
 }
 
-// Whatever comes next: start the set, finish it, then confirm the reps. One pulse
-// for start, two for finish.
+// Whatever comes next: start the set, finish it, confirm the reps, then say how many
+// were left. That last one starts from a guess, and isn't asked after a warm-up.
 static void select_clicked(ClickRecognizerRef recognizer, void *context) {
   if (now_ms() < s_locked_until || !workout_active()) return;
   if (s_edit != EDIT_NONE) {
     save_draft();
+  } else if (workout_finished_at() && !workout_asking_reps_left() && workout_finished_reps() > 0 &&
+             strcmp(workout_active()->label, "Warm-up") != 0) {
+    workout_ask_reps_left();
+    changed_here(SHORT_COOLDOWN_MS);
   } else if (workout_finished_at()) {
     workout_log_finished();
-    vibes_short_pulse();
     changed_here(COOLDOWN_MS);
   } else if (!workout_set_start()) {
     workout_start_active();
-    vibes_short_pulse();
     changed_here(COOLDOWN_MS);
   } else if (workout_finish_active()) {
-    vibes_double_pulse();
     changed_here(SHORT_COOLDOWN_MS);
   } else {
     // Too many sets waiting for the phone, so this one is still running.
-    static const uint32_t pattern[] = { 60, 60, 60, 60, 60, 60, 60 };
-    vibes_enqueue_custom_pattern((VibePattern) { .durations = pattern, .num_segments = ARRAY_LENGTH(pattern) });
+    static const uint32_t pattern[] = { 45, 60, 45, 60, 45, 60, 45 };
+    vibrate(pattern, ARRAY_LENGTH(pattern));
   }
 }
 
 static int clamp(int value, int max) { return value < 0 ? 0 : value > max ? max : value; }
 
+// In hundredths of a pound: 5 lb from 100 up, 2.5 lb from 25, and 1 lb below that. A set
+// planned in half pounds goes by 2.5 throughout. Going down from a boundary uses the
+// smaller step, so that Up and Down always undo each other there.
+static int weight_step(int direction) {
+  int32_t weight = s_draft.weight - (direction < 0 ? 1 : 0);
+  if (workout_active()->weight % 100 == 50 || s_draft.weight % 100 == 50) return 250;
+  return weight >= 10000 ? 500 : weight >= 2500 ? 250 : 100;
+}
+
 static void adjust(int direction) {
   if (!workout_active()) return;
-  if (workout_finished_at()) workout_set_finished_reps(workout_finished_reps() + direction);
-  else if (s_edit == EDIT_WEIGHT) s_draft.weight = clamp(s_draft.weight + direction * WEIGHT_STEP, 999900);
+  if (workout_asking_reps_left()) {  // without a guess, the first press answers 2
+    workout_set_reps_left(workout_reps_left() == LEFT_UNKNOWN ? 2 : workout_reps_left() + direction);
+  } else if (workout_finished_at()) workout_set_finished_reps(workout_finished_reps() + direction);
+  else if (s_edit == EDIT_WEIGHT) s_draft.weight = clamp(s_draft.weight + direction * weight_step(direction), 999900);
   else if (s_edit == EDIT_REPS) s_draft.reps = clamp(s_draft.reps + direction, 999);
   refresh();
 }
@@ -443,32 +495,38 @@ static void up_clicked(ClickRecognizerRef recognizer, void *context) {
   if (workout_active() && s_edit == EDIT_NONE && !workout_set_start()) {
     s_draft = *workout_active();
     s_edit = EDIT_WEIGHT;
+    tap_once();
     refresh();
   } else {
     adjust(1);
   }
 }
 
-static void down_clicked(ClickRecognizerRef recognizer, void *context) { adjust(-1); }
-
-// One step back. Holding Back still leaves the app.
-static void back_clicked(ClickRecognizerRef recognizer, void *context) {
-  if (s_edit == EDIT_REPS) {
-    s_edit = EDIT_WEIGHT;
-    s_draft = *workout_active();
-    refresh();
-  } else if (s_edit == EDIT_WEIGHT) {
-    s_edit = EDIT_NONE;
-    refresh();
-  } else if (workout_finished_at()) {
-    workout_resume_active();
-    changed_here(SHORT_COOLDOWN_MS);
+// Also undoes: with a press while lifting, and with a hold while answering, one step each time.
+static void down_clicked(ClickRecognizerRef recognizer, void *context) {
+  bool held = click_recognizer_is_repeating(recognizer);
+  if (!held) s_down_since = now_ms();
+  if (workout_finished_at()) {
+    if (!held) {
+      adjust(-1);
+    } else if (s_down_since && now_ms() - s_down_since >= HOLD_MS) {
+      s_down_since = 0;
+      workout_step_back();
+      changed_here(SHORT_COOLDOWN_MS);
+    }
   } else if (workout_set_start()) {
+    if (held) return;
     workout_cancel_start();
     changed_here(SHORT_COOLDOWN_MS);
   } else {
-    window_stack_pop(true);
+    adjust(-1);
   }
+}
+
+// Easily pressed by a bent wrist, so it only leaves the app when there is no workout.
+// Holding it still does, as in any app.
+static void back_clicked(ClickRecognizerRef recognizer, void *context) {
+  if (!workout_active()) window_stack_pop(true);
 }
 
 static void click_config(void *context) {

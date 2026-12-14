@@ -1,15 +1,21 @@
 package com.strengthlogger.app.data
 
-import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.temporal.TemporalAdjusters
+import java.time.temporal.ChronoUnit
 
 data class PastSession(val session: Session, val sets: List<SessionSet>) {
     val volumeLb = sets.volumeLb()
     val workingSets = sets.count { it.done && !it.warmup }
     val minutes = (((session.finishedAt ?: session.startedAt) - session.startedAt) / 60).toInt()
+}
+
+/** The workouts of the seven days from [start]. */
+data class Week(val start: LocalDate, val sessions: List<PastSession>) {
+    val volumeLb = sessions.sumOf { it.volumeLb }
+    val workingSets = sessions.sumOf { it.workingSets }
+    val minutes = sessions.sumOf { it.minutes }
 }
 
 data class ExerciseDay(val session: Session, val sets: List<SessionSet>) {
@@ -26,6 +32,13 @@ fun List<SessionSet>.volumeLb() = working().sumOf { it.reps * it.weightLb }
 /** Epley estimate. Beyond 12 reps it stops being meaningful, so reps are capped there. */
 fun SessionSet.oneRepMax(): Double =
     if (reps <= 1) weightLb * reps else weightLb * (1 + minOf(reps, 12) / 30.0)
+
+/**
+ * The same estimate, but counting the reps that were left. Only for looking ahead: records are
+ * for reps actually done. "3+" is too vague to count.
+ */
+fun SessionSet.estimatedMax(): Double =
+    if (reps > 0 && repsLeft != null && repsLeft <= MAX_REPS_LEFT) copy(reps = reps + repsLeft).oneRepMax() else oneRepMax()
 
 /** Everything worked out from finished workouts, newest first. */
 class Stats(val sessions: List<PastSession> = emptyList()) {
@@ -61,11 +74,12 @@ class Stats(val sessions: List<PastSession> = emptyList()) {
         if (beaten) PersonalRecord(name, best) else null
     }
 
-    fun thisWeek(today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): List<PastSession> {
-        val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-        return sessions.filter {
-            !Instant.ofEpochSecond(it.session.startedAt).atZone(zone).toLocalDate().isBefore(monday)
+    /** The last [count] times seven days, up to and including today, also those without a workout. */
+    fun weeks(count: Int, today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): List<Week> {
+        val byAge = sessions.groupBy {
+            ChronoUnit.DAYS.between(Instant.ofEpochSecond(it.session.startedAt).atZone(zone).toLocalDate(), today) / 7
         }
+        return (count - 1L downTo 0).map { age -> Week(today.minusDays(age * 7 + 6), byAge[age].orEmpty()) }
     }
 
     fun lastUsed(templateId: String): Long? =

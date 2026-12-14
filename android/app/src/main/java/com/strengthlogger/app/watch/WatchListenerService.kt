@@ -23,7 +23,9 @@ class WatchListenerService : BasePebbleListenerService() {
                 val at = data.long(WatchProtocol.COMPLETED_TS) ?: return ReceiveResult.Nack
                 val startedAt = data.long(WatchProtocol.STARTED_TS)?.takeIf { it > 0 }
                 WatchProtocol.numbers(data)?.let { app.repository.setNumbers(setId, it.weightLb, it.reps) }
-                app.repository.complete(setId, at, startedAt, data.long(WatchProtocol.REPS_DONE)?.toInt())
+                app.repository.complete(
+                    setId, at, startedAt, data.long(WatchProtocol.REPS_DONE)?.toInt(), data.long(WatchProtocol.REPS_LEFT)?.toInt(),
+                )
                 // Also sent for sets we no longer know, or the watch would retry forever.
                 app.watchLink.acknowledge(setId)
             }

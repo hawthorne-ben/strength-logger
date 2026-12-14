@@ -36,6 +36,7 @@ class MigrationTest {
         }
         helper.runMigrationsAndValidate("m.db", 2, true, AppDatabase.MIGRATION_1_2).close()
         helper.runMigrationsAndValidate("m.db", 3, true, AppDatabase.MIGRATION_2_3).close()
+        helper.runMigrationsAndValidate("m.db", 4, true, AppDatabase.MIGRATION_3_4).close()
         val db = open("m.db")
         val repo = WorkoutRepository(db)
         val sets = repo.template("t")!!.sets
@@ -44,6 +45,7 @@ class MigrationTest {
         val done = repo.activeNow()!!.sets.single()
         assertEquals(150L, done.completedAt)
         assertEquals(null, done.startedAt)
+        assertEquals(null, done.repsLeft)
         assertEquals(8 to 135.0, done.reps to done.weightLb)
         db.close()
     }

@@ -1,13 +1,19 @@
 package com.strengthlogger.app.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.strengthlogger.app.Writer
@@ -18,6 +24,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlin.math.roundToInt
 import com.strengthlogger.app.data.*
 import com.strengthlogger.app.sync.ConnectionsState
 import com.strengthlogger.app.sync.Sync
@@ -29,6 +36,8 @@ fun HistoryScreen(stats: Stats, nav: Navigator) {
         item { Header("History") }
         if (stats.sessions.isEmpty()) {
             item { Note("Finished workouts show up here.", Modifier.padding(horizontal = MARGIN), type.bodyLarge) }
+        } else {
+            item { WeeklyStats(stats) }
         }
         stats.sessions.groupBy { YearMonth.from(it.day()) }.forEach { (month, sessions) ->
             item(key = "$month") {
@@ -42,6 +51,45 @@ fun HistoryScreen(stats: Stats, nav: Navigator) {
     }
 }
 
+private enum class Measure(val label: String, val of: (Week) -> Double, val text: (Double) -> String, val axis: (Double) -> String) {
+    Volume("Volume", { it.volumeLb }, WatchProtocol::formatVolume, { if (it < 1000) "${it.toInt()}" else "%.1f".format(it / 1000).shorter() + "k" }),
+    Sets("Sets", { it.workingSets.toDouble() }, { "${it.toInt()}" }, { "${it.toInt()}" }),
+    Hours("Time", { it.minutes / 60.0 }, { minutesText((it * 60).roundToInt()) }, { "${"%.1f".format(it).shorter()}h" }),
+}
+
+private fun String.shorter() = if ('.' in this) trimEnd('0').trimEnd('.') else this
+
+/** Twelve times seven days in bars, up to today. Touch one to read it, and a figure to chart it instead. */
+@Composable
+private fun WeeklyStats(stats: Stats) {
+    val today = LocalDate.now()
+    val weeks = remember(stats, today) { stats.weeks(12, today) }
+    var measure by rememberSaveable { mutableStateOf(Measure.Volume) }
+    var picked by remember(weeks) { mutableIntStateOf(weeks.lastIndex) }
+    val week = weeks[picked]
+    Column {
+        Note(if (picked == weeks.lastIndex) "Last 7 days" else "${week.start.format(shortDay)} – ${week.start.plusDays(6).format(shortDay)}", Modifier.padding(horizontal = MARGIN))
+        Row(Modifier.padding(horizontal = MARGIN).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+            Measure.entries.forEach { m ->
+                val chosen = m == measure
+                val ink = if (chosen) colors.onSurface else colors.onSurfaceVariant
+                Column(
+                    Modifier.selectable(chosen, role = Role.Tab) { measure = m }.padding(vertical = 8.dp).width(IntrinsicSize.Max),
+                ) {
+                    Text(m.text(m.of(week)), style = type.headlineMedium, color = ink, maxLines = 1)
+                    Text(m.label, Modifier.padding(bottom = 4.dp), style = type.bodySmall, color = ink)
+                    Box(Modifier.fillMaxWidth().height(2.dp).background(if (chosen) colors.primary else Color.Transparent))
+                }
+            }
+        }
+        BarChart(
+            weeks.map(measure.of), picked, { picked = it }, measure.axis,
+            weeks.first().start.format(shortDay), "Today", "${measure.label} by week",
+        )
+    }
+}
+
+private val shortDay = DateTimeFormatter.ofPattern("MMM d")
 private val thisYear = DateTimeFormatter.ofPattern("MMMM")
 private val otherYears = DateTimeFormatter.ofPattern("MMMM yyyy")
 
@@ -83,7 +131,7 @@ fun WorkoutDetail(
     LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             if (justFinished) {
-                Header("${past.session.name}, done.")
+                Header(past.session.name)
             } else {
                 Header(past.session.name, nav::back) { 
                     val delete = "Delete workout" to { deleting = true }
