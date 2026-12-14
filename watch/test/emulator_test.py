@@ -3,7 +3,7 @@
 Run after `pebble install --emulator gabbro`:
   ~/.local/share/uv/tools/pebble-tool/bin/python test/emulator_test.py <screenshot dir> [section...]
 
-Sections: sets, restart, phone, edit, steps, guess. All of them take several minutes, so
+Sections: sets, hold, restart, phone, edit, steps, guess, close, ends. All of them take several minutes, so
 name the ones a change could break.
 """
 import json, os, subprocess, sys, tempfile, time, uuid, warnings
@@ -16,8 +16,8 @@ from pebble_tool.commands.emucontrol import send_data_to_qemu
 from libpebble2.services.appmessage import AppMessageService, CString, Int32, Uint8, Uint16, Uint32
 
 APP = uuid.UUID("436f93b1-8204-4e78-be48-cb7a03910060")
-PUSH, DONE, ACK, HELLO, UPDATE, UPDATE_ACK = 1, 2, 3, 4, 5, 6
-REPS_DONE, REST_START, REST_TARGET, STARTED, LEFT = 4, 5, 6, 7, 8
+PUSH, DONE, ACK, HELLO, UPDATE, UPDATE_ACK, FINISH = 1, 2, 3, 4, 5, 6, 7
+REPS_DONE, REST_START, REST_TARGET, STARTED, LEFT, WORKOUT, USUAL = 4, 5, 6, 7, 8, 9, 90
 TYPE, SEQ, COUNT, TS, SET_ID, NAME, LABEL, TARGET, REST, WEIGHT, REPS, BEST = 0, 1, 2, 3, 10, 20, 30, 40, 50, 60, 70, 80
 OUT, SECTIONS = sys.argv[1], sys.argv[2:]
 ENV = dict(os.environ, PYTHONWARNINGS="ignore")
@@ -53,7 +53,7 @@ def hold(button):
     time.sleep(1.8); tap(button, held=1.5); time.sleep(0.8)
 
 def finish():
-    press(); press(); press()  # stop the clock, confirm the reps, skip how many were left
+    hold("select"); press(); press()  # stop the clock, confirm the reps, skip how many were left
 
 def launch():
     pebble.send_packet(AppRunState(data=AppRunStateStart(uuid=APP)))
@@ -67,12 +67,13 @@ def make(name, n, total, weight, reps, rest):
     return (str(uuid.uuid4()), name, "Set %d of %d" % (n, total), weight, reps, rest)
 
 seq = int(time.time())
-def push(sets, headline="", detail="", at=None, rest_start=0, target=0, started=0, best=0):
+def push(sets, headline="", detail="", at=None, rest_start=0, target=0, started=0, best=0, workout=0, usual=0):
     global seq
     if at is None:
         seq += 1
     msg = {TYPE: Uint8(PUSH), SEQ: Int32(at or seq), COUNT: Uint8(len(sets[:4])),
-           REST_START: Uint32(rest_start), REST_TARGET: Uint16(target), STARTED: Uint32(started)}
+           REST_START: Uint32(rest_start), REST_TARGET: Uint16(target), STARTED: Uint32(started),
+           WORKOUT: Uint32(workout), USUAL: Uint16(usual)}
     for i, (sid, name, label, weight, reps, rest) in enumerate(sets[:4]):
         msg.update({SET_ID + i: CString(sid), NAME + i: CString(name), LABEL + i: CString(label),
                     WEIGHT + i: Int32(round(weight * 100)), REPS + i: Int32(reps), REST + i: Uint16(rest),
@@ -149,10 +150,10 @@ if wanted("sets"):
     ack_start(a[0], began); n = len(inbox); push([a, b, c, d, e], started=began); time.sleep(8)
     check("radio is silent once acknowledged", len(inbox) == n)
 
-    press(); stopped = time.time(); shot("2b_check")
-    check("the second press asks for the reps before logging", not done_ids())
+    hold("select"); shot("2b_check")
+    check("holding Select asks for the reps before logging", not done_ids())
     push([a, b, c, d, e], started=began)
-    press("back"); hold("down"); shot("2c_resumed"); time.sleep(1); press(); stopped = time.time()
+    press("back"); hold("down"); shot("2c_resumed"); time.sleep(1); hold("select"); stopped = time.time() - 1.3
     press("down"); press("down"); shot("2d_missed"); press("up"); time.sleep(2); press(); shot("2e_left")
     press("up"); press("up"); shot("2f_left_3"); hold("down"); shot("2g_back_to_reps")
     press(); press("down"); press("down"); check("nothing is logged until it is all answered", not done_ids())
@@ -169,8 +170,8 @@ if wanted("sets"):
 
     # A start by mistake.
     inbox.clear(); press(); press("back"); check("Back does nothing while lifting", len(starts()) and all(t for _, t in starts()))
-    press("down"); shot("5_cancelled")
-    check("Down cancels a start", [t > 0 for _, t in starts()][-1:] == [False] and not done_ids())
+    hold("down"); shot("5_cancelled")
+    check("holding Down cancels a start", [t > 0 for _, t in starts()][-1:] == [False] and not done_ids())
     ack_start(b[0], 0)
 
     # The phone goes quiet: it receives messages but never acknowledges them. (The
@@ -189,9 +190,25 @@ if wanted("sets"):
           all(0 < done(x[0])[STARTED] < done(x[0])[TS] for x in (b, c, d)) and
           done(b[0])[TS] + 5 < done(c[0])[STARTED])
 
+if wanted("hold"):
+    # During a set, Select and Down only count once held for a second.
+    o, p = make("Bench Press", 1, 2, 135, 8, 60), make("Bench Press", 2, 2, 135, 8, 60)
+    push([o, p]); inbox.clear(); time.sleep(1.8); tap(held=1.5); time.sleep(0.8)
+    check("holding the press that starts a set doesn't finish it", len(starts()) == 1 and starts()[0][1] > 0)
+    ack_start(*starts()[0])
+    inbox.clear()
+    for button in ("select", "down"):
+        tap(button); time.sleep(0.5); tap(button, held=0.7); time.sleep(0.5)
+    time.sleep(1); shot("23_still_lifting"); check("letting go early does nothing", not inbox)
+    hold("down"); check("holding Down takes the start back", [t for _, t in starts()][-1:] == [0])
+    ack_start(o[0], 0); press(); inbox.clear()
+    tap(held=3); time.sleep(0.8); shot("23_held_on")
+    check("holding Select on doesn't confirm the reps as well", not done_ids())
+    press(); press(); check("then the set is logged as usual", done_ids()[:1] == [o[0]]); ack(o[0])
+
 if wanted("restart"):
     # Persistence: quit in the middle of a set, then finish it and quit again.
-    e = make("Pull-up", 1, 3, 0, 8, 60); push([e]); inbox.clear(); press(); quit_app(); launch(); press()
+    e = make("Pull-up", 1, 3, 0, 8, 60); push([e]); inbox.clear(); press(); quit_app(); launch(); hold("select")
     press("down"); quit_app(); launch(); shot("8b_check_after_restart"); press(); press()
     check("a set survives leaving the app", starts()[0][1] == done(e[0])[STARTED] > 0 and done(e[0])[REPS_DONE] == 7)
     check("how many were left can be skipped", LEFT not in done(e[0]))
@@ -217,7 +234,7 @@ if wanted("phone"):
     ack(g[0]); push([g], rest_start=now - 3000, target=60); shot("10_long_ago")
 
     # A phone that moves on while the reps are being checked.
-    m = make("Squat", 1, 2, 225, 5, 60); push([m]); inbox.clear(); press(); press(); press("down"); push([], "Workout done")
+    m = make("Squat", 1, 2, 225, 5, 60); push([m]); inbox.clear(); press(); hold("select"); press("down"); push([], "Workout done")
     check("a set still being checked is logged if the phone moves on", done(m[0])[REPS_DONE] == 4)
     ack(m[0])
 
@@ -271,7 +288,7 @@ if wanted("steps"):
 
 if wanted("guess"):
     def guessed(weight, reps, best, *buttons):
-        s = make("Row", 1, 1, weight, reps, 60); push([s], best=best); inbox.clear(); press(); press()
+        s = make("Row", 1, 1, weight, reps, 60); push([s], best=best); inbox.clear(); press(); hold("select")
         press(); shot("22_guess_%g_%d_%d" % (weight, reps, best))
         for x in buttons: press(x)
         press(); got = done(s[0]).get(LEFT); ack(s[0])
@@ -280,13 +297,56 @@ if wanted("guess"):
                (0, 18, 20): 2}
     got = {x: guessed(*x) for x in guesses}
     check("the reps left are guessed: %s" % {x: v for x, v in got.items() if v != guesses[x]}, got == guesses)
-    u = make("Row", 1, 1, 165, 8, 60); push([u], best=220); inbox.clear(); press(); press(); press(); push([], "Workout done")
+    u = make("Row", 1, 1, 165, 8, 60); push([u], best=220); inbox.clear(); press(); hold("select"); press(); push([], "Workout done")
     check("a guess nobody confirmed isn't logged", LEFT not in done(u[0])); ack(u[0])
 
-    w = (str(uuid.uuid4()), "Squat", "Warm-up", 95, 5, 60); push([w]); inbox.clear(); press(); press(); press()
+    w = (str(uuid.uuid4()), "Squat", "Warm-up", 95, 5, 60); push([w]); inbox.clear(); press(); hold("select"); press()
     check("a warm-up isn't asked how many were left", done_ids()[:1] == [w[0]] and LEFT not in done(w[0]))
     ack(w[0])
-    push([make("Single Arm Cable Row Wide", 10, 10, 1002.5, 12, 90)]); shot("21_widest"); press(); press(); press("down"); shot("21b_widest_check")
+    push([make("Single Arm Cable Row Wide", 10, 10, 1002.5, 12, 90)]); shot("21_widest"); press(); hold("select"); press("down"); shot("21b_widest_check")
+
+if wanted("close"):
+    stopped = []
+    pebble.register_endpoint(AppRunState, lambda p: stopped.append(p) if isinstance(p.data, AppRunStateStop) and p.data.uuid == APP else None)
+    q, r = make("Squat", 1, 2, 225, 5, 8), make("Squat", 2, 2, 225, 5, 8)
+    push([q, r]); time.sleep(1); push([], "All sets done"); time.sleep(1)
+    check("the app stays open while the workout does", not stopped)
+    push([]); time.sleep(2); check("it closes when the workout ends", len(stopped) == 1)
+    inbox.clear(); launch(); push([]); time.sleep(2)
+    check("it can be opened without a workout", any(m.get(TYPE) == HELLO for m in inbox) and len(stopped) == 1)
+    push([q, r]); inbox.clear(); press(); hold("select"); push([]); time.sleep(2)
+    check("a set the phone hasn't got keeps it open", done_ids()[:1] == [q[0]] and len(stopped) == 1)
+    ack(q[0]); time.sleep(2); check("until it has", len(stopped) == 2)
+    inbox.clear(); time.sleep(12); check("the rest doesn't open it again", not inbox)
+    launch()
+
+if wanted("ends"):
+    # The warm-up before the first set and the cooldown after the last.
+    t, u = make("Bench Press", 1, 2, 135, 8, 60), make("Bench Press", 2, 2, 135, 8, 60)
+    def finishes():
+        return [(m[WORKOUT], m[TS]) for m in inbox if m.get(TYPE) == FINISH]
+
+    began = int(time.time()) - 300
+    push([t, u], workout=began, usual=480); shot("30_warmup")
+    push([t, u], workout=began - 400, usual=480); shot("31_past_usual")
+    push([t, u], workout=began); shot("32_no_usual")
+    push([make("Single Arm Cable Row Wide", 1, 2, 102.5, 12, 60)], workout=began, usual=1200); shot("33_wide")
+    push([t, u], workout=began, usual=480); press("up"); shot("34_edit"); press(); press()
+    inbox.clear(); press(); check("the first set ends the warm-up", len(starts()) >= 1); shot("35_lifting")
+    hold("down"); shot("36_warmup_again"); ack_start(t[0], 0)
+    press(); finish(); ack(t[0]); press(); finish(); shot("37_waiting")
+    push([], "12,480 lb, 52m", "last 11,860 lb, 49m", rest_start=done(u[0])[TS], workout=began)
+    ack(u[0]); shot("38_cooldown")
+    inbox.clear(); press(); press("down"); hold("down"); press("back")
+    check("only holding Select ends the workout", not inbox)
+    hold("select"); shot("39_finishing")
+    check("which tells the phone which one and when", finishes()[0][0] == began and abs(finishes()[0][1] - time.time()) < 8)
+    push([], "12,480 lb, 52m", "last 11,860 lb, 49m", rest_start=int(time.time()) - 60, workout=began)
+    time.sleep(6); check("it keeps asking", len(finishes()) >= 2)
+    push([u], rest_start=int(time.time()) - 60, target=90, workout=began); inbox.clear(); time.sleep(14)
+    check("unless there is a set to do again", not finishes()); shot("40_set_added")
+    push([], "112,480 lb, 1h 52m", "last 111,860 lb, 1h 49m", rest_start=int(time.time()) - 600, workout=began); shot("41_widest_cooldown")
+    push([], "12,480 lb, 52m", "", rest_start=int(time.time()) - 600, workout=began); shot("42_first_time")
 
 push([], "Workout done", "12,480 lb")
 print("%d failed" % check.failed, flush=True)

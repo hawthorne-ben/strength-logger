@@ -89,7 +89,7 @@ class ScreenTest {
                 now += 3000
                 val short = i % 2 == 1  // rests, which cost a rep or so
                 repo.activeNow()!!.sets.forEachIndexed { n, set ->
-                    val at = start + n * (if (short) 105L else 190L)
+                    val at = start + 400 + 20 * i + n * (if (short) 105L else 190L)
                     if (short && n < 3) repo.setNumbers(set.id, set.weightLb, set.reps - n)
                     repo.complete(set.id, at = at + 38, startedAt = at, repsLeft = if (n < 3 && i > 5) 2 - n else null)
                 }
@@ -110,6 +110,9 @@ class ScreenTest {
         picture("${look}_1_home")
         ui.onAllNodesWithText("Start").onLast().performClick()
         ui.waitUntilExactlyOneExists(hasText("0/5 sets", substring = true), 5000)
+        ui.waitUntilExactlyOneExists(hasText("usually 8:00"), 5000)
+        ui.mainClock.advanceTimeBy(2000)
+        picture("${look}_2d_warmup")
         ui.onNodeWithContentDescription("Bench Press set 1 weight").performTextReplacement("165")
         ui.onNodeWithText("Start set").performClick()
         ui.waitUntilExactlyOneExists(hasText("Finish set"), 5000)
@@ -168,6 +171,13 @@ class ScreenTest {
             ui.waitUntil(5000) { ui.onAllNodesWithText("−0:2", substring = true).fetchSemanticsNodes().isNotEmpty() }
             ui.mainClock.advanceTimeBy(3000)
             picture("${look}_2c_late")
+            val before = repo.activeNow()!!.sets
+            repo.edit { sets -> sets.map { if (it.done) it else it.copy(startedAt = now - 100, completedAt = now - 65) } }
+            ui.waitUntilExactlyOneExists(hasText("last ", substring = true), 5000)
+            ui.mainClock.advanceTimeBy(3000)
+            picture("${look}_2e_cooldown")
+            repo.edit { before }
+            ui.waitUntil(5000) { ui.onAllNodesWithText("−0:", substring = true).fetchSemanticsNodes().isNotEmpty() }
         }
         val screen = view
         ui.onNodeWithContentDescription("Options for Bench Press set 3").performClick()
@@ -229,6 +239,16 @@ class ScreenTest {
         sync.finishStrava(Uri.parse("${Strava.REDIRECT}?state=$state&code=c&scope=read,activity:write,activity:read_all"))
         ui.waitUntilExactlyOneExists(hasText("Connected.", substring = true), 5000)
         picture("${look}_11_connected")
+
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.onAllNodesWithText("Start").onLast().performScrollTo().performClick()
+        ui.waitUntilExactlyOneExists(hasText("Start set"), 5000)
+        runBlocking {
+            val workout = repo.activeNow()!!
+            workout.sets.forEach { repo.complete(it.id) }
+            repo.finishFromWatch(workout.session.startedAt, System.currentTimeMillis() / 1000)
+        }
+        ui.waitUntil("finishing on the watch shows the result here", 5000) { ui.onAllNodesWithText("Volume").fetchSemanticsNodes().isNotEmpty() }
         sites.stop()
     }
 }

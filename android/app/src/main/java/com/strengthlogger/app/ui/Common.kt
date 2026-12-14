@@ -231,8 +231,6 @@ fun clock(seconds: Long): String {
     return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
 }
 
-fun minutesText(minutes: Int) = if (minutes >= 60) "${minutes / 60}h ${minutes % 60}m" else "${minutes}m"
-
 /** Weight first, like the columns you log it in. */
 fun setText(set: SessionSet) =
     if (set.weightLb > 0) "${WatchProtocol.formatWeight(set.weightLb)} lb × ${set.reps}" else countText(set.reps, "rep")

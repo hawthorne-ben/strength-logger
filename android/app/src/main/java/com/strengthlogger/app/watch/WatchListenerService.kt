@@ -38,6 +38,12 @@ class WatchListenerService : BasePebbleListenerService() {
                 numbers?.let { app.repository.setNumbers(setId, it.weightLb, it.reps) }
                 app.watchLink.acknowledgeUpdate(setId, at, numbers)
             }
+            WatchProtocol.FINISH -> {
+                val startedAt = data.long(WatchProtocol.WORKOUT_START) ?: return ReceiveResult.Nack
+                val at = data.long(WatchProtocol.COMPLETED_TS) ?: return ReceiveResult.Nack
+                app.repository.finishFromWatch(startedAt, at)
+                app.watchLink.resend()  // the answer, whether it was finished or not
+            }
             WatchProtocol.HELLO -> app.watchLink.resend()
             else -> return ReceiveResult.Nack
         }

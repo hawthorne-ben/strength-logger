@@ -1,7 +1,7 @@
 #include "comm.h"
 #include "workout.h"
 
-enum { MSG_STATE_PUSH = 1, MSG_SET_DONE = 2, MSG_ACK = 3, MSG_HELLO = 4, MSG_SET_UPDATE = 5, MSG_UPDATE_ACK = 6 };
+enum { MSG_STATE_PUSH = 1, MSG_SET_DONE = 2, MSG_ACK = 3, MSG_HELLO = 4, MSG_SET_UPDATE = 5, MSG_UPDATE_ACK = 6, MSG_FINISH = 7 };
 
 #define RETRY_MIN_MS 5000
 #define RETRY_MAX_MS 60000
@@ -29,14 +29,14 @@ static void write_numbers(DictionaryIterator *out, int32_t weight, int reps) {
   dict_write_int32(out, MESSAGE_KEY_REPS, reps);
 }
 
-// Sends the oldest unacknowledged set, then changes to the active one, or a HELLO
-// asking for fresh state.
+// Sends the oldest unacknowledged set, then changes to the active one or the end of the
+// workout, or a HELLO asking for fresh state.
 // Anything sent is retried until the phone answers, so the radio is silent
 // whenever there is nothing outstanding.
 static void send_next(void) {
   const DoneEvent *event = workout_queue_head();
   bool update = !event && (workout_start_pending() || workout_edit_pending());
-  if (!event && !update && !s_need_hello) return;
+  if (!event && !update && !workout_ended_at() && !s_need_hello) return;
   // While disconnected, wait for the connection handler instead of polling.
   if (!connection_service_peek_pebble_app_connection()) return;
 
@@ -59,6 +59,10 @@ static void send_next(void) {
         dict_write_uint32(out, MESSAGE_KEY_STARTED_TS, workout_set_start());  // 0 cancels
       }
       if (workout_edit_pending()) write_numbers(out, set->weight, set->reps);
+    } else if (workout_ended_at()) {
+      dict_write_uint8(out, MESSAGE_KEY_MSG_TYPE, MSG_FINISH);
+      dict_write_uint32(out, MESSAGE_KEY_WORKOUT_START, workout_start());
+      dict_write_uint32(out, MESSAGE_KEY_COMPLETED_TS, workout_ended_at());
     } else {
       dict_write_uint8(out, MESSAGE_KEY_MSG_TYPE, MSG_HELLO);
     }
@@ -123,7 +127,8 @@ static void handle_push(DictionaryIterator *iter) {
   int queued = workout_queue_count();
   workout_apply_push(read_int(iter, MESSAGE_KEY_STATE_SEQ, 0), sets, count, headline, detail,
                      read_int(iter, MESSAGE_KEY_STARTED_TS, 0), read_int(iter, MESSAGE_KEY_REST_START, 0),
-                     read_int(iter, MESSAGE_KEY_REST_TARGET, 0));
+                     read_int(iter, MESSAGE_KEY_REST_TARGET, 0), read_int(iter, MESSAGE_KEY_WORKOUT_START, 0),
+                     read_int(iter, MESSAGE_KEY_USUAL_WARMUP, 0));
   if (workout_queue_count() > queued) comm_flush();  // it logged a set still being checked
 }
 
@@ -131,7 +136,7 @@ static void inbox_received(DictionaryIterator *iter, void *context) {
   switch (read_int(iter, MESSAGE_KEY_MSG_TYPE, 0)) {
     case MSG_STATE_PUSH:
       handle_push(iter);
-      if (!workout_queue_head() && !workout_start_pending() && !workout_edit_pending()) settle();
+      if (!workout_queue_head() && !workout_start_pending() && !workout_edit_pending() && !workout_ended_at()) settle();
       break;
     case MSG_ACK: {
       char set_id[37];

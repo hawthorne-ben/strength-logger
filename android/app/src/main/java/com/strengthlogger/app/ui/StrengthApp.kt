@@ -133,6 +133,8 @@ private fun ActiveBar(workout: ActiveWorkout, onOpen: () -> Unit) {
             val doing = when (phase) {
                 is Phase.Lifting -> ", lifting"
                 is Phase.Resting -> ", resting"
+                is Phase.WarmingUp -> ", warming up"
+                is Phase.CoolingDown -> ", cooling down"
                 else -> ""
             }
             Text("${workout.sets.count { it.done }} of ${countText(workout.sets.size, "set")}$doing", style = type.bodySmall, color = ink)

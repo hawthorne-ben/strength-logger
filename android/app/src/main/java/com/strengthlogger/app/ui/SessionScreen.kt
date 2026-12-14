@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
@@ -27,6 +28,11 @@ fun SessionScreen(
     repository: WorkoutRepository, watch: WatchLink, write: Writer, nav: Navigator,
     addCustom: (String, String) -> Unit,
 ) {
+    var id by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(workout, stats) {
+        if (workout != null) id = workout.session.id
+        else if (stats.sessions.any { it.session.id == id }) nav.replace("done", id!!)  // finished on the watch
+    }
     if (workout == null) return  // just started and still being saved
     val focus = LocalFocusManager.current
     val status by watch.status.collectAsStateWithLifecycle()
@@ -93,6 +99,7 @@ fun SessionScreen(
             onStart = { focus.clearFocus(); write { repository.startSet(it.id) } },
             onCancel = { write { repository.cancelStart(it.id) } },
             onDone = { focus.clearFocus(); write { repository.complete(it.id) } },
+            onFinish = { focus.clearFocus(); ending = true },
         )
     }
 

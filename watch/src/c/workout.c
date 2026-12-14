@@ -4,7 +4,7 @@
 #define KEY_META 2
 #define KEY_QUEUE 3
 #define KEY_SET_BASE 10
-#define STORAGE_VERSION 7
+#define STORAGE_VERSION 8
 
 typedef struct {
   int32_t seq;
@@ -16,6 +16,9 @@ typedef struct {
   bool left_guessed;  // not looked at yet
   int32_t rest_start;
   uint16_t rest_target;
+  int32_t workout_start;
+  uint16_t usual_warmup;
+  int32_t ended_at;  // asked the phone to end the workout, or 0
   bool start_pending;
   bool edit_pending;
   uint8_t set_count;
@@ -34,6 +37,7 @@ _Static_assert(sizeof(Queue) <= PERSIST_DATA_MAX_LENGTH, "queue must fit in one 
 static Meta s_meta;
 static Queue s_queue;
 static SetInfo s_sets[WINDOW_SIZE];
+static bool s_ended;  // the phone has ended the workout since the app was opened
 
 static void save_meta(void) { persist_write_data(KEY_META, &s_meta, sizeof(s_meta)); }
 static void save_queue(void) { persist_write_data(KEY_QUEUE, &s_queue, sizeof(s_queue)); }
@@ -78,8 +82,12 @@ void workout_load(void) {
 
 bool workout_apply_push(int32_t seq, const SetInfo *sets, int count,
                         const char *headline, const char *detail, time_t set_start,
-                        time_t rest_start, uint16_t rest_target) {
+                        time_t rest_start, uint16_t rest_target,
+                        time_t workout_start, uint16_t usual_warmup) {
   if (seq < s_meta.seq) return false;  // equal is allowed: a resend is harmless
+  // Without a workout there are neither sets nor a message to show instead.
+  if (count || headline[0]) s_ended = false;
+  else if (s_meta.set_count || s_meta.headline[0]) s_ended = true;
   if (workout_finished_at() && (!count || strcmp(sets[0].set_id, s_sets[0].set_id) != 0)) {
     if (s_meta.left_guessed) s_meta.reps_left = LEFT_UNKNOWN;
     workout_log_finished();
@@ -110,7 +118,11 @@ bool workout_apply_push(int32_t seq, const SetInfo *sets, int count,
     s_sets[0].weight = mine.weight;
     s_sets[0].reps = mine.reps;
   }
-  if (s_queue.count == 0) {  // otherwise our own rest is the newer one
+  if (count || workout_start != s_meta.workout_start) s_meta.ended_at = 0;
+  s_meta.workout_start = workout_start;
+  s_meta.usual_warmup = usual_warmup;
+  // Our own rest is the newer one while a set is queued, unless the phone says it was the last.
+  if (s_queue.count == 0 || !count) {
     s_meta.rest_start = rest_start;
     s_meta.rest_target = rest_target;
   }
@@ -118,6 +130,8 @@ bool workout_apply_push(int32_t seq, const SetInfo *sets, int count,
   save_meta();
   return true;
 }
+
+bool workout_over(void) { return s_ended && s_queue.count == 0; }
 
 const SetInfo *workout_active(void) { return s_meta.set_count ? &s_sets[0] : NULL; }
 const char *workout_headline(void) { return s_meta.headline; }
@@ -277,6 +291,28 @@ void workout_ack(const char *set_id) {
     }
   }
 }
+
+time_t workout_start(void) { return s_meta.workout_start; }
+
+time_t workout_warmup_start(void) {
+  if (!s_meta.set_count || s_meta.set_start || s_meta.finished_at || s_meta.rest_start) return 0;
+  return time(NULL) - s_meta.workout_start > MAX_WARMUP ? 0 : s_meta.workout_start;
+}
+
+uint16_t workout_usual_warmup(void) { return s_meta.usual_warmup; }
+
+time_t workout_cooldown_start(void) {
+  // The phone sends no target once nothing is left to rest for.
+  if (s_meta.set_count || s_meta.rest_target) return 0;
+  return time(NULL) - s_meta.rest_start > MAX_REST ? 0 : s_meta.rest_start;
+}
+
+void workout_end(void) {
+  s_meta.ended_at = time(NULL);
+  save_meta();
+}
+
+time_t workout_ended_at(void) { return s_meta.ended_at; }
 
 time_t workout_rest_start(void) {
   if (!s_meta.set_count) return 0;

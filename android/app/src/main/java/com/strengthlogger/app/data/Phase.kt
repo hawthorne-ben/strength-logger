@@ -6,24 +6,37 @@ import kotlin.math.sqrt
 /** Past this, it isn't a rest any more. Must match MAX_REST in watch/src/c/workout.h. */
 const val MAX_REST_SEC = 1800L
 
+/** Nor is this a warm-up. Must match MAX_WARMUP in the same place. */
+const val MAX_WARMUP_SEC = 3600L
+
 /** Bodyweight sets have no weight to go by, so each rep counts as this much. */
 private const val BODYWEIGHT_REP_LB = 100.0
 
+/** From this share of the estimated max, a set is heavy, and rests are at least [HEAVY_REST_SEC]. */
+private const val HEAVY = 0.85
+private const val HEAVY_REST_SEC = 180
+
 /**
  * A rule of thumb for how long to rest after a set. It grows with the weight moved, but ever more
- * slowly: about 1:45 after 12 x 30 lb, 2:30 after 8 x 165, 2:45 after 5 x 315. Only a suggestion,
- * since what gets logged is the rest actually taken.
+ * slowly: about 1:45 after 12 x 30 lb, 2:30 after 8 x 165, 3:15 after 10 x 315. Few reps move little
+ * weight, so heavy sets have a minimum. Only a suggestion, since what gets logged is the rest
+ * actually taken. [others] are sets to judge what is heavy by, of any exercise.
  */
-fun restTargetSec(set: SessionSet): Int {
+fun restTargetSec(set: SessionSet, others: List<SessionSet> = emptyList()): Int {
     val volume = set.reps * if (set.weightLb > 0) set.weightLb else BODYWEIGHT_REP_LB
     val full = 60 + 2.5 * sqrt(volume)
-    return if (set.warmup) roundTo15(full / 2).coerceIn(30, 120) else roundTo15(full).coerceIn(60, 240)
+    if (set.warmup) return roundTo15(full / 2).coerceIn(30, 120)
+    val max = (others.working().filter { it.exercise == set.exercise } + set).maxOf { it.estimatedMax() }
+    val heavy = max > 0 && set.weightLb >= HEAVY * max
+    return roundTo15(full).coerceIn(if (heavy) HEAVY_REST_SEC else 60, 240)
 }
 
 private fun roundTo15(seconds: Double) = (seconds / 15).roundToInt() * 15
 
 /** What is going on in a workout right now. */
 sealed interface Phase {
+    /** From starting the workout to starting the first set. [usualSec] is null if there is nothing to go by. */
+    data class WarmingUp(val next: SessionSet, val since: Long, val usualSec: Int?) : Phase
     data class Ready(val next: SessionSet) : Phase
     data class Lifting(val set: SessionSet, val since: Long) : Phase
 
@@ -32,7 +45,10 @@ sealed interface Phase {
         val targetAt get() = since + targetSec
     }
 
-    /** Nothing left to do, or nothing planned yet. */
+    /** From finishing the last set to finishing the workout. Adding a set turns it into a rest. */
+    data class CoolingDown(val since: Long) : Phase
+
+    /** Nothing planned yet, or long since done. */
     data object Idle : Phase
 }
 
@@ -41,12 +57,19 @@ fun List<SessionSet>.current(): SessionSet? = firstOrNull { it.startedAt != null
 
 fun ActiveWorkout.lastDone(): SessionSet? = sets.filter { it.done }.maxByOrNull { it.completedAt!! }
 
+/** How long to rest after [set]. */
+fun ActiveWorkout.restTargetSec(set: SessionSet) = restTargetSec(set, sets + history)
+
 fun ActiveWorkout.phase(now: Long): Phase {
-    val set = sets.current() ?: return Phase.Idle
+    val last = lastDone()
+    val set = sets.current()
+        ?: return if (last != null && now - last.completedAt!! <= MAX_REST_SEC) Phase.CoolingDown(last.completedAt) else Phase.Idle
     if (set.startedAt != null) return Phase.Lifting(set, set.startedAt)
-    val last = lastDone() ?: return Phase.Ready(set)
+    if (last == null) {
+        return if (now - session.startedAt <= MAX_WARMUP_SEC) Phase.WarmingUp(set, session.startedAt, usualWarmupSec) else Phase.Ready(set)
+    }
     if (now - last.completedAt!! > MAX_REST_SEC) return Phase.Ready(set)
-    return Phase.Resting(set, last.completedAt, restTargetSec(last))
+    return Phase.Resting(set, last.completedAt, this.restTargetSec(last))
 }
 
 /** How long a set took and the rest before it. Null where it wasn't recorded. */

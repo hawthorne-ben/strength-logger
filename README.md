@@ -21,17 +21,22 @@ Select does whatever its icon shows: start the set, finish it, confirm the reps,
 
 | Screen | Select | Up and Down | Undo |
 | --- | --- | --- | --- |
-| Before a set, or resting | Start the set | Up opens the editor | |
+| Warming up, before a set, or resting | Start the set | Up opens the editor | |
 | Editing | Save the weight, then the reps | Change the number | |
-| Lifting | Finish the set | | Press Down to cancel the start |
+| Lifting | Hold to finish the set | | Hold Down to cancel the start |
 | Confirming the reps | Save the reps | Correct them | Hold Down to resume the set |
 | Reps left | Log the set | Answer: 0, 1, 2, 3 or 3+ | Hold Down to go back to the reps |
+| Cooling down | Hold to finish the workout | | |
 
+- The warm-up runs from starting the workout to starting the first set. The ring fills up to your usual warm-up, and two taps say you've reached it.
+- The cooldown runs from finishing the last set to finishing the workout. It shows the weight lifted and the time from the first set to the last, for this workout and the last one from the same template. Adding a set turns it into a rest.
+- During a set, Select and Down have to be held for a second, while a disc over the icon unwinds. Letting go early does nothing.
 - Back does nothing during a workout, because a bent wrist presses it. Hold it to leave the app.
 - Reps left starts from a guess, so often Select is enough. It shows "?" for an exercise with no history, and there Select skips it. Warm-ups don't ask.
 - Weights change by 5 lb from 100 up, 2.5 lb from 25, and 1 lb below that. A weight that ends in .5 always changes by 2.5.
 - One short tap on the wrist means a new screen, and two mean the rest is up. Four mean the watch can't hold any more sets until the phone is back.
 - Finishing a set starts the rest at once, so time spent confirming doesn't count.
+- Finishing or discarding the workout on the phone closes the app, once the phone has every set.
 - The rest counts down to a suggested target, then turns red and counts on until the next set starts.
 - Edits change only the set you are on, as in a pyramid one set says nothing about the next.
 - Up to five finished sets are kept on the watch while the phone is out of range, and sent when it is back.
@@ -109,11 +114,12 @@ Keys are in `watch/package.json` and mirrored in `WatchProtocol.kt`.
 
 | Message | Direction | Meaning |
 | --- | --- | --- |
-| `STATE_PUSH` | to watch | The active set and up to three more, each with what to guess its reps left from (`BEST`), when the active set was started (`STARTED_TS`, or 0), when the last set was finished and the rest target after it (`REST_START`, `REST_TARGET`), and a rising `STATE_SEQ`. Older pushes are ignored. |
+| `STATE_PUSH` | to watch | The active set and up to three more, each with what to guess its reps left from (`BEST`), when the workout was started and how long the warm-up usually takes (`WORKOUT_START`, `USUAL_WARMUP`), when the active set was started (`STARTED_TS`, or 0), when the last set was finished and the rest target after it (`REST_START`, `REST_TARGET`), and a rising `STATE_SEQ`. Older pushes are ignored. |
 | `SET_DONE` | to phone | A set was finished, with its times, `REPS_DONE`, and `REPS_LEFT` if that was answered. Saved on the watch and resent until acknowledged. Also carries `WEIGHT` and `REPS` if the plan was changed and that was never confirmed. |
 | `ACK` | to watch | The set is stored, so the watch can forget it. |
 | `HELLO` | to phone | The watchapp opened or reconnected and wants the current state. |
 | `SET_UPDATE` | to phone | Changes to the active set: `STARTED_TS` if it was started (0 takes that back), `WEIGHT` and `REPS` if the plan was edited. Resent until confirmed. |
+| `FINISH` | to phone | The workout was finished on the watch: `WORKOUT_START` says which, `COMPLETED_TS` when. Resent until a push shows it is over, or has sets to do again. |
 | `UPDATE_ACK` | to watch | Repeats the values it confirms, so the watch knows if something has changed since. |
 
 - Sets can be started and finished on either side. Rest is simply the time from finishing one set to starting the next, so it isn't stored.
@@ -136,8 +142,13 @@ The feature set follows what Strong and Hevy have in common:
 The home screen opens with the weight lifted in the last 7 days. History charts volume, sets or time in twelve bars of 7 days
 each, counted back from today. Warm-ups and bodyweight sets add nothing to the volume.
 
+Warm-ups and cooldowns aren't stored, as they follow from the times of the workout and its sets. The usual warm-up is the middle one
+of the last ten workouts, leaving out any under a minute, and needs three of them. A cooldown counts for 30 minutes at most, and
+so does the length of a workout that was left running.
+
 The rest target after a set is `60 + 2.5 * sqrt(weight * reps)` seconds, rounded to 15 and kept between 1:00 and 4:00
-(`data/Phase.kt`). Warm-ups get half, and bodyweight reps count as 100 lb. It is a rule of thumb: the timer runs past it
+(`data/Phase.kt`). Sets at 85% or more of your estimated max get at least 3:00, so the heavy end of a pyramid isn't rushed.
+Warm-ups get half, and bodyweight reps count as 100 lb. It is a rule of thumb: the timer runs past it
 and the rest actually taken is what gets logged. After 30 minutes it no longer counts as a rest.
 
 Three stats are worked out in `data/Insights.kt`:

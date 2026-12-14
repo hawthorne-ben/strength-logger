@@ -1,5 +1,6 @@
 package com.strengthlogger.app
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -19,13 +20,14 @@ import com.strengthlogger.app.data.ActiveWorkout
 import com.strengthlogger.app.data.Phase
 import com.strengthlogger.app.data.current
 import com.strengthlogger.app.data.phase
+import com.strengthlogger.app.data.summary
 import com.strengthlogger.app.watch.WatchProtocol
 import com.strengthlogger.app.watch.WatchStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
@@ -50,14 +52,19 @@ class SessionService : Service() {
                 }
                 manager.notify(ID, notification(workout))
                 val resting = workout.phase(System.currentTimeMillis() / 1000) as? Phase.Resting ?: return@collectLatest
-                val left = resting.targetAt * 1000 - System.currentTimeMillis()
-                if (left <= 0) return@collectLatest
-                delay(left)
-                // The watch buzzes by itself, so only step in when it can't.
-                if (app.watchLink.status.value != WatchStatus.InSync) {
-                    getSystemService(Vibrator::class.java)
-                        .vibrate(VibrationEffect.createWaveform(longArrayOf(0, 300, 150, 300), -1))
+                val target = resting.targetAt * 1000
+                if (target <= System.currentTimeMillis()) return@collectLatest
+                val restOver = AlarmManager.OnAlarmListener {
+                    // The watch buzzes by itself, so only step in when it can't.
+                    if (app.watchLink.status.value != WatchStatus.InSync) {
+                        getSystemService(Vibrator::class.java)
+                            .vibrate(VibrationEffect.createWaveform(longArrayOf(0, 300, 150, 300), -1))
+                    }
                 }
+                // An alarm, because a delay stands still while the phone sleeps in a pocket.
+                val alarms = getSystemService(AlarmManager::class.java)
+                alarms.setExact(AlarmManager.RTC_WAKEUP, target, "rest", restOver, null)
+                try { awaitCancellation() } finally { alarms.cancel(restOver) }
             }
         }
     }
@@ -75,18 +82,21 @@ class SessionService : Service() {
             .setSmallIcon(R.drawable.ic_tally)
             .setContentTitle(
                 when (phase) {
+                    is Phase.WarmingUp -> "Warm-up"
                     is Phase.Lifting -> "Lifting"
                     is Phase.Resting -> "Resting"
+                    is Phase.CoolingDown -> "Cooldown"
                     else -> workout?.session?.name ?: "Workout"
                 }
             )
-            .setContentText(if (set == null) "In progress" else if (phase is Phase.Lifting) set else "Next: $set")
+            .setContentText(if (phase is Phase.CoolingDown) summary(workout!!.sets) else if (set == null) "In progress" else if (phase is Phase.Lifting) set else "Next: $set")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setWhen(
                 1000 * when (phase) {
                     is Phase.Lifting -> phase.since
                     is Phase.Resting -> phase.targetAt
+                    is Phase.CoolingDown -> phase.since
                     else -> workout?.session?.startedAt ?: 0
                 }
             )

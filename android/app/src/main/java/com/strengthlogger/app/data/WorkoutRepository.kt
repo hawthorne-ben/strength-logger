@@ -12,7 +12,15 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
 
-data class ActiveWorkout(val session: Session, val sets: List<SessionSet>)
+data class ActiveWorkout(
+    val session: Session,
+    val sets: List<SessionSet>,
+    /** Every set done of the same exercises in finished workouts. */
+    val history: List<SessionSet> = emptyList(),
+    /** The last workout from the same template. */
+    val last: PastSession? = null,
+    val usualWarmupSec: Int? = null,
+)
 
 class WorkoutRepository(
     private val db: AppDatabase,
@@ -32,14 +40,18 @@ class WorkoutRepository(
     @OptIn(ExperimentalCoroutinesApi::class)
     val active: Flow<ActiveWorkout?> = dao.activeSession().distinctUntilChanged().flatMapLatest { session ->
         if (session == null) flowOf(null)
-        else dao.sets(session.id).map { ActiveWorkout(session, it) }
+        else dao.sets(session.id).map { withHistory(session, it) }
     }.distinctUntilChanged()
 
     suspend fun activeNow(): ActiveWorkout? =
-        dao.activeSessionNow()?.let { ActiveWorkout(it, dao.setsNow(it.id)) }
+        dao.activeSessionNow()?.let { withHistory(it, dao.setsNow(it.id)) }
 
-    /** Every set done of these exercises in finished workouts. */
-    suspend fun pastSets(exercises: Set<String>) = dao.pastSets(exercises)
+    private suspend fun withHistory(session: Session, sets: List<SessionSet>) =
+        ActiveWorkout(
+            session, sets, dao.pastSets(sets.mapTo(HashSet()) { it.exercise }),
+            last = session.templateId?.let { dao.lastOf(it) }?.past(),
+            usualWarmupSec = dao.recent(10).map { it.past() }.usualWarmupSec(),
+        )
 
     // ---- Templates and exercises ----
 
@@ -77,8 +89,12 @@ class WorkoutRepository(
         })
     }
 
-    /** Starts a set, which also ends the rest before it. Does nothing if it is already done. */
+    /**
+     * Starts a set, which also ends the rest before it. Does nothing if it is already done or was
+     * removed, as a late message from the watch would otherwise stop the set under way.
+     */
     suspend fun startSet(setId: String, at: Long = nowSec()): Unit = db.withTransaction {
+        if (dao.setNow(setId)?.takeIf { !it.done && !it.removed } == null) return@withTransaction
         dao.clearOtherStarts(setId)
         dao.setStart(setId, at)
     }
@@ -106,8 +122,22 @@ class WorkoutRepository(
     suspend fun uncomplete(setId: String) = dao.uncomplete(setId)
 
     suspend fun finish(): Unit = db.withTransaction {
-        val session = dao.activeSessionNow() ?: return@withTransaction
-        dao.update(session.copy(finishedAt = nowSec()))
+        dao.activeSessionNow()?.let { finish(it, nowSec()) }
+    }
+
+    /**
+     * Finishes the workout that was started at [startedAt], as the watch asks. Does nothing if it
+     * is another one by now, or if there are sets to do again.
+     */
+    suspend fun finishFromWatch(startedAt: Long, at: Long): Unit = db.withTransaction {
+        val session = dao.activeSessionNow()?.takeIf { it.startedAt == startedAt } ?: return@withTransaction
+        val sets = dao.setsNow(session.id)
+        if (sets.isEmpty() || sets.any { !it.done }) return@withTransaction
+        finish(session, maxOf(minOf(at, nowSec()), sets.maxOf { it.completedAt!! }))
+    }
+
+    private suspend fun finish(session: Session, at: Long) {
+        dao.update(session.copy(finishedAt = at))
         if (toStrava() && dao.setsNow(session.id).any { it.done }) dao.upsert(StravaUpload(session.id))
     }
 

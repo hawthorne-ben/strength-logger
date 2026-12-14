@@ -2,8 +2,8 @@
 #include "comm.h"
 #include "workout.h"
 
-// Select is ignored briefly after it starts or logs a set, so a bent wrist or a bounce
-// cannot start a set and finish it in one go. Less so when the next press is due soon.
+// Select is ignored briefly after it logs a set, so a bent wrist or a bounce cannot also
+// start the next one. Less so when the next press is due soon.
 #define COOLDOWN_MS 1500
 #define SHORT_COOLDOWN_MS 500
 
@@ -13,11 +13,15 @@
 #define RING_WIDTH 10
 #define FRAME_MS 33
 #define HOLD_MS 600        // to undo with Down where a press already means minus
+#define LIFT_HOLD_MS 1000  // to finish a set or the workout, or take a start back, as a wrist presses buttons too
+#define HOLD_RADIUS 20
+#define SELECT_ICON GPoint(234, PBL_DISPLAY_HEIGHT / 2)
+#define DOWN_ICON GPoint(218, PBL_DISPLAY_HEIGHT / 2 + 60)
 
 static Window *s_window;
 static Layer *s_canvas;
 
-typedef enum { VIEW_IDLE, VIEW_READY, VIEW_LIFTING, VIEW_CHECK, VIEW_LEFT, VIEW_REST, VIEW_EDIT } ViewKind;
+typedef enum { VIEW_IDLE, VIEW_READY, VIEW_LIFTING, VIEW_CHECK, VIEW_LEFT, VIEW_REST, VIEW_EDIT, VIEW_WARMUP, VIEW_COOLDOWN } ViewKind;
 typedef enum { EDIT_NONE, EDIT_WEIGHT, EDIT_REPS } Edit;
 
 // Everything on screen, so the outgoing screen can still be drawn while it leaves.
@@ -30,6 +34,8 @@ typedef struct {
   bool resting;
   int clock;        // seconds, negative once a rest is past its target
   int rest_target;
+  int usual;        // seconds of warm-up, or 0
+  bool ending;      // waiting for the phone to end the workout
   char headline[25];
   char detail[25];
 } View;
@@ -43,9 +49,15 @@ static AppTimer *s_slide_timer;
 static int s_slide_frame;
 static int s_slide_dir;  // 1 moves up to the next thing, -1 back down
 static AppTimer *s_tick_timer;
-static time_t s_buzzed_for;  // start of the last rest that reached its target
+static time_t s_buzzed_for;  // start of the last rest or warm-up that reached its target
 static uint64_t s_locked_until;
 static uint64_t s_down_since;  // when Down was pressed, or 0 once a hold has been used
+
+// A button being held during a set.
+static ButtonId s_hold_button;
+static uint64_t s_hold_since;
+static AppTimer *s_hold_timer, *s_hold_frame_timer;  // NULL if none is
+static bool s_select_used;  // this press of Select was for holding, so it isn't a click as well
 
 static uint64_t now_ms(void) {
   time_t s;
@@ -87,8 +99,8 @@ static void tick(void *context) {
   refresh();
 }
 
-// Repaints every second when it matters, and every 5 s in the middle of a rest
-// or when something has been left running.
+// Repaints every second when it matters, and every 5 s in the middle of a rest, in the
+// warm-up and the cooldown, or when something has been left running.
 static void schedule_tick(void) {
   if (s_tick_timer) app_timer_cancel(s_tick_timer);
   s_tick_timer = NULL;
@@ -108,6 +120,20 @@ static void schedule_tick(void) {
     }
     shown = -left;
     fine = left <= 10 && left > -120;
+  } else if (workout_warmup_start()) {
+    shown = time(NULL) - workout_warmup_start();
+    fine = false;
+    int over = shown - workout_usual_warmup();
+    if (workout_usual_warmup() && over >= 0 && s_buzzed_for != workout_warmup_start()) {
+      s_buzzed_for = workout_warmup_start();
+      if (over < 10) {
+        tap_twice();
+        light_enable_interaction();
+      }
+    }
+  } else if (workout_cooldown_start() && !workout_ended_at()) {
+    shown = time(NULL) - workout_cooldown_start();
+    fine = false;
   } else {
     return;
   }
@@ -198,9 +224,9 @@ static int draw_target(GContext *ctx, const SetInfo *set, Edit edit, const Targe
 
 // What each button does, drawn beside it.
 static void draw_icons(GContext *ctx, ViewKind kind) {
-  const int x = 234, y = PBL_DISPLAY_HEIGHT / 2;
-  const int ex = 218, up = y - 60, down = y + 60;
-  bool waiting = kind == VIEW_READY || kind == VIEW_REST;
+  const int x = SELECT_ICON.x, y = SELECT_ICON.y;
+  const int ex = DOWN_ICON.x, up = y - 60, down = DOWN_ICON.y;
+  bool waiting = kind == VIEW_READY || kind == VIEW_REST || kind == VIEW_WARMUP;
   graphics_context_set_fill_color(ctx, s_ink);
   graphics_context_set_stroke_color(ctx, s_ink);
   if (waiting) {
@@ -214,6 +240,7 @@ static void draw_icons(GContext *ctx, ViewKind kind) {
   graphics_context_set_stroke_width(ctx, 4);
   graphics_draw_line(ctx, GPoint(x - 7, y), GPoint(x - 2, y + 6));
   graphics_draw_line(ctx, GPoint(x - 2, y + 6), GPoint(x + 8, y - 6));
+  if (kind == VIEW_COOLDOWN) return;
   if (kind == VIEW_LIFTING) {  // Down takes the start back
     graphics_context_set_stroke_width(ctx, 3);
     graphics_draw_line(ctx, GPoint(ex - 6, down - 6), GPoint(ex + 6, down + 6));
@@ -223,6 +250,37 @@ static void draw_icons(GContext *ctx, ViewKind kind) {
   graphics_fill_rect(ctx, GRect(ex - 7, up - 1, 15, 3), 0, GCornerNone);
   graphics_fill_rect(ctx, GRect(ex - 1, up - 7, 3, 15), 0, GCornerNone);
   graphics_fill_rect(ctx, GRect(ex - 7, down - 1, 15, 3), 0, GCornerNone);
+}
+
+// A disc over the icon of the button being held, which unwinds until the hold counts. It
+// inverts what is under it, so the icon turns back as it is uncovered.
+static void draw_hold(GContext *ctx) {
+  uint64_t held = now_ms() - s_hold_since;
+  if (held >= LIFT_HOLD_MS) return;
+  int32_t angle = TRIG_MAX_ANGLE - (int32_t)(TRIG_MAX_ANGLE * held / LIFT_HOLD_MS);
+  int32_t hand_x = sin_lookup(angle) / 64, hand_y = -cos_lookup(angle) / 64;
+  GPoint center = s_hold_button == BUTTON_ID_SELECT ? SELECT_ICON : DOWN_ICON;
+  GBitmap *screen = graphics_capture_frame_buffer(ctx);
+  if (!screen) return;
+  for (int dy = -HOLD_RADIUS - 1; dy <= HOLD_RADIUS + 1; dy++) {
+    GBitmapDataRowInfo row = gbitmap_get_data_row_info(screen, center.y + dy);
+    for (int dx = -HOLD_RADIUS - 1; dx <= HOLD_RADIUS + 1; dx++) {
+      int x = center.x + dx;
+      if (x < row.min_x || x > row.max_x) continue;
+      int covered = 0;  // of four points in the pixel, which smooths the edges
+      for (int i = 0; i < 4; i++) {
+        int px = dx * 4 + (i & 1 ? 1 : -1), py = dy * 4 + (i & 2 ? 1 : -1);
+        if (px * px + py * py > HOLD_RADIUS * HOLD_RADIUS * 16) continue;
+        bool right = px > 0, before_hand = hand_x * py - hand_y * px <= 0;
+        if (angle <= TRIG_MAX_ANGLE / 2 ? right && before_hand : right || before_hand) covered++;
+      }
+      GColor8 *pixel = (GColor8 *)&row.data[x];
+      pixel->r = (pixel->r * (4 - covered) + (3 - pixel->r) * covered + 2) / 4;
+      pixel->g = (pixel->g * (4 - covered) + (3 - pixel->g) * covered + 2) / 4;
+      pixel->b = (pixel->b * (4 - covered) + (3 - pixel->b) * covered + 2) / 4;
+    }
+  }
+  graphics_release_frame_buffer(ctx, screen);
 }
 
 // The big digits have no minus sign, so it is drawn as a bar.
@@ -262,6 +320,7 @@ static void draw_status(GContext *ctx) {
   int pending = workout_queue_count();
   char text[24];
   if (pending) snprintf(text, sizeof(text), "%d to sync", pending);
+  else if (connected && s_view.ending) snprintf(text, sizeof(text), "Finishing");
   else if (!connected) snprintf(text, sizeof(text), "No phone");
   else if (s_view.kind == VIEW_CHECK || s_view.kind == VIEW_LEFT) snprintf(text, sizeof(text), "Hold - to undo");
   else return;
@@ -300,7 +359,15 @@ static void draw_view(GContext *ctx, GRect bounds, const View *view) {
     graphics_fill_radial(ctx, bounds, GOvalScaleModeFitCircle, RING_WIDTH, 0,
                          (int32_t)((int64_t)TRIG_MAX_ANGLE * left / target));
   }
-  draw_icons(ctx, view->kind);
+  if (view->kind == VIEW_WARMUP && view->usual) {  // fills up, as the clock counts up
+    graphics_context_set_fill_color(ctx, GColorDarkGray);
+    graphics_fill_radial(ctx, bounds, GOvalScaleModeFitCircle, RING_WIDTH, 0, TRIG_MAX_ANGLE);
+    int spent = view->clock < view->usual ? view->clock : view->usual;
+    graphics_context_set_fill_color(ctx, s_ink);
+    graphics_fill_radial(ctx, bounds, GOvalScaleModeFitCircle, RING_WIDTH, 0,
+                         (int32_t)((int64_t)TRIG_MAX_ANGLE * spent / view->usual));
+  }
+  if (!view->ending) draw_icons(ctx, view->kind);
 
   const SetInfo *set = &view->set;
   if (view->kind == VIEW_CHECK) {
@@ -333,6 +400,21 @@ static void draw_view(GContext *ctx, GRect bounds, const View *view) {
     bool wide = draw_target(NULL, set, view->edit, &TARGET_MAIN) > 186;
     draw_target(ctx, set, view->edit, wide ? &TARGET_WIDE : &TARGET_MAIN);
     draw_squares(ctx, set->label, 168);
+  } else if (view->kind == VIEW_COOLDOWN) {
+    draw_line(ctx, "Cooldown", FONT_KEY_GOTHIC_24, s_dim, 30, 30, 140);
+    draw_clock(ctx, view->clock, 56);
+    draw_name(ctx, view->headline, 118, 182);
+    draw_line(ctx, view->detail, FONT_KEY_GOTHIC_24, s_dim, 147, 30, 206);
+  } else if (view->kind == VIEW_WARMUP) {
+    draw_line(ctx, "Warm-up", FONT_KEY_GOTHIC_24, s_dim, 30, 30, 140);
+    draw_clock(ctx, view->clock, 56);
+    draw_name(ctx, set->name, 118, 182);
+    draw_target(ctx, set, view->edit, &TARGET_SMALL);
+    if (view->usual) {
+      char text[24];
+      snprintf(text, sizeof(text), "Usually %d:%02d", view->usual / 60, view->usual % 60);
+      draw_line(ctx, text, FONT_KEY_GOTHIC_18, s_dim, 182, 22, 150);
+    }
   } else {
     draw_line(ctx, lifting ? set->label : "Rest", FONT_KEY_GOTHIC_24, s_dim, 30, 30, 140);
     draw_clock(ctx, view->clock, 56);
@@ -349,6 +431,12 @@ static void read_view(View *view) {
     const char *headline = workout_headline();
     strncpy(view->headline, headline[0] ? headline : "No workout", sizeof(view->headline) - 1);
     strncpy(view->detail, headline[0] ? workout_detail() : "Start one on your phone", sizeof(view->detail) - 1);
+    if (headline[0] && workout_cooldown_start()) {
+      view->kind = VIEW_COOLDOWN;
+      view->ending = workout_ended_at() != 0;
+      view->clock = (view->ending ? workout_ended_at() : time(NULL)) - workout_cooldown_start();
+      if (view->clock < 0) view->clock = 0;
+    }
     return;
   }
   view->set = *set;
@@ -366,11 +454,17 @@ static void read_view(View *view) {
   } else if (workout_set_start()) {
     view->kind = VIEW_LIFTING;
     view->clock = time(NULL) - workout_set_start();
+    if (view->clock < 0) view->clock = 0;  // started on the phone, whose clock is a little ahead
   } else if (s_edit != EDIT_NONE && strcmp(s_draft.set_id, set->set_id) == 0) {
     view->kind = VIEW_EDIT;
     view->edit = s_edit;
     view->set.weight = s_draft.weight;
     view->set.reps = s_draft.reps;
+  } else if (workout_warmup_start()) {
+    view->kind = VIEW_WARMUP;
+    view->clock = time(NULL) - workout_warmup_start();
+    if (view->clock < 0) view->clock = 0;
+    view->usual = workout_usual_warmup();
   } else {
     view->kind = view->resting ? VIEW_REST : VIEW_READY;
   }
@@ -386,6 +480,7 @@ static void canvas_update(Layer *layer, GContext *ctx) {
   s_shift = s_slide_timer ? SLIDE[s_slide_frame] * s_slide_dir : 0;
   draw_view(ctx, layer_get_bounds(layer), leaving ? &s_old_view : &s_view);
   if (!leaving) draw_status(ctx);
+  if (!leaving && s_hold_timer) draw_hold(ctx);
   s_shift = 0;
 }
 
@@ -397,17 +492,25 @@ static void slide_frame(void *context) {
   layer_mark_dirty(s_canvas);
 }
 
+static void stop_hold(void) {
+  if (s_hold_timer) app_timer_cancel(s_hold_timer);
+  if (s_hold_frame_timer) app_timer_cancel(s_hold_frame_timer);
+  s_hold_timer = s_hold_frame_timer = NULL;
+  layer_mark_dirty(s_canvas);
+}
+
 // Call after anything may have changed. Slides if it is a different screen.
 static void refresh(void) {
   View view;
   read_view(&view);
   if (view.kind != VIEW_EDIT) s_edit = EDIT_NONE;  // the set was changed or started on the phone
   bool same_set = strcmp(view.set.set_id, s_view.set.set_id) == 0;
+  if (s_hold_timer && (view.kind != s_view.kind || !same_set)) stop_hold();  // so was this one
   // Editing without a rest looks the same apart from the icons, so it stays put.
   bool still = same_set && ((view.kind == VIEW_READY && s_view.kind == VIEW_EDIT) ||
                              (view.kind == VIEW_EDIT && s_view.kind == VIEW_READY));
   if ((view.kind != s_view.kind || !same_set) && !still) {
-    bool back = same_set && (view.kind == VIEW_READY || view.kind == VIEW_REST || s_view.kind == VIEW_LEFT ||
+    bool back = same_set && (view.kind == VIEW_READY || view.kind == VIEW_REST || view.kind == VIEW_WARMUP || s_view.kind == VIEW_LEFT ||
                               (view.kind == VIEW_LIFTING && s_view.kind == VIEW_CHECK));
     s_old_view = s_view;
     s_slide_dir = back ? -1 : 1;
@@ -445,10 +548,61 @@ static void save_draft(void) {
   }
 }
 
-// Whatever comes next: start the set, finish it, confirm the reps, then say how many
-// were left. That last one starts from a guess, and isn't asked after a warm-up.
+static bool lifting(void) { return workout_set_start() && !workout_finished_at(); }
+static bool cooling_down(void) { return s_view.kind == VIEW_COOLDOWN && !s_view.ending; }
+
+static void hold_frame(void *context) {
+  s_hold_frame_timer = app_timer_register(FRAME_MS, hold_frame, NULL);
+  layer_mark_dirty(s_canvas);
+}
+
+static void hold_done(void *context) {
+  s_hold_timer = NULL;
+  stop_hold();
+  if (cooling_down()) {
+    workout_end();
+    changed_here(SHORT_COOLDOWN_MS);
+    return;
+  }
+  if (!lifting()) return;
+  if (s_hold_button == BUTTON_ID_DOWN) {
+    workout_cancel_start();
+    changed_here(SHORT_COOLDOWN_MS);
+  } else if (workout_finish_active()) {
+    changed_here(SHORT_COOLDOWN_MS);
+  } else {
+    // Too many sets waiting for the phone, so this one is still running.
+    static const uint32_t pattern[] = { 45, 60, 45, 60, 45, 60, 45 };
+    vibrate(pattern, ARRAY_LENGTH(pattern));
+  }
+}
+
+// During a set, Select and Down only count once held, and so does Select in the cooldown.
+// Only a press made by then does, not one that is still down from before it.
+static void button_down(ClickRecognizerRef recognizer, void *context) {
+  ButtonId button = click_recognizer_get_button_id(recognizer);
+  bool holds = lifting() || (cooling_down() && button == BUTTON_ID_SELECT);
+  if (button == BUTTON_ID_SELECT) s_select_used = holds;
+  if (!holds || s_hold_timer) return;
+  s_hold_button = button;
+  s_hold_since = now_ms();
+  s_hold_timer = app_timer_register(LIFT_HOLD_MS, hold_done, NULL);
+  hold_frame(NULL);
+}
+
+static void button_up(ClickRecognizerRef recognizer, void *context) {
+  if (s_hold_timer && click_recognizer_get_button_id(recognizer) == s_hold_button) stop_hold();
+}
+
+// Something like a notification is in front, and may take the release of the button.
+static void focus_changed(bool in_focus) {
+  if (!in_focus && s_hold_timer) stop_hold();
+}
+
+// Whatever comes next: start the set, confirm the reps, then say how many were left. That
+// last one starts from a guess, and isn't asked after a warm-up. Finishing takes a hold.
 static void select_clicked(ClickRecognizerRef recognizer, void *context) {
-  if (now_ms() < s_locked_until || !workout_active()) return;
+  if (s_select_used || now_ms() < s_locked_until || !workout_active()) return;
   if (s_edit != EDIT_NONE) {
     save_draft();
   } else if (workout_finished_at() && !workout_asking_reps_left() && workout_finished_reps() > 0 &&
@@ -460,13 +614,7 @@ static void select_clicked(ClickRecognizerRef recognizer, void *context) {
     changed_here(COOLDOWN_MS);
   } else if (!workout_set_start()) {
     workout_start_active();
-    changed_here(COOLDOWN_MS);
-  } else if (workout_finish_active()) {
     changed_here(SHORT_COOLDOWN_MS);
-  } else {
-    // Too many sets waiting for the phone, so this one is still running.
-    static const uint32_t pattern[] = { 45, 60, 45, 60, 45, 60, 45 };
-    vibrate(pattern, ARRAY_LENGTH(pattern));
   }
 }
 
@@ -502,7 +650,7 @@ static void up_clicked(ClickRecognizerRef recognizer, void *context) {
   }
 }
 
-// Also undoes: with a press while lifting, and with a hold while answering, one step each time.
+// Also undoes when held, one step each time. During a set that is up to button_down.
 static void down_clicked(ClickRecognizerRef recognizer, void *context) {
   bool held = click_recognizer_is_repeating(recognizer);
   if (!held) s_down_since = now_ms();
@@ -514,11 +662,7 @@ static void down_clicked(ClickRecognizerRef recognizer, void *context) {
       workout_step_back();
       changed_here(SHORT_COOLDOWN_MS);
     }
-  } else if (workout_set_start()) {
-    if (held) return;
-    workout_cancel_start();
-    changed_here(SHORT_COOLDOWN_MS);
-  } else {
+  } else if (!workout_set_start()) {
     adjust(-1);
   }
 }
@@ -526,7 +670,7 @@ static void down_clicked(ClickRecognizerRef recognizer, void *context) {
 // Easily pressed by a bent wrist, so it only leaves the app when there is no workout.
 // Holding it still does, as in any app.
 static void back_clicked(ClickRecognizerRef recognizer, void *context) {
-  if (!workout_active()) window_stack_pop(true);
+  if (!workout_active() && !cooling_down()) window_stack_pop(true);
 }
 
 static void click_config(void *context) {
@@ -534,11 +678,18 @@ static void click_config(void *context) {
   window_single_repeating_click_subscribe(BUTTON_ID_UP, 200, up_clicked);
   window_single_repeating_click_subscribe(BUTTON_ID_DOWN, 200, down_clicked);
   window_single_click_subscribe(BUTTON_ID_BACK, back_clicked);
+  window_raw_click_subscribe(BUTTON_ID_SELECT, button_down, button_up, NULL);
+  window_raw_click_subscribe(BUTTON_ID_DOWN, button_down, button_up, NULL);
 }
 
 // ---- Lifecycle -----------------------------------------------------------
 
 static void state_changed(void) {
+  if (workout_over()) {
+    exit_reason_set(APP_EXIT_ACTION_PERFORMED_SUCCESSFULLY);  // back to the watchface
+    window_stack_pop_all(true);
+    return;
+  }
   schedule_tick();
   refresh();
 }
@@ -568,12 +719,13 @@ int main(void) {
   read_view(&s_view);  // before the window, which has its own way of arriving
   window_stack_push(s_window, true);
   comm_init(state_changed);
+  app_focus_service_subscribe(focus_changed);
   schedule_tick();
 
   app_event_loop();
 
   // Leaving mid-rest: have the system reopen the app at the target.
-  if (workout_rest_start() && rest_left() > 0) {
+  if (workout_active() && workout_rest_start() && rest_left() > 0) {
     wakeup_schedule(workout_rest_start() + workout_rest_target(), 0, true);
   }
   comm_deinit();

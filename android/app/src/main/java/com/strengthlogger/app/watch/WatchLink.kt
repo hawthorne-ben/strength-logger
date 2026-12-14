@@ -60,9 +60,7 @@ class WatchLink(
     }
 
     private suspend fun push(force: Boolean) = lock.withLock {
-        val state = repository.activeNow().let { workout ->
-            WatchProtocol.state(workout, repository.pastSets(workout?.sets.orEmpty().mapTo(HashSet()) { it.exercise }))
-        }
+        val state = WatchProtocol.state(repository.activeNow())
         if (!force && state == lastSent) return@withLock
         val message = state + (WatchProtocol.STATE_SEQ to PebbleDictionaryItem.Int32(nextSeq()))
         val ok = record(sender.sendDataToPebble(WatchProtocol.APP_UUID, message))

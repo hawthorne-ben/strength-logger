@@ -7,15 +7,6 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.strengthlogger.app.data.*
 import com.strengthlogger.app.sync.*
-import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.first
-import org.json.JSONObject
-import org.junit.After
-import org.junit.Assert.*
-import org.junit.Before
-import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.annotation.Config
 import java.io.DataInputStream
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -25,6 +16,15 @@ import java.net.URLDecoder
 import java.time.ZoneId
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
 
 /** Stands in for Strava and Google, going by their documentation. */
 class FakeSites {
@@ -36,6 +36,8 @@ class FakeSites {
     val calls = CopyOnWriteArrayList<Call>()
     /** Answers by "METHOD /path", as a code and a body. Later ones are used once the earlier ones are gone. */
     val answers = HashMap<String, ArrayDeque<Pair<Int, ByteArray>>>()
+    /** Called before each answer. */
+    @Volatile var onCall: (Call) -> Unit = {}
     private var tokens = 0
     var driveFile: ByteArray? = null
 
@@ -69,6 +71,7 @@ class FakeSites {
             headers["authorization"].orEmpty(), headers["x-http-method-override"],
         )
         calls += call
+        onCall(call)
         val (code, body) = synchronized(answers) { answers[call.what]?.removeFirstOrNull() } ?: usual(call)
         socket.getOutputStream().apply {
             write("HTTP/1.1 $code -\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
@@ -232,6 +235,29 @@ class SyncTest {
         assertEquals("waits for the user to connect again", 1, repo.waitingUploads().size)
         val problem = withTimeout(5000) { sync.state.first { it.strava.problem != null } }
         assertFalse(problem.strava.connected)
+    }
+
+    @Test fun whatHappensDuringAnUpload() = runBlocking {
+        connect()
+        val id = workout()
+        val next = workout()
+        assertFalse(sync.hasRun)
+        for (call in listOf("POST /api/v3/uploads", "POST /api/v3/activities")) sites.answer(call, 400)
+        var waiting: Job? = null
+        sites.onCall = {
+            if (it.what == "POST /api/v3/activities" && waiting == null) runBlocking {
+                repo.deleteSession(id)
+                waiting = scope.launch { sync.enqueue() }
+                delay(200)
+                assertEquals("scheduling would cancel this one", 0, scheduled.size)
+            }
+        }
+        assertTrue("a deleted workout that Strava refuses is forgotten", sync.run())
+        assertTrue(sync.hasRun)
+        assertNull(repo.upload(id))
+        assertTrue("and the next is still sent", repo.upload(next)!!.finished)
+        withTimeout(5000) { waiting!!.join() }
+        assertEquals(listOf(120L), scheduled.toList())
     }
 
     @Test fun stravaNeedsAMomentToFindWhatItMade() = runBlocking {

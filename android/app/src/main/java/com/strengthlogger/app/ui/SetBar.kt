@@ -20,7 +20,9 @@ import com.strengthlogger.app.data.*
 
 /** The clock for a phase, and whether it has run past its target. */
 fun Phase.clockText(now: Long): String? = when (this) {
+    is Phase.WarmingUp -> clock(now - since)
     is Phase.Lifting -> clock(now - since)
+    is Phase.CoolingDown -> clock(now - since)
     is Phase.Resting -> if (isLate(now)) "−${clock(now - targetAt)}" else clock(targetAt - now)
     else -> null
 }
@@ -29,10 +31,14 @@ fun Phase.isLate(now: Long) = this is Phase.Resting && now >= targetAt
 
 /**
  * Starts and stops sets. Counts up while lifting. While resting, counts down to the suggested
- * target, then turns red and keeps going below zero until the next set is started.
+ * target, then turns red and keeps going below zero until the next set is started. The warm-up
+ * and the cooldown count up too.
  */
 @Composable
-fun SetBar(workout: ActiveWorkout, onStart: (SessionSet) -> Unit, onCancel: (SessionSet) -> Unit, onDone: (SessionSet) -> Unit) {
+fun SetBar(
+    workout: ActiveWorkout, onStart: (SessionSet) -> Unit, onCancel: (SessionSet) -> Unit, onDone: (SessionSet) -> Unit,
+    onFinish: () -> Unit,
+) {
     val now = rememberNow()
     val phase = workout.phase(now)
     if (phase == Phase.Idle) return
@@ -65,8 +71,23 @@ fun SetBar(workout: ActiveWorkout, onStart: (SessionSet) -> Unit, onCancel: (Ses
         }.padding(start = MARGIN, end = 8.dp).height(76.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(phase.clockText(now).orEmpty(), Modifier.weight(1f), style = type.displaySmall, color = ink, maxLines = 1)
+        val about = when (phase) {
+            is Phase.WarmingUp -> listOfNotNull("Warm-up", phase.usualSec?.let { "usually ${clock(it.toLong())}" })
+            is Phase.CoolingDown -> listOfNotNull("Cooldown", summary(workout.sets), workout.lastSummary())
+            else -> emptyList()
+        }
+        Text(
+            phase.clockText(now).orEmpty(), if (about.isEmpty()) Modifier.weight(1f) else Modifier.padding(end = 14.dp),
+            style = type.displaySmall, color = ink, maxLines = 1,
+        )
+        if (about.isNotEmpty()) {
+            Column(Modifier.weight(1f)) {
+                about.forEach { Text(it, style = type.bodySmall, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+        }
         when (phase) {
+            is Phase.WarmingUp -> BarAction("Start set", ink) { onStart(phase.next) }
+            is Phase.CoolingDown -> BarAction("Finish", ink, onFinish)
             is Phase.Lifting -> {
                 BarAction("Cancel", ink) { onCancel(phase.set) }
                 BarAction("Finish set", ink) { onDone(phase.set) }

@@ -58,10 +58,13 @@ class App : Application() {
         }
         sync = Sync(this, repository, strava, Drive(auth), auth, getSharedPreferences("drive", MODE_PRIVATE), scope, replaceable = builtIn::untouched) { SyncWorker.schedule(this, it) }
         // Whenever the history or a template changes, and once at the start in case that was missed.
+        // If a sync is what started the app, that one will do: another would start it again, and so on.
         scope.launch {
+            var starting = true
             combine(repository.stats, repository.templates, repository.customExercises) { _, _, _ -> }.collectLatest {
                 delay(2000)
-                sync.enqueue()
+                if (!starting || !sync.hasRun) sync.enqueue()
+                starting = false
             }
         }
         watchLink = WatchLink(

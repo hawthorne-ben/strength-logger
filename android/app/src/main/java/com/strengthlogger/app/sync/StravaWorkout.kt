@@ -1,6 +1,5 @@
 package com.strengthlogger.app.sync
 
-import com.strengthlogger.app.data.MAX_REST_SEC
 import com.strengthlogger.app.data.PastSession
 import com.strengthlogger.app.data.SessionSet
 import com.strengthlogger.app.data.groups
@@ -18,11 +17,9 @@ class StravaWorkout(past: PastSession, private val zone: ZoneId = ZoneId.systemD
     private val known = done.filter { it.exercise in STRAVA_EXERCISES }
     private val start = past.session.startedAt
 
-    // A workout left running for hours ends soon after its last set.
-    private val end = minOf(past.session.finishedAt ?: start, (done.maxOfOrNull { it.completedAt!! } ?: start) + MAX_REST_SEC)
 
     val name = past.session.name
-    val elapsedSec = maxOf(1, end - start)
+    val elapsedSec = maxOf(1, past.endedAt - start)
     val startLocal: String = DateTimeFormatter.ISO_LOCAL_DATE_TIME.format(at(start).withNano(0).toLocalDateTime()) + "Z"
 
     private val total = "${done.size} sets, ${WatchProtocol.formatVolume(past.volumeLb)}"

@@ -147,8 +147,12 @@ fun WorkoutDetail(
             )
             val lifted = timings.values.sumOf { it.liftSec ?: 0 }
             if (lifted > 0) {
+                val parts = listOf(
+                    "warm-up" to past.warmupSec, "lifting" to lifted, "resting" to timings.values.sumOf { it.restSec ?: 0 },
+                    "cooldown" to past.cooldownSec,
+                )
                 Note(
-                    "${clock(lifted)} lifting, ${clock(timings.values.sumOf { it.restSec ?: 0 })} resting",
+                    parts.mapNotNull { (what, sec) -> sec?.let { "${clock(it)} $what" } }.joinToString(", "),
                     Modifier.padding(start = MARGIN, end = MARGIN, top = 12.dp), type.bodyLarge,
                 )
             }

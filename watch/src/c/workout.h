@@ -8,6 +8,7 @@
 #define QUEUE_SIZE 5
 // Seconds. Longer than this isn't a rest. Must match MAX_REST_SEC in the phone's Phase.kt.
 #define MAX_REST 1800
+#define MAX_WARMUP 3600  // the same for the warm-up, and MAX_WARMUP_SEC
 
 typedef struct {
   char set_id[37];
@@ -42,7 +43,11 @@ void workout_load(void);
 // started or edited here and the phone has not confirmed that yet.
 bool workout_apply_push(int32_t seq, const SetInfo *sets, int count,
                         const char *headline, const char *detail, time_t set_start,
-                        time_t rest_start, uint16_t rest_target);
+                        time_t rest_start, uint16_t rest_target,
+                        time_t workout_start, uint16_t usual_warmup);
+
+// The workout was finished or discarded while the app was open, and the phone has every set.
+bool workout_over(void);
 
 const SetInfo *workout_active(void);    // NULL when there is nothing to do
 const char *workout_headline(void);     // shown when there is no active set
@@ -82,6 +87,19 @@ bool workout_start_pending(void);
 bool workout_edit_pending(void);
 void workout_start_acked(const char *set_id, uint32_t started_ts);
 void workout_edit_acked(const char *set_id, int32_t weight, int reps);
+
+// When the workout was started, until the first set is. Otherwise 0.
+time_t workout_warmup_start(void);
+uint16_t workout_usual_warmup(void);    // seconds, 0 if there is nothing to go by
+
+// When the last set was finished, once the phone says there are no more. Otherwise 0.
+time_t workout_cooldown_start(void);
+
+// Ends the workout, after the cooldown. The phone has to agree, and until then
+// workout_ended_at() is when this was asked. It forgets about it if there are sets to do again.
+void workout_end(void);
+time_t workout_ended_at(void);
+time_t workout_start(void);
 
 time_t workout_rest_start(void);        // 0 when not resting
 uint16_t workout_rest_target(void);     // seconds

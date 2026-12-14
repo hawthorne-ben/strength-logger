@@ -75,6 +75,11 @@ class Sync(
     private val schedule: (Long) -> Unit,
 ) {
     private val running = Mutex()
+
+    /** Whether [run] has been called since the app started. */
+    @Volatile var hasRun = false
+        private set
+
     private val stravaState = MutableStateFlow(StravaState(strava.configured, strava.connected))
     private val driveState = MutableStateFlow(
         DriveState(on = prefs.getBoolean(ON, false), lastBackup = prefs.getLong(LAST, 0).takeIf { it > 0 }),
@@ -86,15 +91,17 @@ class Sync(
 
     /**
      * Runs once there is a network, and again later if that fails. The wait lets sets
-     * that are still on the watch arrive first.
+     * that are still on the watch arrive first. Scheduling cancels a sync that is under
+     * way, so this lets it finish.
      */
-    fun enqueue(delaySec: Long = 120) {
+    suspend fun enqueue(delaySec: Long = 120) {
         if (!strava.connected && !driveState.value.on) return
-        schedule(delaySec)
+        running.withLock { schedule(delaySec) }
     }
 
     /** Returns false if it is worth trying again later. Strava goes first, so the backup knows what was sent. */
     suspend fun run(): Boolean = running.withLock {
+        hasRun = true
         val sent = sendWorkouts()
         val saved = if (driveState.value.on) backUp() else true
         sent && saved
@@ -133,8 +140,10 @@ class Sync(
                 return true
             } catch (e: ApiError) {
                 if (e.temporary) return false
-                // The same request would fail again. It can be retried by hand.
-                repository.saveUpload(repository.upload(waiting.sessionId)!!.copy(finished = true, error = "Strava said no: ${e.message}"))
+                // The same request would fail again. It can be retried by hand, unless the workout has been deleted meanwhile.
+                repository.upload(waiting.sessionId)?.let {
+                    repository.saveUpload(it.copy(finished = true, error = "Strava said no: ${e.message}"))
+                }
             } catch (e: IOException) {
                 return false
             }

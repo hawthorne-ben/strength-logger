@@ -5,9 +5,10 @@ import com.strengthlogger.app.data.SessionSet
 import com.strengthlogger.app.data.bestFor
 import com.strengthlogger.app.data.current
 import com.strengthlogger.app.data.lastDone
+import com.strengthlogger.app.data.lastSummary
 import com.strengthlogger.app.data.restTargetSec
 import com.strengthlogger.app.data.setLabel
-import com.strengthlogger.app.data.volumeLb
+import com.strengthlogger.app.data.summary
 import io.rebble.pebblekit2.common.model.PebbleDictionary
 import io.rebble.pebblekit2.common.model.PebbleDictionaryItem
 import java.util.Locale
@@ -27,6 +28,7 @@ object WatchProtocol {
     const val HELLO = 4
     const val SET_UPDATE = 5
     const val UPDATE_ACK = 6
+    const val FINISH = 7
 
     const val MSG_TYPE = 0u
     const val STATE_SEQ = 1u
@@ -37,6 +39,7 @@ object WatchProtocol {
     const val REST_TARGET = 6u
     const val STARTED_TS = 7u
     const val REPS_LEFT = 8u
+    const val WORKOUT_START = 9u
     const val SET_ID = 10u
     const val EXERCISE_NAME = 20u
     const val SET_LABEL = 30u
@@ -44,14 +47,15 @@ object WatchProtocol {
     const val REST_SEC = 50u
     const val WEIGHT = 60u  // hundredths of a pound
     const val REPS = 70u
+    const val USUAL_WARMUP = 90u  // seconds, or 0
     const val BEST = 80u  // to guess the reps left from: hundredths of a pound, or minus the reps if unweighted
 
     // Buffer sizes in watch/src/c/workout.h, less the terminating zero.
     private const val MAX_TEXT = 24
     private const val MAX_LABEL = 12
 
-    /** What the watch should show, without the sequence number. Null means no workout. [history] is from earlier ones. */
-    fun state(workout: ActiveWorkout?, history: List<SessionSet> = emptyList()): PebbleDictionary {
+    /** What the watch should show, without the sequence number. Null means no workout. */
+    fun state(workout: ActiveWorkout?): PebbleDictionary {
         val sets = workout?.sets
         val current = sets.orEmpty().current()
         // The set under way goes first, even if the order was changed since.
@@ -61,7 +65,10 @@ object WatchProtocol {
             MSG_TYPE to PebbleDictionaryItem.UInt8(STATE_PUSH),
             SET_COUNT to PebbleDictionaryItem.UInt8(todo.size),
             REST_START to PebbleDictionaryItem.UInt32(last?.completedAt ?: 0),
-            REST_TARGET to PebbleDictionaryItem.UInt16(last?.let(::restTargetSec) ?: 0),
+            // Without a target, the watch takes the time since the last set for the cooldown.
+            REST_TARGET to PebbleDictionaryItem.UInt16(last?.takeIf { todo.isNotEmpty() }?.let { workout.restTargetSec(it) } ?: 0),
+            WORKOUT_START to PebbleDictionaryItem.UInt32(workout?.session?.startedAt ?: 0),
+            USUAL_WARMUP to PebbleDictionaryItem.UInt16(workout?.usualWarmupSec ?: 0),
             STARTED_TS to PebbleDictionaryItem.UInt32(current?.startedAt ?: 0),
         )
         todo.forEachIndexed { i, set ->
@@ -74,17 +81,16 @@ object WatchProtocol {
             out[SET_LABEL + slot] = text(label, MAX_LABEL)
             out[WEIGHT + slot] = PebbleDictionaryItem.Int32(weight(set.weightLb))
             out[REPS + slot] = PebbleDictionaryItem.Int32(set.reps)
-            val best = bestFor(set, sets.orEmpty(), history)
+            val best = bestFor(set, sets.orEmpty(), workout!!.history)
             out[BEST + slot] =
                 PebbleDictionaryItem.Int32(if (best == null) 0 else if (set.weightLb > 0) weight(best) else -best.toInt())
-            out[REST_SEC + slot] = PebbleDictionaryItem.UInt16(restTargetSec(set))
+            out[REST_SEC + slot] = PebbleDictionaryItem.UInt16(workout.restTargetSec(set))
         }
         if (todo.isEmpty() && sets != null) {
             // Slot 0 carries a message when there is no set to show.
             val empty = sets.isEmpty()
-            out[EXERCISE_NAME] = text(if (empty) "Workout started" else "All sets done", MAX_TEXT)
-            out[TARGET_TEXT] =
-                text(if (empty) "Add an exercise" else formatVolume(sets.volumeLb()), MAX_TEXT)
+            out[EXERCISE_NAME] = text(if (empty) "Workout started" else summary(sets), MAX_TEXT)
+            out[TARGET_TEXT] = text(if (empty) "Add an exercise" else workout.lastSummary().orEmpty(), MAX_TEXT)
         }
         return out
     }
