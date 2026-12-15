@@ -81,7 +81,7 @@ object WatchProtocol {
             out[SET_LABEL + slot] = text(label, MAX_LABEL)
             out[WEIGHT + slot] = PebbleDictionaryItem.Int32(weight(set.weightLb))
             out[REPS + slot] = PebbleDictionaryItem.Int32(set.reps)
-            val best = bestFor(set, sets.orEmpty(), workout!!.history)
+            val best = bestFor(set, sets.orEmpty(), workout!!.history, workout.bodyLb)
             out[BEST + slot] =
                 PebbleDictionaryItem.Int32(if (best == null) 0 else if (set.weightLb > 0) weight(best) else -best.toInt())
             out[REST_SEC + slot] = PebbleDictionaryItem.UInt16(workout.restTargetSec(set))

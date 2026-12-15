@@ -191,6 +191,8 @@ class ScreenTest {
         view = main
         ui.onAllNodesWithText("Finish").onLast().performClick()
         ui.waitUntilExactlyOneExists(hasText("New record"), 5000)
+        ui.onNodeWithText("Fatigued").performClick()
+        ui.waitUntilExactlyOneExists(hasText("Tired, sore", substring = true), 5000)
         picture("${look}_4_done")
         ui.onNodeWithText("Update template").performClick()
         ui.waitUntilExactlyOneExists(hasText("now matches", substring = true), 5000)
@@ -200,6 +202,31 @@ class ScreenTest {
         ui.onNodeWithText("History").performClick()
         ui.waitForIdle()
         picture("${look}_5_history")
+        ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Set goals by muscle"))
+        ui.onNodeWithText("Set goals by muscle").performClick()
+        ui.waitUntilExactlyOneExists(hasText("Hard sets in the last 7 days", substring = true), 5000)
+        ui.onNodeWithText("Chest").performClick()
+        ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Size and strength"))
+        ui.onNodeWithText("Maintain").performClick()
+        ui.waitUntil(5000) { ui.onAllNodes(hasText("Maintain") and isSelected()).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(hasScrollToNodeAction()).performScrollToIndex(0)
+        picture("${look}_12_muscle")
+        ui.onNodeWithContentDescription("Back").performClick()
+        picture("${look}_13_goals")
+        ui.onNodeWithContentDescription("Back").performClick()
+        // Never trained, so it has been low for two weeks.
+        runBlocking { repo.setGoal("Quads", com.strengthlogger.app.data.Goal.Both); repo.setGoal("Triceps", com.strengthlogger.app.data.Goal.Size) }
+        ui.waitUntil(5000) { ui.onAllNodesWithText("2 weeks low").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Body weight"))
+        ui.onNodeWithText("Body weight").performClick()
+        ui.onNode(hasSetTextAction()).performTextInput("182.5")
+        ui.onNodeWithText("Save").performClick()
+        ui.waitUntilExactlyOneExists(hasText("182.5 lb"), 5000)
+        picture("${look}_14_bodyweight")
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.waitUntilExactlyOneExists(hasText("182.5 lb, today"), 5000)
+        picture("${look}_5c_history")
+        ui.onNode(hasScrollToNodeAction()).performScrollToIndex(0)
         ui.onNode(hasText("Time") and isSelectable()).performClick()
         ui.onNodeWithContentDescription("Time by week", substring = true).performTouchInput { click(Offset(width * 0.75f, height * 0.5f)) }
         ui.waitForIdle()
@@ -220,7 +247,7 @@ class ScreenTest {
         ui.onNodeWithContentDescription("Back").performClick()
 
         ui.onNodeWithText("Workout").performClick()
-        ui.waitUntilExactlyOneExists(hasText("lb lifted in the last 7 days"), 5000)
+        ui.waitUntilExactlyOneExists(hasText("in the last 7 days", substring = true), 5000)
         picture("${look}_1b_home")
         ui.onNodeWithText("Pull day").performClick()
         ui.waitUntilExactlyOneExists(hasText("Lat Pulldown"), 5000)

@@ -103,12 +103,14 @@ fun ExerciseDetail(
     val upNext = active?.sets?.firstOrNull { it.exercise == name && !it.done && !it.warmup }
     val days = stats.days(name)
     val working = days.flatMap { it.sets.working() }
-    val weighted = working.any { it.weightLb > 0 }
+    val bodyLb = stats.body.latest?.weightLb
+    val share = ExerciseLibrary.bodyShare(name)
+    val weighted = working.any { it.load(bodyLb) > 0 }
     val points = days.reversed().mapNotNull { d ->
-        val best = if (weighted) d.sets.working().maxByOrNull { it.estimatedMax() } else d.best
+        val best = if (weighted) d.sets.working().maxByOrNull { it.estimatedMax(d.bodyLb) } else d.best
         best?.let {
             val text = listOfNotNull(setText(it), leftText(it)).joinToString(", ")
-            ProgressPoint(d.session.startedAt, if (weighted) it.estimatedMax() else it.reps.toDouble(), text)
+            ProgressPoint(d.session.startedAt, if (weighted) it.estimatedMax(d.bodyLb) else it.reps.toDouble(), text)
         }
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -123,15 +125,25 @@ fun ExerciseDetail(
         } else {
             item {
                 if (weighted) {
-                    val heaviest = working.maxWith(compareBy({ it.weightLb }, { it.reps }))
-                    val top = working.maxBy { it.estimatedMax() }
-                    BigFigure("${top.estimatedMax().toInt()}", "lb, estimated one-rep max")
-                    if (top.estimatedMax() > top.oneRepMax()) {
+                    val heaviest = working.maxWith(compareBy({ it.load(bodyLb) }, { it.reps }))
+                    val top = working.maxBy { it.estimatedMax(bodyLb) }
+                    BigFigure("${top.estimatedMax(bodyLb).toInt()}", "lb, estimated one-rep max")
+                    if (share > 0 && bodyLb != null) {
+                        val part = if (share == 1.0) "your body weight" else "${(share * 100).toInt()}% of your body weight"
+                        Note("Includes $part, now ${WatchProtocol.formatWeight(bodyLb)} lb", Modifier.padding(horizontal = MARGIN), type.bodyLarge)
+                    }
+                    if (top.estimatedMax(bodyLb) > top.oneRepMax(bodyLb)) {
                         Note("From ${setText(top)} with ${top.repsLeft} left", Modifier.padding(horizontal = MARGIN), type.bodyLarge)
                     }
                     Note("Heaviest set: ${setText(heaviest)}", Modifier.padding(horizontal = MARGIN), type.bodyLarge)
                 } else {
                     BigFigure("${working.maxOf { it.reps }}", "reps, best set")
+                }
+            }
+            if (share > 0 && bodyLb == null) {
+                item {
+                    Spacer(Modifier.height(12.dp))
+                    ActionRow("Add your body weight to estimate a one-rep max") { nav.open("bodyweight") }
                 }
             }
             if (points.size >= 2) {
@@ -140,7 +152,7 @@ fun ExerciseDetail(
                     ProgressChart(points, if (weighted) "lb" else "reps")
                 }
             }
-            if (weighted) {
+            if (weighted && share == 0.0) {
                 item {
                     RepMaxes(working.maxOf { it.estimatedMax() }, upNext?.let { set ->
                         { max: RepMax ->
@@ -236,7 +248,7 @@ fun BigFigure(value: String, meaning: String) {
 
 /** One line per set, with how long it took and the rest before it. */
 @Composable
-fun TimedSetLines(sets: List<SessionSet>, timings: Map<String, Timing>, modifier: Modifier = Modifier) {
+fun TimedSetLines(sets: List<SessionSet>, timings: Map<String, Timing>, modifier: Modifier = Modifier, grey: Set<String> = emptySet()) {
     Column(modifier) {
         Row(Modifier.padding(top = 4.dp)) {
             Spacer(Modifier.weight(1f))
@@ -244,7 +256,7 @@ fun TimedSetLines(sets: List<SessionSet>, timings: Map<String, Timing>, modifier
         }
         sets.forEach { set ->
             Row(Modifier.padding(top = 4.dp)) {
-                Text(setText(set), style = type.bodyLarge)
+                Text(setText(set), style = type.bodyLarge, color = if (set.id in grey) colors.onSurfaceVariant else colors.onSurface)
                 Note(if (set.warmup) "warm-up" else leftText(set).orEmpty(), Modifier.weight(1f).padding(start = 12.dp), type.bodyLarge)
                 val timing = timings[set.id]
                 listOf(timing?.restSec, timing?.liftSec).forEach {
@@ -257,11 +269,11 @@ fun TimedSetLines(sets: List<SessionSet>, timings: Map<String, Timing>, modifier
 
 /** Sets of the same weight and reps share a line. */
 @Composable
-fun SetLines(sets: List<SessionSet>, modifier: Modifier = Modifier) {
+fun SetLines(sets: List<SessionSet>, modifier: Modifier = Modifier, grey: Set<String> = emptySet()) {
     Column(modifier) {
-        sets.runs().forEach { run ->
+        sets.runs(grey).forEach { run ->
             Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(setText(run.first()), style = type.bodyLarge)
+                Text(setText(run.first()), style = type.bodyLarge, color = if (run.first().id in grey) colors.onSurfaceVariant else colors.onSurface)
                 val count = if (run.size > 1) countText(run.size, "set") else ""
                 val warmup = if (run.first().warmup) "warm-up" else ""
                 Note(listOf(count, warmup, leftText(run.first()).orEmpty()).filter { it.isNotEmpty() }.joinToString(", "), style = type.bodyLarge)
@@ -270,8 +282,8 @@ fun SetLines(sets: List<SessionSet>, modifier: Modifier = Modifier) {
     }
 }
 
-private fun List<SessionSet>.runs(): List<List<SessionSet>> = fold(emptyList()) { runs, set ->
+private fun List<SessionSet>.runs(grey: Set<String>): List<List<SessionSet>> = fold(emptyList()) { runs, set ->
     val last = runs.lastOrNull()
-    val same = last != null && last.first().let { it.reps == set.reps && it.weightLb == set.weightLb && it.warmup == set.warmup && it.repsLeft == set.repsLeft }
+    val same = last != null && last.first().let { it.reps == set.reps && it.weightLb == set.weightLb && it.warmup == set.warmup && it.repsLeft == set.repsLeft && (it.id in grey) == (set.id in grey) }
     if (same) runs.dropLast(1) + listOf(last!! + set) else runs + listOf(listOf(set))
 }

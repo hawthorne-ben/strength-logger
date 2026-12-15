@@ -1,0 +1,13 @@
+<!-- docs/icon.svg without its background. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+    <path
+        android:fillColor="#121212"
+        android:pathData="M 87.47,36.00 A 40.00,40.00 0 1,0 87.47,64.00 L 70.71,64.00 A 25.00,25.00 0 1,1 70.71,36.00 Z" />
+    <path
+        android:fillColor="#C4261D"
+        android:pathData="M 71.89,50.00 a 8.20,8.20 0 1,0 16.40,0 a 8.20,8.20 0 1,0 -16.40,0 Z" />
+</vector>

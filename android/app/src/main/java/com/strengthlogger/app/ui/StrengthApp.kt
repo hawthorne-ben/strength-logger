@@ -47,6 +47,7 @@ fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, 
             val stats by repository.stats.collectAsStateWithLifecycle(Stats())
             val templates by repository.templates.collectAsStateWithLifecycle(emptyList())
             val custom by repository.customExercises.collectAsStateWithLifecycle(emptyList())
+            val goals by repository.goals.collectAsStateWithLifecycle(emptyMap())
             val connections by sync.state.collectAsStateWithLifecycle()
             val exercises = remember(custom, stats) { ExerciseLibrary.all(custom, stats.exercises) }
 
@@ -78,6 +79,9 @@ fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, 
                         "done" -> WorkoutDetail(arg, true, stats, templates, connections, sync, repository, write, nav)
                         "past" -> WorkoutDetail(arg, false, stats, templates, connections, sync, repository, write, nav)
                         "exercise" -> ExerciseDetail(arg, stats, active, nav, repository, write)
+                        "goals" -> GoalsScreen(stats, exercises, goals, nav)
+                        "muscle" -> MuscleScreen(arg, stats, exercises, goals[arg], nav) { write { repository.setGoal(arg, it) } }
+                        "bodyweight" -> BodyweightScreen(stats.body, nav, repository, write)
                         "connections" -> ConnectionsScreen(connections, sync, { TemplateFile.write(templates, custom) }, nav)
                         else -> Scaffold(
                             contentWindowInsets = WindowInsets(0),
@@ -102,7 +106,7 @@ fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, 
                             Box(Modifier.padding(padding)) {
                                 when (tab) {
                                     Tab.Workout -> HomeScreen(templates, stats, active != null, start, nav, repository, write)
-                                    Tab.History -> HistoryScreen(stats, nav)
+                                    Tab.History -> HistoryScreen(stats, exercises, goals, nav)
                                     Tab.Exercises -> ExerciseList(exercises, stats, "Exercises", null, addCustom) {
                                         nav.open("exercise", it)
                                     }

@@ -79,7 +79,7 @@ class SessionService : Service() {
         val phase = workout?.phase(System.currentTimeMillis() / 1000)
         val set = workout?.sets?.current()?.let { "${it.exercise}: ${WatchProtocol.target(it)}" }
         return NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_tally)
+            .setSmallIcon(R.drawable.ic_caliper_mono)
             .setContentTitle(
                 when (phase) {
                     is Phase.WarmingUp -> "Warm-up"

@@ -15,7 +15,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.strengthlogger.app.Writer
 import com.strengthlogger.app.data.*
-import com.strengthlogger.app.watch.WatchProtocol
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -81,18 +80,18 @@ fun HomeScreen(
 
 private val longDay = DateTimeFormatter.ofPattern("EEEE, MMMM d")
 
-/** The weight lifted in the last seven days, and a square for each of them, filled in if you trained. */
+/** The hard sets of the last seven days, and a square for each of them, filled in if you trained. */
 @Composable
 private fun Opening(stats: Stats) {
     val today = LocalDate.now()
     val (last, week) = remember(stats, today) { stats.weeks(2, today) }
     val trained = week.sessions.map { Instant.ofEpochSecond(it.session.startedAt).atZone(ZoneId.systemDefault()).toLocalDate() }.toSet()
     Column(Modifier.padding(top = 28.dp, bottom = 32.dp)) {
-        if (week.volumeLb > 0) {
+        if (week.hardSets > 0) {
             Note(today.format(longDay), Modifier.padding(start = MARGIN, end = MARGIN, bottom = 8.dp))
-            BigFigure(WatchProtocol.formatVolume(week.volumeLb).removeSuffix(" lb"), "lb lifted in the last 7 days")
-            if (last.volumeLb > 0) {
-                Note("7 days before: ${WatchProtocol.formatVolume(last.volumeLb)}", Modifier.padding(horizontal = MARGIN), type.bodyLarge)
+            BigFigure("${week.hardSets}", (if (week.hardSets == 1) "hard set" else "hard sets") + " in the last 7 days")
+            if (last.hardSets > 0) {
+                Note("7 days before: ${last.hardSets}", Modifier.padding(horizontal = MARGIN), type.bodyLarge)
             }
         } else {
             Text(today.format(longDay), Modifier.padding(horizontal = MARGIN), style = type.headlineLarge)

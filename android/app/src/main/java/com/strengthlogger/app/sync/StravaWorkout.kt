@@ -36,7 +36,7 @@ class StravaWorkout(past: PastSession, private val zone: ZoneId = ZoneId.systemD
         .put("start_time", utc(start))
         .put("utc_offset", at(start).offset.totalSeconds)
         .put("elapsed_time", elapsedSec)
-        .put("creator", JSONObject().put("name", "Strength Logger"))
+        .put("creator", JSONObject().put("name", "Caliber"))
         .put("sets", JSONArray(known.map { set ->
             JSONObject().put("exercise_type", STRAVA_EXERCISES[set.exercise]).put("repetitions", set.reps)
                 .put("start_time", utc(set.startedAt ?: set.completedAt!!))

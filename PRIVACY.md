@@ -1,15 +1,15 @@
 # Privacy
 
-Strength Logger is a personal, open source workout log. It has no server, no accounts, no ads and no analytics, and its
+Caliber is a personal, open source workout log. It has no server, no accounts, no ads and no analytics, and its
 author never receives any of your data.
 
-**On your phone.** Workouts, templates and your own exercises are stored in the app's private storage. If Android's own
+**On your phone.** Workouts, templates, your own exercises, goals and body weight are stored in the app's private storage. If Android's own
 device backup is turned on, Android may include them in it. Sign-ins to Strava and Google are left out of that backup.
 
 **Google Drive, only if you connect it.** The app asks for one permission, `drive.file`, which lets it see and change
 only the files it created itself. It uses this to:
 
-- save a copy of your workout database to a "Strength Logger" folder in your own Drive
+- save a copy of your workout database, which includes your body weight, to a "Strength Logger" folder in your own Drive
 - read that copy back if you choose to restore it
 
 Google user data is used for nothing else, and is not shared with anyone.

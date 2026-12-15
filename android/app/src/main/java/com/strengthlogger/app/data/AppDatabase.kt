@@ -18,15 +18,27 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Database(
-    entities = [Template::class, TemplateSet::class, Session::class, SessionSet::class, CustomExercise::class, StravaUpload::class],
-    version = 4,
+    entities = [Template::class, TemplateSet::class, Session::class, SessionSet::class, CustomExercise::class, StravaUpload::class, Bodyweight::class, MuscleGoal::class],
+    version = 5,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): WorkoutDao
 
     companion object {
         fun builder(context: Context, name: String) = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE Session ADD COLUMN condition TEXT")
+                db.execSQL("CREATE TABLE Bodyweight (day TEXT NOT NULL, weightLb REAL NOT NULL, PRIMARY KEY(day))")
+                db.execSQL("CREATE TABLE MuscleGoal (muscle TEXT NOT NULL, goal TEXT NOT NULL, PRIMARY KEY(muscle))")
+                // A custom exercise that is the built-in one in the plural, which split its history in two.
+                db.execSQL("UPDATE SessionSet SET exercise = 'Tibialis Raise' WHERE exercise = 'Tibialis Raises'")
+                db.execSQL("UPDATE TemplateSet SET exercise = 'Tibialis Raise' WHERE exercise = 'Tibialis Raises'")
+                db.execSQL("DELETE FROM CustomExercise WHERE name = 'Tibialis Raises'")
+            }
+        }
 
         val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) = db.execSQL("ALTER TABLE SessionSet ADD COLUMN repsLeft INTEGER")
@@ -119,6 +131,28 @@ interface WorkoutDao {
 
     @Upsert suspend fun upsert(exercise: CustomExercise)
 
+    @Query("SELECT * FROM Bodyweight ORDER BY day")
+    fun bodyweights(): Flow<List<Bodyweight>>
+
+    @Query("SELECT * FROM Bodyweight ORDER BY day")
+    suspend fun bodyweightsNow(): List<Bodyweight>
+
+    @Upsert suspend fun upsert(weight: Bodyweight)
+
+    @Query("DELETE FROM Bodyweight WHERE day = :day")
+    suspend fun deleteBodyweight(day: String)
+
+    @Query("SELECT * FROM MuscleGoal")
+    fun goals(): Flow<List<MuscleGoal>>
+
+    @Upsert suspend fun upsert(goal: MuscleGoal)
+
+    @Query("DELETE FROM MuscleGoal WHERE muscle = :muscle")
+    suspend fun clearGoal(muscle: String)
+
+    @Query("UPDATE Session SET condition = :condition WHERE id = :id")
+    suspend fun setCondition(id: String, condition: Condition?)
+
     @Query("SELECT * FROM Session WHERE finishedAt IS NULL ORDER BY startedAt DESC LIMIT 1")
     fun activeSession(): Flow<Session?>
 
@@ -202,6 +236,10 @@ interface WorkoutDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertNew(session: Session): Long
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertNew(exercise: CustomExercise): Long
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertNew(upload: StravaUpload): Long
+
+    @Query("SELECT * FROM MuscleGoal") suspend fun allGoals(): List<MuscleGoal>
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertNew(weight: Bodyweight): Long
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertNew(goal: MuscleGoal): Long
 
     @Query("DELETE FROM Session WHERE id = :id")
     suspend fun deleteSession(id: String)

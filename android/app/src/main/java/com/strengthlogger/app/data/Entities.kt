@@ -35,7 +35,12 @@ data class Session(
     val startedAt: Long,
     val finishedAt: Long? = null,
     val templateId: String? = null,
+    /** Null if it was a normal day. */
+    val condition: Condition? = null,
 )
+
+/** Why a workout may say little about how strong you are. Stored by name. */
+enum class Condition { Fatigued, Limited }
 
 /**
  * One planned or completed set. Sets are a flat list in the order they will be
@@ -82,6 +87,14 @@ data class StravaUpload(
 /** An exercise the user added. Built-in ones are in [ExerciseLibrary]. */
 @Entity
 data class CustomExercise(@PrimaryKey val name: String, val muscle: String)
+
+/** What you weighed on [day], like "2026-12-14". */
+@Entity
+data class Bodyweight(@PrimaryKey val day: String, val weightLb: Double)
+
+/** What to aim for with a muscle. Those without a row have no goal. */
+@Entity
+data class MuscleGoal(@PrimaryKey val muscle: String, val goal: Goal)
 
 /** Guesses beyond this are noise, so there is one answer for anything more. */
 const val MAX_REPS_LEFT = 3

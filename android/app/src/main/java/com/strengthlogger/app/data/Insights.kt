@@ -27,24 +27,27 @@ data class RecordTarget(val weightLb: Double, val reps: Int, val reached: Boolea
  * Stays at the planned weight if a rep or two more would do it, and otherwise adds weight.
  */
 fun Stats.target(group: List<SessionSet>): RecordTarget? {
-    val best = days(group.first().exercise).mapNotNull { it.best }
-    if (best.isEmpty()) return null
-    val bestMax = best.maxOf { it.oneRepMax() }
-    val bestReps = best.maxOf { it.reps }
-    val today = ExerciseDay(Session(name = "", startedAt = 0), group).best
+    val exercise = group.first().exercise
+    val bodyLb = body.latest?.weightLb
+    val before = days(exercise).flatMap { it.sets.working() }
+    if (before.isEmpty()) return null
+    val bestMax = before.maxOf { it.oneRepMax(bodyLb) }
+    val bestReps = before.filter { it.weightLb == 0.0 }.maxOfOrNull { it.reps } ?: 0
+    val today = ExerciseDay(Session(name = "", startedAt = 0), group, bodyLb).best
     val planned = group.firstOrNull { !it.done && !it.warmup }
 
-    if (bestMax == 0.0) {
-        if (today != null && today.weightLb == 0.0 && today.reps > bestReps) return RecordTarget(0.0, today.reps, true)
-        return if (planned != null && planned.weightLb == 0.0) RecordTarget(0.0, bestReps + 1, false) else null
-    }
+    if (today != null && today.beats(before, bodyLb)) return RecordTarget(today.weightLb, today.reps, true)
+    if (planned == null || planned.reps < 1 || ExerciseLibrary.isAssisted(exercise)) return null
+    val load = planned.load(bodyLb)
     val toBeat = bestMax + 0.01
-    if (today != null && today.oneRepMax() > toBeat) return RecordTarget(today.weightLb, today.reps, true)
-    if (planned == null || planned.weightLb <= 0 || planned.reps < 1) return null
+    if (bestMax == 0.0) return if (load <= 0) RecordTarget(0.0, bestReps + 1, false) else null
+    if (load <= 0) return null
     val most = minOf(planned.reps + 2, 12)
-    (1..most).firstOrNull { planned.weightLb * perRepMax(it) > toBeat }?.let { return RecordTarget(planned.weightLb, it, false) }
+    (1..most).firstOrNull { load * perRepMax(it) > toBeat }?.let { return RecordTarget(planned.weightLb, it, false) }
+    // Past 12 reps without weight, only the count can still go up.
+    if (planned.weightLb == 0.0 && bestReps >= 12 && load * perRepMax(12) >= bestMax - 0.01) return RecordTarget(0.0, bestReps + 1, false)
     val reps = minOf(planned.reps, 12)
-    val lb = toBeat / perRepMax(reps)
+    val lb = toBeat / perRepMax(reps) - (load - planned.weightLb)
     return RecordTarget((floor(lb / step(lb)) + 1) * step(lb), reps, false)
 }
 
@@ -54,17 +57,22 @@ fun Stats.target(group: List<SessionSet>): RecordTarget? {
  *
  * The last set today that was rated says the most, as it knows how tired you are. Before that it
  * is the best of [history].
+ *
+ * The watch only knows the weight added, so for a weighted pull-up the max is scaled down to that.
  */
-fun bestFor(set: SessionSet, today: List<SessionSet>, history: List<SessionSet>): Double? {
+fun bestFor(set: SessionSet, today: List<SessionSet>, history: List<SessionSet>, bodyLb: Double? = null): Double? {
     if (set.warmup) return null
     val weighted = set.weightLb > 0
     fun List<SessionSet>.alike() = working().filter { it.exercise == set.exercise && (it.weightLb > 0) == weighted }
     fun SessionSet.most() = reps + (repsLeft?.takeIf { it <= MAX_REPS_LEFT } ?: 0)
-    fun SessionSet.worth() = if (weighted) estimatedMax() else most().toDouble()
+    fun SessionSet.worth() = if (weighted) estimatedMax(bodyLb) else most().toDouble()
 
     val done = today.alike()
     val rated = done.filter { it.repsLeft != null && it.repsLeft <= MAX_REPS_LEFT && (!weighted || it.most() <= 12) }
-    return rated.maxByOrNull { it.completedAt!! }?.worth() ?: (done + history.alike()).maxOfOrNull { it.worth() }
+    val best = rated.maxByOrNull { it.completedAt!! }?.worth() ?: (done + history.alike()).maxOfOrNull { it.worth() }
+    if (best == null || !weighted) return best
+    val load = set.load(bodyLb)
+    return if (load > 0) best * set.weightLb / load else null
 }
 
 /** How many reps are lost from one set to the next, after shorter and longer rests. */

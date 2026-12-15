@@ -9,7 +9,7 @@ const val MAX_REST_SEC = 1800L
 /** Nor is this a warm-up. Must match MAX_WARMUP in the same place. */
 const val MAX_WARMUP_SEC = 3600L
 
-/** Bodyweight sets have no weight to go by, so each rep counts as this much. */
+/** For sets without any weight to go by, each rep counts as this much. */
 private const val BODYWEIGHT_REP_LB = 100.0
 
 /** From this share of the estimated max, a set is heavy, and rests are at least [HEAVY_REST_SEC]. */
@@ -22,12 +22,13 @@ private const val HEAVY_REST_SEC = 180
  * weight, so heavy sets have a minimum. Only a suggestion, since what gets logged is the rest
  * actually taken. [others] are sets to judge what is heavy by, of any exercise.
  */
-fun restTargetSec(set: SessionSet, others: List<SessionSet> = emptyList()): Int {
-    val volume = set.reps * if (set.weightLb > 0) set.weightLb else BODYWEIGHT_REP_LB
+fun restTargetSec(set: SessionSet, others: List<SessionSet> = emptyList(), bodyLb: Double? = null): Int {
+    val load = set.load(bodyLb)
+    val volume = set.reps * if (load > 0) load else BODYWEIGHT_REP_LB
     val full = 60 + 2.5 * sqrt(volume)
     if (set.warmup) return roundTo15(full / 2).coerceIn(30, 120)
-    val max = (others.working().filter { it.exercise == set.exercise } + set).maxOf { it.estimatedMax() }
-    val heavy = max > 0 && set.weightLb >= HEAVY * max
+    val max = (others.working().filter { it.exercise == set.exercise } + set).maxOf { it.estimatedMax(bodyLb) }
+    val heavy = max > 0 && load >= HEAVY * max
     return roundTo15(full).coerceIn(if (heavy) HEAVY_REST_SEC else 60, 240)
 }
 
@@ -58,7 +59,7 @@ fun List<SessionSet>.current(): SessionSet? = firstOrNull { it.startedAt != null
 fun ActiveWorkout.lastDone(): SessionSet? = sets.filter { it.done }.maxByOrNull { it.completedAt!! }
 
 /** How long to rest after [set]. */
-fun ActiveWorkout.restTargetSec(set: SessionSet) = restTargetSec(set, sets + history)
+fun ActiveWorkout.restTargetSec(set: SessionSet) = restTargetSec(set, sets + history, bodyLb)
 
 fun ActiveWorkout.phase(now: Long): Phase {
     val last = lastDone()

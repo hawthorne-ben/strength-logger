@@ -22,6 +22,7 @@ import com.strengthlogger.app.R
 //   ink            done, primary
 //   inverted       happening now, or a record
 //   red            resting past the target, and nothing else
+//   ochre          something that has needed attention for a while
 // Structure comes from thin rules and space rather than boxes.
 
 private val Serif = FontFamily(Font(R.font.stix_regular), Font(R.font.stix_medium, FontWeight.Medium))
@@ -46,6 +47,9 @@ private val Dark = scheme(true, Color(0xFF0B0B0B), Color(0xFF171717), Color(0xFF
 
 /** Behind white text, in light and dark alike. */
 val Late = Color(0xFFC4261D)
+
+/** For text and marks on the background. */
+val attention @Composable get() = if (isSystemInDarkTheme()) Color(0xFFD9A03A) else Color(0xFF8F5F00)
 
 val colors @Composable get() = MaterialTheme.colorScheme
 val type @Composable get() = MaterialTheme.typography

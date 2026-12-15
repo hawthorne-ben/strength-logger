@@ -365,6 +365,24 @@ class WorkoutTest {
         assertEquals("a day later", listOf("2026-11-23" to 0.0, "2026-11-30" to 1080.0, "2026-12-07" to 1080.0), volumes(13))
     }
 
+    @Test fun goalsBodyweightAndConditionSurviveARestore() = runBlocking {
+        val id = didWorkout(10_000, "Pull-Up", 0.0, 10)
+        repo.setCondition(id, Condition.Limited)
+        repo.saveBodyweight(Bodyweight("1970-01-01", 180.0))
+        repo.setGoal("Back", Goal.Both); repo.setGoal("Chest", Goal.Size); repo.setGoal("Chest", null)
+        val backup = java.io.File(context.cacheDir, "b.db")
+        repo.copyTo(backup)
+        val other = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
+        val restored = WorkoutRepository(other) { now }
+        restored.saveBodyweight(Bodyweight("1970-01-01", 181.0))
+        restored.restore(context, backup.readBytes())
+        assertEquals(mapOf("Back" to Goal.Both), restored.goals.first())
+        val past = restored.stats.first().sessions.single()
+        assertEquals(Condition.Limited, past.session.condition)
+        assertEquals("what is on the phone stays", 181.0, past.bodyLb)
+        other.close()
+    }
+
     @Test fun searchFindsWordStarts() {
         assertTrue(ExerciseLibrary.matches("Incline Dumbbell Press", "inc press"))
         assertTrue(ExerciseLibrary.matches("Push-Up", "push up"))

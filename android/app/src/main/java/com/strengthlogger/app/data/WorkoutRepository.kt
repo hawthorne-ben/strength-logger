@@ -5,6 +5,7 @@ import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -20,6 +21,7 @@ data class ActiveWorkout(
     /** The last workout from the same template. */
     val last: PastSession? = null,
     val usualWarmupSec: Int? = null,
+    val bodyLb: Double? = null,
 )
 
 class WorkoutRepository(
@@ -33,9 +35,15 @@ class WorkoutRepository(
     val templates: Flow<List<TemplateWithSets>> = dao.templates()
     val customExercises = dao.customExercises()
 
-    val stats: Flow<Stats> = dao.finished().distinctUntilChanged().map { rows -> Stats(rows.map { it.past() }) }
+    val goals: Flow<Map<String, Goal>> = dao.goals().distinctUntilChanged().map { rows -> rows.associate { it.muscle to it.goal } }
 
-    private fun SessionWithSets.past() = PastSession(session, sets.filter { !it.removed }.sortedBy { it.position })
+    val stats: Flow<Stats> = combine(dao.finished().distinctUntilChanged(), dao.bodyweights().distinctUntilChanged()) { rows, weights ->
+        val body = BodyweightLog(weights)
+        Stats(rows.map { it.past(body) }, body)
+    }
+
+    private fun SessionWithSets.past(body: BodyweightLog = BodyweightLog()) =
+        PastSession(session, sets.filter { !it.removed }.sortedBy { it.position }, body.at(session.startedAt))
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val active: Flow<ActiveWorkout?> = dao.activeSession().distinctUntilChanged().flatMapLatest { session ->
@@ -51,6 +59,7 @@ class WorkoutRepository(
             session, sets, dao.pastSets(sets.mapTo(HashSet()) { it.exercise }),
             last = session.templateId?.let { dao.lastOf(it) }?.past(),
             usualWarmupSec = dao.recent(10).map { it.past() }.usualWarmupSec(),
+            bodyLb = BodyweightLog(dao.bodyweightsNow()).at(session.startedAt),
         )
 
     // ---- Templates and exercises ----
@@ -69,6 +78,15 @@ class WorkoutRepository(
     suspend fun addMissingExercise(exercise: CustomExercise) { dao.insertNew(exercise) }
 
     suspend fun addCustomExercise(name: String, muscle: String) = dao.upsert(CustomExercise(name, muscle))
+
+    // ---- Body weight and goals ----
+
+    suspend fun saveBodyweight(weight: Bodyweight) = dao.upsert(weight)
+    suspend fun deleteBodyweight(day: String) = dao.deleteBodyweight(day)
+
+    /** Null for no goal. */
+    suspend fun setGoal(muscle: String, goal: Goal?) =
+        if (goal == null) dao.clearGoal(muscle) else dao.upsert(MuscleGoal(muscle, goal))
 
     // ---- Session ----
 
@@ -147,6 +165,8 @@ class WorkoutRepository(
 
     suspend fun deleteSession(id: String) = dao.deleteSession(id)
 
+    suspend fun setCondition(id: String, condition: Condition?) = dao.setCondition(id, condition)
+
     /** Applies [change] to the active workout's sets and saves only what differs. */
     suspend fun edit(change: (List<SessionSet>) -> List<SessionSet>): Unit = db.withTransaction {
         val session = dao.activeSessionNow() ?: return@withTransaction
@@ -202,6 +222,8 @@ class WorkoutRepository(
             val sessions = old.allFinished()
             val exercises = old.allCustomExercises()
             val uploads = old.allFinishedUploads()
+            val weights = old.bodyweightsNow()
+            val goals = old.allGoals()
             db.withTransaction {
                 templates.forEach {
                     dao.template(it.template.id)?.takeIf(replaceable)?.let { mine -> dao.deleteTemplate(mine.template.id) }
@@ -210,6 +232,8 @@ class WorkoutRepository(
                 sessions.forEach { if (dao.insertNew(it.session) >= 0) dao.insertSets(it.sets) }
                 exercises.forEach { dao.insertNew(it) }
                 uploads.forEach { dao.insertNew(it) }
+                weights.forEach { dao.insertNew(it) }
+                goals.forEach { dao.insertNew(it) }
             }
         } finally {
             from.close()

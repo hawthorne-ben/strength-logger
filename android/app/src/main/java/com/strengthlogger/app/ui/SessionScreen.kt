@@ -131,7 +131,7 @@ private fun WatchRow(status: WatchStatus, onOpen: () -> Unit) {
         Text(
             when (status) {
                 WatchStatus.InSync -> "Watch in sync"
-                WatchStatus.AppNotOpen -> "Strength isn't open on the watch"
+                WatchStatus.AppNotOpen -> "Caliber isn't open on the watch"
                 WatchStatus.NotConnected -> "Watch not connected"
                 WatchStatus.NoPebbleApp -> "Pebble app not found"
                 WatchStatus.Failed, WatchStatus.Unknown -> "Watch not synced"

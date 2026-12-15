@@ -1,7 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <!-- A tally of five, the oldest way to log reps. -->
-  <path fill="#0B0B0B" d="M0 0h1024v1024H0z"/>
-  <path fill="#F2F2F0" d="M300 262h52v500h-52zM424 262h52v500h-52zM548 262h52v500h-52zM672 262h52v500h-52z"/>
-  <path stroke="#0B0B0B" stroke-width="96" d="M176 699.2 848 324.8"/>
-  <path stroke="#F2F2F0" stroke-width="52" d="M196 690 828 334"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="1024" height="1024">
+  <rect width="100" height="100" fill="#F8F8F7"/>
+  <path d="M 87.47,36.00 A 40.00,40.00 0 1,0 87.47,64.00 L 70.71,64.00 A 25.00,25.00 0 1,1 70.71,36.00 Z" fill="#121212"/>
+  <circle cx="80.09" cy="50.00" r="8.20" fill="#C4261D"/>
 </svg>

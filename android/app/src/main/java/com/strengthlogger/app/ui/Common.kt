@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -160,11 +161,12 @@ fun Confirm(title: String, text: String, action: String, onDismiss: () -> Unit, 
 fun LineField(
     value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier,
     style: TextStyle = type.bodyLarge, capitals: KeyboardCapitalization = KeyboardCapitalization.Sentences,
+    keyboard: KeyboardType = KeyboardType.Text,
 ) {
     BasicTextField(
         value, onChange, modifier.semantics { contentDescription = placeholder }, singleLine = true,
         textStyle = style.copy(color = colors.onSurface), cursorBrush = SolidColor(colors.onSurface),
-        keyboardOptions = KeyboardOptions(capitalization = capitals),
+        keyboardOptions = KeyboardOptions(capitalization = capitals, keyboardType = keyboard),
         decorationBox = { field ->
             Column {
                 Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {

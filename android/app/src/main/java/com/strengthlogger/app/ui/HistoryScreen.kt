@@ -1,6 +1,7 @@
 package com.strengthlogger.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -12,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -31,14 +33,19 @@ import com.strengthlogger.app.sync.Sync
 import com.strengthlogger.app.watch.WatchProtocol
 
 @Composable
-fun HistoryScreen(stats: Stats, nav: Navigator) {
+fun HistoryScreen(stats: Stats, exercises: List<Exercise>, goals: Map<String, Goal>, nav: Navigator) {
+    val today = LocalDate.now()
+    val weeks = remember(stats, today) { stats.weeks(12, today) }
+    var picked by remember(weeks) { mutableIntStateOf(weeks.lastIndex) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item { Header("History") }
         if (stats.sessions.isEmpty()) {
             item { Note("Finished workouts show up here.", Modifier.padding(horizontal = MARGIN), type.bodyLarge) }
         } else {
-            item { WeeklyStats(stats) }
+            item { WeeklyStats(weeks, picked) { picked = it } }
+            item { MuscleLedger(weeks[picked], stats, exercises, goals, nav) }
         }
+        item { BodyweightRow(stats.body) { nav.open("bodyweight") } }
         stats.sessions.groupBy { YearMonth.from(it.day()) }.forEach { (month, sessions) ->
             item(key = "$month") {
                 SectionLabel(month.format(if (month.year == LocalDate.now().year) thisYear else otherYears))
@@ -52,20 +59,17 @@ fun HistoryScreen(stats: Stats, nav: Navigator) {
 }
 
 private enum class Measure(val label: String, val of: (Week) -> Double, val text: (Double) -> String, val axis: (Double) -> String) {
-    Volume("Volume", { it.volumeLb }, WatchProtocol::formatVolume, { if (it < 1000) "${it.toInt()}" else "%.1f".format(it / 1000).shorter() + "k" }),
-    Sets("Sets", { it.workingSets.toDouble() }, { "${it.toInt()}" }, { "${it.toInt()}" }),
+    Sets("Hard sets", { it.hardSets.toDouble() }, { "${it.toInt()}" }, { "${it.toInt()}" }),
     Hours("Time", { it.minutes / 60.0 }, { minutesText((it * 60).roundToInt()) }, { "${"%.1f".format(it).shorter()}h" }),
+    Volume("Volume", { it.volumeLb }, WatchProtocol::formatVolume, { if (it < 1000) "${it.toInt()}" else "%.1f".format(it / 1000).shorter() + "k" }),
 }
 
 private fun String.shorter() = if ('.' in this) trimEnd('0').trimEnd('.') else this
 
 /** Twelve times seven days in bars, up to today. Touch one to read it, and a figure to chart it instead. */
 @Composable
-private fun WeeklyStats(stats: Stats) {
-    val today = LocalDate.now()
-    val weeks = remember(stats, today) { stats.weeks(12, today) }
-    var measure by rememberSaveable { mutableStateOf(Measure.Volume) }
-    var picked by remember(weeks) { mutableIntStateOf(weeks.lastIndex) }
+private fun WeeklyStats(weeks: List<Week>, picked: Int, onPick: (Int) -> Unit) {
+    var measure by rememberSaveable { mutableStateOf(Measure.Sets) }
     val week = weeks[picked]
     Column {
         Note(if (picked == weeks.lastIndex) "Last 7 days" else "${week.start.format(shortDay)} – ${week.start.plusDays(6).format(shortDay)}", Modifier.padding(horizontal = MARGIN))
@@ -83,7 +87,7 @@ private fun WeeklyStats(stats: Stats) {
             }
         }
         BarChart(
-            weeks.map(measure.of), picked, { picked = it }, measure.axis,
+            weeks.map(measure.of), picked, onPick, measure.axis,
             weeks.first().start.format(shortDay), "Today", "${measure.label} by week",
         )
     }
@@ -111,9 +115,40 @@ private fun PastRow(past: PastSession, records: Int, onClick: () -> Unit) {
                     if (records > 0) Tag(countText(records, "record"))
                 }
                 Note(past.sets.filter { it.done }.groups().joinToString(", ") { it.first().exercise })
-                Note("${minutesText(past.minutes)}  ·  ${WatchProtocol.formatVolume(past.volumeLb)}")
+                Note(
+                    listOfNotNull(
+                        countText(past.hardSets.size, "hard set"), minutesText(past.minutes), WatchProtocol.formatVolume(past.volumeLb),
+                        past.session.condition?.name?.lowercase(),
+                    ).joinToString("  ·  "),
+                )
             }
         }
+    }
+}
+
+/** Asked so that bad days can be left out when judging progress. */
+@Composable
+private fun ConditionPicker(condition: Condition?, onPick: (Condition?) -> Unit) {
+    Column(Modifier.padding(start = MARGIN, end = MARGIN, top = 24.dp)) {
+        Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            (listOf(null) + Condition.entries).forEach { one ->
+                val chosen = one == condition
+                Box(
+                    Modifier.height(40.dp).clip(BoxShape)
+                        .then(if (chosen) Modifier.background(colors.primary) else Modifier.border(1.dp, colors.outlineVariant, BoxShape))
+                        .selectable(chosen, role = Role.RadioButton) { onPick(one) }.padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(one?.name ?: "Normal", style = type.labelLarge, color = if (chosen) colors.onPrimary else colors.onSurfaceVariant)
+                }
+            }
+        }
+        val meaning = when (condition) {
+            null -> null
+            Condition.Fatigued -> "Tired, sore or short of sleep."
+            Condition.Limited -> "Rushed, hurting, or missing equipment."
+        }
+        if (meaning != null) Note(meaning, Modifier.padding(top = 8.dp))
     }
 }
 
@@ -126,6 +161,7 @@ fun WorkoutDetail(
     val past = stats.sessions.find { it.session.id == id } ?: return
     val records = remember(stats, id) { stats.records(id) }
     val timings = remember(past) { past.sets.timings() }
+    val easy = remember(past) { past.sets.filter { it.done }.map { it.id }.toSet() - past.hardSets.map { it.id }.toSet() }
     val upload = connections.uploads[id]
     var deleting by remember { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -142,7 +178,7 @@ fun WorkoutDetail(
                 Note(dayText(past.session.startedAt), Modifier.padding(start = MARGIN, bottom = 20.dp))
             }
             Figures(
-                "Time" to minutesText(past.minutes), (if (past.workingSets == 1) "Set" else "Sets") to "${past.workingSets}",
+                "Time" to minutesText(past.minutes), (if (past.hardSets.size == 1) "Hard set" else "Hard sets") to "${past.hardSets.size}",
                 "Volume" to WatchProtocol.formatVolume(past.volumeLb),
             )
             val lifted = timings.values.sumOf { it.liftSec ?: 0 }
@@ -173,14 +209,18 @@ fun WorkoutDetail(
             item { SectionLabel(if (records.size == 1) "New record" else "New records") }
             items(records, key = { "record-${it.exercise}" }) { LineItem(it.exercise) { Tag(setText(it.set)) } }
         }
+        item { ConditionPicker(past.session.condition) { write { repository.setCondition(id, it) } } }
         item { TemplateOffer(past, justFinished, templates, repository, write) }
-        item { SectionLabel("Exercises") }
+        item {
+            SectionLabel("Exercises")
+            if (easy.isNotEmpty()) Note("Sets in grey were too light to count as hard sets.", Modifier.padding(start = MARGIN, end = MARGIN, bottom = 10.dp))
+        }
         items(past.sets.filter { it.done }.groups(), key = { it.first().groupId }) { group ->
             Column(Modifier.fillMaxWidth().clickable { nav.open("exercise", group.first().exercise) }.padding(horizontal = MARGIN)) {
                 Rule()
                 Text(group.first().exercise, Modifier.padding(top = 14.dp), style = type.headlineSmall)
                 val below = Modifier.padding(bottom = 16.dp)
-                if (group.any { timings[it.id]?.liftSec != null }) TimedSetLines(group, timings, below) else SetLines(group, below)
+                if (group.any { timings[it.id]?.liftSec != null }) TimedSetLines(group, timings, below, easy) else SetLines(group, below, easy)
             }
         }
         if (justFinished) {

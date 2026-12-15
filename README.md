@@ -1,4 +1,4 @@
-# Strength Logger
+# Caliber
 
 Plan workouts on an Android phone and log them from a Pebble Round 2. Press once to start a set and once to finish it,
 and the app records how long you lifted, how long you rested, and what to beat next time.
@@ -134,13 +134,29 @@ The feature set follows what Strong and Hevy have in common:
 
 - Sets are edited in place, next to what you did last time. Tap "Last time" to copy it. Tap a set's number to mark it as a warm-up or remove it.
 - A new weight or rep count changes only that set.
-- Warm-ups are left out of volume and records.
+- Warm-ups are left out of volume, hard sets and records.
 - "Left" is how many more reps there could have been, or empty if you didn't say. Type over it like the other numbers: anything above 3 becomes 3+.
 - One-rep maxes are Epley estimates, with reps capped at 12. On an exercise's page they count the reps left too, so 165 x 8 with 2 left is judged as 10 reps. "3+" is too vague to count.
 - A record means beating every earlier workout, so the first time doing an exercise never counts. Only reps actually done count.
 
-The home screen opens with the weight lifted in the last 7 days. History charts volume, sets or time in twelve bars of 7 days
-each, counted back from today. Warm-ups and bodyweight sets add nothing to the volume.
+The home screen opens with the hard sets of the last 7 days. History charts hard sets, time or volume in twelve bars of 7 days
+each, counted back from today. Warm-ups and body weight add nothing to the volume.
+
+**Hard sets** (`data/HardSets.kt`) are the ones with up to 3 reps left. Where that wasn't answered, every set counts except
+ramp-up sets: those before the best set of that exercise, with less than 70% of its estimated max. Lighter sets after it count,
+as you are tired by then. A finished workout shows the sets that don't count in grey.
+
+A set counts in full for the exercise's main muscle and half for those that help, as listed in `data/ExerciseLibrary.kt`. Your own
+exercises only have a main muscle. Each muscle can have a goal for 7 days: maintain (4 hard sets), size (10), strength (6, of which 4
+heavy) or both (10, of which 4 heavy). A heavy set is 6 reps or fewer with at least 80% of that day's estimated max. A muscle
+that misses its goal in the last 7 days and in the 7 before turns ochre.
+
+**Body weight** counts in full in pull-ups, chin-ups and dips, 65% in push-ups and 60% in inverted rows, and an assisted pull-up
+takes its weight off. That gives them an estimated max. Records compare at the body weight of the day, so gaining weight isn't one.
+Enter it under History, where it turns ochre after 30 days. Until then those exercises go by reps.
+
+After a workout you can mark it as **fatigued** or **limited**. For now that is only shown. It is there so that bad days can be left
+out when judging progress.
 
 Warm-ups and cooldowns aren't stored, as they follow from the times of the workout and its sets. The usual warm-up is the middle one
 of the last ten workouts, leaving out any under a minute, and needs three of them. A cooldown counts for 30 minutes at most, and
@@ -165,7 +181,7 @@ does the sum, as the weight and reps may change there.
 
 The look is a training logbook, set up in `ui/Theme.kt`:
 
-- Black and white, with red only for a rest that has run past its target. Grey is planned or secondary, black is done or primary, and inverted means live (the rest timer) or a record.
+- Black and white, with red only for a rest that has run past its target, and ochre for what has needed attention for a while. Grey is planned or secondary, black is done or primary, and inverted means live (the rest timer) or a record.
 - Thin rules and space instead of cards. Text instead of icons, apart from back, close and menus.
 - STIX Two for names and the figure a screen is about, Geist for everything else. Both are under the [SIL Open Font License](docs/OFL.txt), and `res/font` holds Latin-only cuts.
 - It follows the phone's light or dark setting.

@@ -7,3 +7,5 @@ android/templates/
 .kotlin/
 *.apk
 .DS_Store
+backup/
+gemini-docs/

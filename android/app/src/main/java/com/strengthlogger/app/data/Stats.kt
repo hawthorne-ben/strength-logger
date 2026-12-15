@@ -7,9 +7,10 @@ import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import kotlin.math.roundToInt
 
-data class PastSession(val session: Session, val sets: List<SessionSet>) {
+data class PastSession(val session: Session, val sets: List<SessionSet>, val bodyLb: Double? = null) {
     val volumeLb = sets.volumeLb()
     val workingSets = sets.count { it.done && !it.warmup }
+    val hardSets = sets.hardSets(bodyLb)
     private val lastDoneAt = sets.mapNotNull { it.completedAt }.maxOrNull()
 
     /** A workout left running for hours ends soon after its last set. */
@@ -48,13 +49,13 @@ fun minutesText(minutes: Int) = if (minutes >= 60) "${minutes / 60}h ${minutes %
 /** The workouts of the seven days from [start]. */
 data class Week(val start: LocalDate, val sessions: List<PastSession>) {
     val volumeLb = sessions.sumOf { it.volumeLb }
-    val workingSets = sessions.sumOf { it.workingSets }
+    val hardSets = sessions.sumOf { it.hardSets.size }
     val minutes = sessions.sumOf { it.minutes }
 }
 
-data class ExerciseDay(val session: Session, val sets: List<SessionSet>) {
+data class ExerciseDay(val session: Session, val sets: List<SessionSet>, val bodyLb: Double? = null) {
     /** The set with the highest estimated max, or the most reps if unweighted. */
-    val best: SessionSet? = sets.working().maxWithOrNull(compareBy({ it.oneRepMax() }, { it.reps }))
+    val best: SessionSet? = sets.working().maxWithOrNull(compareBy({ it.oneRepMax(bodyLb) }, { it.reps }))
 }
 
 data class PersonalRecord(val exercise: String, val set: SessionSet)
@@ -63,23 +64,42 @@ fun List<SessionSet>.working() = filter { it.done && !it.warmup && it.reps > 0 }
 
 fun List<SessionSet>.volumeLb() = working().sumOf { it.reps * it.weightLb }
 
+/**
+ * What was really lifted, with your body weight for exercises like pull-ups. Without [bodyLb] it is
+ * just the weight added, and 0 for an assisted one.
+ */
+fun SessionSet.load(bodyLb: Double?): Double {
+    val assisted = ExerciseLibrary.isAssisted(exercise)
+    if (bodyLb == null) return if (assisted) 0.0 else weightLb
+    val body = ExerciseLibrary.bodyShare(exercise) * bodyLb
+    return if (assisted) maxOf(0.0, body - weightLb) else body + weightLb
+}
+
 /** Epley estimate. Beyond 12 reps it stops being meaningful, so reps are capped there. */
-fun SessionSet.oneRepMax(): Double =
-    if (reps <= 1) weightLb * reps else weightLb * (1 + minOf(reps, 12) / 30.0)
+fun SessionSet.oneRepMax(bodyLb: Double? = null): Double =
+    load(bodyLb) * if (reps <= 1) reps.toDouble() else 1 + minOf(reps, 12) / 30.0
 
 /**
  * The same estimate, but counting the reps that were left. Only for looking ahead: records are
  * for reps actually done. "3+" is too vague to count.
  */
-fun SessionSet.estimatedMax(): Double =
-    if (reps > 0 && repsLeft != null && repsLeft <= MAX_REPS_LEFT) copy(reps = reps + repsLeft).oneRepMax() else oneRepMax()
+fun SessionSet.estimatedMax(bodyLb: Double? = null): Double =
+    if (reps > 0 && repsLeft != null && repsLeft <= MAX_REPS_LEFT) copy(reps = reps + repsLeft).oneRepMax(bodyLb) else oneRepMax(bodyLb)
+
+/** Without weight added, more reps than ever also count past the 12 where the estimate stops. */
+fun SessionSet.beats(before: List<SessionSet>, bodyLb: Double?): Boolean {
+    val max = oneRepMax(bodyLb)
+    val toBeat = before.maxOf { it.oneRepMax(bodyLb) }
+    if (max > toBeat + 0.01) return true
+    return weightLb == 0.0 && max >= toBeat - 0.01 && reps > (before.filter { it.weightLb == 0.0 }.maxOfOrNull { it.reps } ?: 0)
+}
 
 /** Everything worked out from finished workouts, newest first. */
-class Stats(val sessions: List<PastSession> = emptyList()) {
+class Stats(val sessions: List<PastSession> = emptyList(), val body: BodyweightLog = BodyweightLog()) {
     private val byExercise: Map<String, List<ExerciseDay>> = buildMap<String, MutableList<ExerciseDay>> {
         for (past in sessions) {
             past.sets.filter { it.done }.groupBy { it.exercise }.forEach { (name, sets) ->
-                getOrPut(name) { mutableListOf() } += ExerciseDay(past.session, sets)
+                getOrPut(name) { mutableListOf() } += ExerciseDay(past.session, sets, past.bodyLb)
             }
         }
     }
@@ -97,15 +117,16 @@ class Stats(val sessions: List<PastSession> = emptyList()) {
         return last(set.exercise).filter { it.warmup == set.warmup }.getOrNull(index)
     }
 
-    /** Exercises whose best set beat every earlier workout. First-timers don't count. */
+    /**
+     * Exercises whose best set beat every earlier workout. First-timers don't count. Earlier sets
+     * are judged at the body weight of this workout, so gaining weight isn't a record.
+     */
     fun records(sessionId: String): List<PersonalRecord> = byExercise.mapNotNull { (name, days) ->
         val at = days.indexOfFirst { it.session.id == sessionId }
         val best = days.getOrNull(at)?.best ?: return@mapNotNull null
-        val before = days.drop(at + 1).mapNotNull { it.best }
+        val before = days.drop(at + 1).flatMap { it.sets.working() }
         if (before.isEmpty()) return@mapNotNull null
-        val beaten = if (best.weightLb > 0) best.oneRepMax() > before.maxOf { it.oneRepMax() } + 0.01
-        else before.all { it.weightLb == 0.0 } && best.reps > before.maxOf { it.reps }
-        if (beaten) PersonalRecord(name, best) else null
+        if (best.beats(before, days[at].bodyLb)) PersonalRecord(name, best) else null
     }
 
     /** The last [count] times seven days, up to and including today, also those without a workout. */

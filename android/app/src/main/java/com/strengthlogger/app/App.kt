@@ -61,7 +61,7 @@ class App : Application() {
         // If a sync is what started the app, that one will do: another would start it again, and so on.
         scope.launch {
             var starting = true
-            combine(repository.stats, repository.templates, repository.customExercises) { _, _, _ -> }.collectLatest {
+            combine(repository.stats, repository.templates, repository.customExercises, repository.goals) { _, _, _, _ -> }.collectLatest {
                 delay(2000)
                 if (!starting || !sync.hasRun) sync.enqueue()
                 starting = false

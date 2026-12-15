@@ -1,12 +1,12 @@
 {
   "name": "strength-logger",
   "author": "Ben Hawthorne",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "keywords": ["pebble-app"],
   "private": true,
   "dependencies": {},
   "pebble": {
-    "displayName": "Strength",
+    "displayName": "Caliber",
     "uuid": "436f93b1-8204-4e78-be48-cb7a03910060",
     "sdkVersion": "3",
     "enableMultiJS": true,
@@ -33,7 +33,7 @@
       "BEST": 80,
       "USUAL_WARMUP": 90
     },
-    "resources": { "media": [] },
+    "resources": { "media": [{ "type": "bitmap", "name": "MENU_ICON", "file": "menu_icon.png", "menuIcon": true }] },
     "companionApp": {
       "android": {
         "url": "https://example.invalid/strength-logger",
