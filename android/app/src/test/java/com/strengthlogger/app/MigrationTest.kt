@@ -64,6 +64,7 @@ class MigrationTest {
         helper.runMigrationsAndValidate("m4.db", 6, true, AppDatabase.MIGRATION_5_6).close()
         helper.runMigrationsAndValidate("m4.db", 7, true, AppDatabase.MIGRATION_6_7).close()
         helper.runMigrationsAndValidate("m4.db", 8, true, AppDatabase.MIGRATION_7_8).close()
+        helper.runMigrationsAndValidate("m4.db", 9, true, AppDatabase.MIGRATION_8_9).close()
         val db = open("m4.db")
         val repo = WorkoutRepository(db)
         val past = repo.stats.first().sessions.single()
@@ -123,6 +124,29 @@ class MigrationTest {
         assertEquals("the number stays", 8 to true, sets()["c"]!!.let { it.reps to it.eachSide })
         assertEquals(listOf(true, true, true, false), repo.activeNow()!!.sets.map { it.eachSide })
         assertEquals(listOf(true, true, true, false), repo.template("u")!!.sets.map { it.eachSide })
+        db.close()
+    }
+
+    @Test fun version8SplitsBack() = runBlocking {
+        helper.createDatabase("m8.db", 8).use {
+            it.execSQL("INSERT INTO MuscleGoal VALUES ('Back', 'Size')")
+            it.execSQL("INSERT INTO MuscleGoal VALUES ('Quads', 'Both')")
+            listOf("'Band Row', 'Back', 'Barbell Row'", "'Band Pulldown', 'Back', 'Lat Pulldown'", "'Reverse Hyper', 'Back', 'Back Extension'", "'Sled Pull', 'Back', NULL", "'Sled Drag', 'Quads', NULL")
+                .forEach { row -> it.execSQL("INSERT INTO CustomExercise VALUES ($row)") }
+            listOf("'Pull-Up', 'Back=1.0,Biceps=1.0'", "'Barbell Row', 'Back=0.5'", "'Face Pull', 'Rear delts=1.0,Back=0.25'", "'Deadlift', 'Back=1.0,Glutes=0.5'", "'Band Pulldown', 'Back=0.25'", "'Leg Press', 'Quads=1.0'")
+                .forEach { row -> it.execSQL("INSERT INTO OwnShares VALUES ($row)") }
+        }
+        helper.runMigrationsAndValidate("m8.db", 9, true, AppDatabase.MIGRATION_8_9).close()
+        val db = open("m8.db")
+        val repo = WorkoutRepository(db)
+        assertEquals(mapOf("Lats" to Goal.Size, "Upper back" to Goal.Size, "Quads" to Goal.Both), repo.goals.first())
+        assertEquals(mapOf("Band Row" to "Upper back", "Band Pulldown" to "Lats", "Reverse Hyper" to "Lower back", "Sled Pull" to "Upper back", "Sled Drag" to "Quads"),
+            repo.customExercises.first().associate { it.name to it.muscle })
+        assertEquals(mapOf(
+            "Pull-Up" to mapOf("Lats" to 1.0, "Upper back" to 0.5, "Biceps" to 1.0), "Barbell Row" to mapOf("Upper back" to 0.5, "Lats" to 0.25),
+            "Face Pull" to mapOf("Rear delts" to 1.0, "Upper back" to 0.25), "Deadlift" to mapOf("Lower back" to 1.0, "Glutes" to 0.5),
+            "Band Pulldown" to mapOf("Lats" to 0.25), "Leg Press" to mapOf("Quads" to 1.0),
+        ), repo.ownShares.first())
         db.close()
     }
 

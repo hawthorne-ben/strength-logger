@@ -2,6 +2,7 @@ package com.strengthlogger.app.sync
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -20,8 +21,11 @@ class SignInNeeded(message: String) : IOException(message)
 class Reply(val code: Int, val bytes: ByteArray) {
     val text get() = bytes.decodeToString()
     fun json() = JSONObject(text)
+    fun list() = JSONArray(text).objects()
     fun orThrow() = if (code in 200..299) this else throw ApiError(code, "$code: ${text.take(200)}")
 }
+
+fun JSONArray.objects(): List<JSONObject> = List(length()) { getJSONObject(it) }
 
 class Body(val type: String, val bytes: ByteArray) {
     companion object {

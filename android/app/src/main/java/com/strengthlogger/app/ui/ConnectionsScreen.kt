@@ -35,8 +35,8 @@ fun ConnectionsScreen(state: ConnectionsState, sync: Sync, templatesText: () -> 
             "Strava",
             when {
                 !strava.configured -> "This build has no Strava keys. The README explains how to add them."
-                strava.connected -> "Connected. Finished workouts are sent a couple of minutes later, for followers only and kept out of their feeds."
-                else -> "Sends finished workouts, with every set. They count towards your streak, but only followers can see them and they stay out of feeds."
+                strava.connected -> "Connected. Finished workouts are sent a couple of minutes later, for followers only and kept out of their feeds. Your other activities of the last 90 days are on Week."
+                else -> "Shows your rides, hikes and runs on Week, and sends finished workouts with every set. They count towards your streak, but only followers can see them and they stay out of feeds."
             },
             strava.problem,
         ) {

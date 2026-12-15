@@ -39,6 +39,26 @@ class HardSetsTest {
         assertEquals(1, sets.mapIndexed { i, set -> set.copy(warmup = i == 0) }.hardSets().size)
     }
 
+    @Test fun heavyGoesByTheLastSixWeeks() {
+        fun heavy(vararg workouts: PastSession) = Stats(workouts.toList()).sessions.first().let { listOf(it).credits(ExerciseLibrary.builtIn)["Chest"].total().heavy }
+        val light = workout(0, did("Bench Press", s(135, 5, 3), s(135, 5, 3)))
+        val strong = did("Bench Press", s(225, 5, 1))
+        assertEquals("nothing to compare with", 2.0, heavy(light), 0.0)
+        assertEquals("a light day isn't heavy", 0.0, heavy(light, workout(7, strong)), 0.0)
+        assertEquals("too long ago", 2.0, heavy(light, workout(43, strong)), 0.0)
+        assertEquals("what comes later doesn't matter", 2.0, Stats(listOf(workout(0, strong), workout(7, light.sets))).sessions.last().let { listOf(it).credits(ExerciseLibrary.builtIn)["Chest"].total().heavy }, 0.0)
+        assertEquals("80% of the best", 1.0, heavy(workout(0, did("Bench Press", s(210, 5, 2))), workout(7, strong)), 0.0)
+    }
+
+    @Test fun backIsThreeMuscles() {
+        fun hard(name: String) = listOf(workout(0, did(name, s(100, 8, 1)))).credits(ExerciseLibrary.builtIn).mapValues { it.value.total().hard }
+        assertEquals(mapOf("Upper back" to 1.0, "Lats" to 0.5, "Biceps" to 0.5, "Rear delts" to 0.5, "Forearms" to 0.25), hard("Barbell Row"))
+        assertEquals(mapOf("Lats" to 1.0, "Upper back" to 0.5, "Biceps" to 0.5, "Rear delts" to 0.25), hard("Lat Pulldown"))
+        assertEquals(1.0, hard("Deadlift")["Lower back"])
+        assertEquals(0.5, hard("Romanian Deadlift")["Lower back"])
+        assertFalse("Back" in ExerciseLibrary.muscles)
+    }
+
     @Test fun helpersGetHalf() {
         val workout = workout(0, did("Bench Press", s(135, 10), s(205, 5), s(205, 5)) + did("Triceps Pushdown", s(60, 12), from = 50))
         val credits = listOf(workout).credits(ExerciseLibrary.builtIn)

@@ -214,4 +214,6 @@ val STRAVA_EXERCISES: Map<String, String> = """
     Side-Lying Hip Raise=SIDE_LYING_LEG_RAISE
     Donkey Calf Raise=STANDING_CALF_RAISE
     Dragon Flag=DRAGON_FLAG
+    Wrist Curl=BARBELL_WRIST_CURL
+    Reverse Wrist Curl=BARBELL_REVERSE_WRIST_CURL
 """.trimIndent().lines().associate { it.substringBefore('=') to it.substringAfter('=') }

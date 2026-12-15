@@ -16,8 +16,8 @@ enum class Equipment { Barbell, Dumbbell, Cable, Machine, Body, Kettlebell }
 
 object ExerciseLibrary {
     val muscles = listOf(
-        "Chest", "Back", "Front delts", "Side delts", "Rear delts", "Biceps", "Triceps", "Quads", "Hamstrings", "Glutes", "Adductors", "Abductors",
-        "Calves", "Tibialis", "Core", "Full body", "Other",
+        "Chest", "Lats", "Upper back", "Lower back", "Front delts", "Side delts", "Rear delts", "Biceps", "Triceps", "Forearms",
+        "Quads", "Hamstrings", "Glutes", "Adductors", "Abductors", "Calves", "Tibialis", "Core", "Full body", "Other",
     )
 
     /** The ones to count sets and set goals for. */
@@ -34,6 +34,8 @@ object ExerciseLibrary {
      * - Deep squats: glutes and adductors 6 to 7%, quads 5%, hamstrings nothing (Kubo 2019).
      * - Shoulder press and lateral raise work the side delts about as much, bench press and flies the front delts (Campos 2020).
      * - Counting sets for helpers as a half fits measured growth best (Pelland).
+     * Upper back is the traps and what lies under them, lower back the muscles along the spine. Forearms get a share from
+     * what is hard to hold on to.
      * Most exercises were never measured like that, so these are estimates.
      */
     private val shares: Map<String, Map<String, Double>> = listOf(
@@ -41,18 +43,23 @@ object ExerciseLibrary {
             "Machine Chest Press, Smith Machine Bench Press, Push-Up, Chest Dip, Larsen Press, Spoto Press, Deficit Push-Up",
         "Chest, Triceps, 1/2 Front delts" to "Close-Grip Bench Press",
         "Chest, 1/2 Front delts" to "Dumbbell Fly, Incline Dumbbell Fly, Cable Crossover, Pec Deck, Low-to-High Cable Fly",
-        "Back, 1/2 Biceps, 1/2 Rear delts" to "Barbell Row, Pendlay Row, Dumbbell Row, Chest-Supported Row, T-Bar Row, Seated Cable Row, Machine Row, " +
-            "Inverted Row, Meadows Row, Seal Row",
-        "Back, 1/2 Biceps, 1/4 Rear delts" to "Lat Pulldown, Close-Grip Lat Pulldown, Pull-Up, Chin-Up, Assisted Pull-Up, Single-Arm Lat Pulldown",
-        "Back, 1/2 Chest" to "Dumbbell Pullover",
-        "Back, Glutes, 1/2 Hamstrings, 1/4 Quads, 1/4 Adductors" to "Deadlift, Deficit Deadlift, Snatch-Grip Deadlift",
-        "Back, 1/2 Glutes, 1/2 Hamstrings" to "Rack Pull, Back Extension",
+        "Upper back, 1/2 Lats, 1/2 Biceps, 1/2 Rear delts, 1/4 Forearms" to "Barbell Row, Pendlay Row, Dumbbell Row, Chest-Supported Row, T-Bar Row, " +
+            "Meadows Row, Seal Row",
+        "Upper back, 1/2 Lats, 1/2 Biceps, 1/2 Rear delts" to "Seated Cable Row, Machine Row, Inverted Row",
+        "Lats, 1/2 Upper back, 1/2 Biceps, 1/4 Rear delts" to "Lat Pulldown, Close-Grip Lat Pulldown, Single-Arm Lat Pulldown",
+        "Lats, 1/2 Upper back, 1/2 Biceps, 1/4 Rear delts, 1/4 Forearms" to "Pull-Up, Chin-Up, Assisted Pull-Up",
+        "Lats, 1/2 Chest" to "Dumbbell Pullover",
+        "Upper back, 1/4 Forearms" to "Barbell Shrug, Dumbbell Shrug",
+        "Lower back, Glutes, 1/2 Upper back, 1/2 Hamstrings, 1/2 Forearms, 1/4 Quads, 1/4 Adductors" to "Deadlift, Deficit Deadlift, Snatch-Grip Deadlift",
+        "Lower back, 1/2 Upper back, 1/2 Glutes, 1/2 Hamstrings, 1/2 Forearms" to "Rack Pull",
+        "Lower back, 1/2 Glutes, 1/2 Hamstrings" to "Back Extension",
+        "Biceps, 1/2 Forearms" to "Hammer Curl, Reverse Curl",
         "Front delts, 1/2 Side delts, 1/2 Triceps" to "Overhead Press, Seated Barbell Press, Push Press, Dumbbell Shoulder Press, Arnold Press, " +
             "Machine Shoulder Press, Z Press",
         "Front delts, 1/2 Triceps, 1/4 Chest" to "Landmine Press",
         "Side delts, 1/4 Rear delts" to "Lateral Raise, Cable Lateral Raise, Behind-Back Cable Raise",
-        "Side delts, 1/2 Back" to "Upright Row, Cable Y-Raise",
-        "Rear delts, 1/2 Back" to "Rear Delt Fly, Reverse Pec Deck, Face Pull, Cable Rear Delt Fly",
+        "Side delts, 1/2 Upper back" to "Upright Row, Cable Y-Raise",
+        "Rear delts, 1/2 Upper back" to "Rear Delt Fly, Reverse Pec Deck, Face Pull, Cable Rear Delt Fly",
         "Triceps, 1/2 Chest, 1/2 Front delts" to "Triceps Dip, Bench Dip, JM Press",
         "Quads, Glutes, 1/2 Adductors" to "Back Squat, Front Squat, Goblet Squat, Hack Squat, Smith Machine Squat, Box Squat, " +
             "Safety Bar Squat, Belt Squat, Pendulum Squat",
@@ -61,19 +68,20 @@ object ExerciseLibrary {
             "Deficit Split Squat",
         "Quads, Glutes, 1/2 Abductors" to "Lateral Step-Up, Curtsy Lunge",
         "Adductors, 1/2 Quads, 1/2 Glutes" to "Cossack Squat",
-        "Hamstrings, Glutes, 1/2 Back, 1/4 Adductors" to "Romanian Deadlift, Dumbbell Romanian Deadlift, Stiff-Leg Deadlift, Good Morning, " +
+        "Hamstrings, Glutes, 1/2 Lower back, 1/2 Forearms, 1/4 Adductors" to "Romanian Deadlift, Dumbbell Romanian Deadlift, Stiff-Leg Deadlift, " +
             "Single-Leg Romanian Deadlift, Deficit RDL",
-        "Hamstrings, Glutes, 1/4 Back" to "45-Degree Hip Extension",
+        "Hamstrings, Glutes, 1/2 Lower back, 1/4 Adductors" to "Good Morning",
+        "Hamstrings, Glutes, 1/4 Lower back" to "45-Degree Hip Extension",
         "Hamstrings, 1/4 Glutes" to "Glute-Ham Raise",
         "Glutes, 1/4 Hamstrings" to "Hip Thrust, Glute Bridge, B-Stance Hip Thrust",
         "Glutes, 1/2 Hamstrings" to "Cable Pull-Through",
         "Abductors, 1/4 Glutes" to "Hip Abduction, Cable Hip Abduction, Side-Lying Hip Raise",
-        "Glutes, 1/2 Quads, 1/2 Hamstrings, 1/2 Adductors, 1/2 Back" to "Sumo Deadlift",
-        "Quads, Glutes, 1/2 Hamstrings, 1/2 Back" to "Trap Bar Deadlift",
-        "1/2 Quads, 1/2 Glutes, 1/2 Hamstrings, 1/2 Back" to "Power Clean",
-        "1/2 Quads, 1/2 Glutes, 1/2 Hamstrings, 1/2 Back, 1/2 Front delts" to "Clean and Jerk, Snatch",
+        "Glutes, 1/2 Quads, 1/2 Hamstrings, 1/2 Adductors, 1/2 Lower back, 1/4 Upper back, 1/2 Forearms" to "Sumo Deadlift",
+        "Quads, Glutes, 1/2 Hamstrings, 1/2 Lower back, 1/4 Upper back, 1/2 Forearms" to "Trap Bar Deadlift",
+        "1/2 Quads, 1/2 Glutes, 1/2 Hamstrings, 1/2 Upper back, 1/4 Lower back" to "Power Clean",
+        "1/2 Quads, 1/2 Glutes, 1/2 Hamstrings, 1/2 Upper back, 1/4 Lower back, 1/2 Front delts" to "Clean and Jerk, Snatch",
         "Quads, Glutes, Front delts, 1/2 Triceps" to "Thruster",
-        "Glutes, 1/2 Hamstrings, 1/2 Back" to "Kettlebell Swing",
+        "Glutes, 1/2 Hamstrings, 1/2 Lower back" to "Kettlebell Swing",
     ).flatMap { (muscles, names) ->
         val parts = muscles.split(", ").associate { part ->
             when {
@@ -145,6 +153,7 @@ object ExerciseLibrary {
         "Rear Delt Fly, Reverse Pec Deck, Face Pull, Cable Rear Delt Fly",
         "Barbell Curl, EZ-Bar Curl, Dumbbell Curl, Incline Dumbbell Curl, Hammer Curl, Preacher Curl, Concentration Curl, " +
             "Cable Curl, Machine Curl, Reverse Curl, Bayesian Curl, Spider Curl",
+        "Wrist Curl, Reverse Wrist Curl",
         "Triceps Pushdown, Rope Pushdown, Overhead Triceps Extension, Cable Overhead Extension, Skull Crusher, Triceps Kickback, " +
             "Cross-Body Extension",
         "Triceps Dip, Bench Dip, Close-Grip Bench Press, JM Press",
@@ -201,8 +210,9 @@ object ExerciseLibrary {
 
     private val oneDumbbell = setOf("Dumbbell Row", "Concentration Curl", "Overhead Triceps Extension", "Triceps Kickback", "Goblet Squat", "Dumbbell Pullover")
 
-    /** Its weight is two dumbbells together, so it goes up by twice as much. */
-    fun isPair(exercise: String) = equipment(exercise) == Equipment.Dumbbell && exercise !in oneDumbbell
+    /** Its weight is two dumbbells together, so it goes up by twice as much. One arm at a time takes one, a lunge still takes both. */
+    fun isPair(exercise: String, eachSide: Boolean = exercise in oneSided) =
+        equipment(exercise) == Equipment.Dumbbell && exercise !in oneDumbbell && (!eachSide || exercise in oneSided)
 
     /** Nearly always done one side at a time, so their reps are for each side unless you say otherwise. */
     val oneSided: Set<String> = (
@@ -228,10 +238,11 @@ object ExerciseLibrary {
             "Dumbbell Bench Press, Incline Dumbbell Press, Dumbbell Fly, Incline Dumbbell Fly, Cable Crossover, " +
             "Machine Chest Press, Smith Machine Bench Press, Pec Deck, Push-Up, Chest Dip, " +
             "Larsen Press, Spoto Press, Deficit Push-Up, Low-to-High Cable Fly",
-        "Back" to "Deadlift, Barbell Row, Pendlay Row, Dumbbell Row, Chest-Supported Row, T-Bar Row, " +
-            "Seated Cable Row, Machine Row, Lat Pulldown, Close-Grip Lat Pulldown, Pull-Up, Chin-Up, " +
-            "Assisted Pull-Up, Straight-Arm Pulldown, Inverted Row, Rack Pull, Back Extension, Barbell Shrug, Dumbbell Shrug, " +
-            "Meadows Row, Seal Row, Single-Arm Lat Pulldown, Dumbbell Pullover, Deficit Deadlift, Snatch-Grip Deadlift",
+        "Lats" to "Lat Pulldown, Close-Grip Lat Pulldown, Pull-Up, Chin-Up, Assisted Pull-Up, Straight-Arm Pulldown, " +
+            "Single-Arm Lat Pulldown, Dumbbell Pullover",
+        "Upper back" to "Barbell Row, Pendlay Row, Dumbbell Row, Chest-Supported Row, T-Bar Row, Seated Cable Row, Machine Row, " +
+            "Inverted Row, Barbell Shrug, Dumbbell Shrug, Meadows Row, Seal Row",
+        "Lower back" to "Deadlift, Rack Pull, Back Extension, Deficit Deadlift, Snatch-Grip Deadlift",
         "Front delts" to "Overhead Press, Seated Barbell Press, Push Press, Dumbbell Shoulder Press, Arnold Press, " +
             "Machine Shoulder Press, Landmine Press, Front Raise, Z Press",
         "Side delts" to "Lateral Raise, Cable Lateral Raise, Upright Row, Behind-Back Cable Raise, Cable Y-Raise",
@@ -240,6 +251,7 @@ object ExerciseLibrary {
             "Concentration Curl, Cable Curl, Machine Curl, Reverse Curl, Bayesian Curl, Spider Curl",
         "Triceps" to "Triceps Pushdown, Rope Pushdown, Overhead Triceps Extension, Cable Overhead Extension, " +
             "Skull Crusher, Triceps Kickback, Triceps Dip, Bench Dip, JM Press, Cross-Body Extension",
+        "Forearms" to "Wrist Curl, Reverse Wrist Curl",
         "Quads" to "Back Squat, Front Squat, Goblet Squat, Hack Squat, Smith Machine Squat, Leg Press, " +
             "Leg Extension, Bulgarian Split Squat, Split Squat, Walking Lunge, Reverse Lunge, Step-Up, Box Squat, " +
             "Safety Bar Squat, Belt Squat, Pendulum Squat, Sissy Squat, Reverse Nordic Curl, Deficit Split Squat, Lateral Step-Up, Curtsy Lunge",

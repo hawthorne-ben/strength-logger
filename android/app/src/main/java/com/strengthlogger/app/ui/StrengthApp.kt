@@ -26,6 +26,7 @@ import com.strengthlogger.app.data.ActiveWorkout
 import com.strengthlogger.app.data.CustomExercise
 import com.strengthlogger.app.data.ExerciseLibrary
 import com.strengthlogger.app.data.Phase
+import com.strengthlogger.app.data.besides
 import com.strengthlogger.app.data.phase
 import com.strengthlogger.app.data.Stats
 import com.strengthlogger.app.data.TemplateFile
@@ -80,6 +81,8 @@ fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, 
             val ownSides by repository.ownSides.collectAsStateWithLifecycle(emptyMap())
             val goals by repository.goals.collectAsStateWithLifecycle(emptyMap())
             val connections by sync.state.collectAsStateWithLifecycle()
+            val strava by sync.activitiesState.collectAsStateWithLifecycle()
+            val activities = remember(strava.all, stats, connections.uploads) { strava.all.besides(stats.sessions, connections.uploads.values) }
             val exercises = remember(custom, stats, ownShares, ownSides) { ExerciseLibrary.all(custom, stats.exercises, ownShares, ownSides) }
 
             val stack = rememberSaveable(
@@ -151,7 +154,7 @@ fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, 
                                 each.SaveableStateProvider(shown.name) { Box(Modifier.fillMaxSize().background(colors.surface)) {
                                     when (shown) {
                                         Tab.Today -> TodayScreen(templates, stats, exercises, goals, active != null, start, nav, repository, write)
-                                        Tab.Week -> WeekScreen(stats, exercises, goals, nav)
+                                        Tab.Week -> WeekScreen(stats, exercises, goals, nav, activities, strava.busy, strava.problem, if (connections.strava.connected) ({ sync.refreshNow(); Unit }) else null)
                                         Tab.Lifts -> LiftsScreen(stats, exercises, templates, nav)
                                     }
                                 } }

@@ -72,7 +72,7 @@ class InsightsTest {
         val easy = set(165.0, 8, 1).copy(repsLeft = 3)
         assertEquals(set(165.0, 11, 1).oneRepMax(), easy.estimatedMax(), 0.001)
         assertEquals(set(165.0, 8, 1).oneRepMax(), easy.oneRepMax(), 0.001)
-        assertEquals("too vague", easy.oneRepMax(), easy.copy(repsLeft = MORE_REPS_LEFT).estimatedMax(), 0.001)
+        assertEquals("at least three", easy.copy(repsLeft = MAX_REPS_LEFT).estimatedMax(), easy.copy(repsLeft = MORE_REPS_LEFT).estimatedMax(), 0.001)
         assertEquals(easy.oneRepMax(), easy.copy(repsLeft = null).estimatedMax(), 0.001)
         assertEquals("no more reps were done than before", 0, stats(listOf(easy), listOf(set(165.0, 8, 1))).records("0").size)
         assertEquals(goal(165.0, 9), stats(listOf(easy)).target(listOf(set(165.0, 8))))

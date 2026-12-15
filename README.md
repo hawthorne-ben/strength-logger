@@ -82,6 +82,8 @@ What they do:
 
 - A workout goes to Strava about two minutes after it is finished, so sets still on the watch can arrive first. Only workouts finished after connecting are sent. Older ones have "Send to Strava" in their menu.
 - On Strava they are visible to followers only and muted, so they stay out of feeds. That needs the permission to read activities too. If your own default audience is Only You, they stay that way, as apps can't widen it. Later edits in the app are not sent.
+- Your other activities of the last 90 days show up on Week, when you open the app (at most every 15 minutes), when you pull that page down, and once a day. What this app sent itself is left out.
+  Strava lets apps keep its data for [seven days](https://www.strava.com/legal/api_policy), so they are read again each time, go after a week without a connection, and are not in the Drive backup.
 - Strava only takes exercises it has a name for, listed in `sync/StravaWorkout.kt`. Your own exercises go in the description.
 - The backup is one SQLite file, `Strength Logger/strength.db`, updated after changes. You can open it with DuckDB or Python.
 - Connecting on a new phone offers to restore that file. Restoring only adds what is missing.
@@ -137,13 +139,13 @@ The feature set follows what Strong and Hevy have in common:
 - Warm-ups are left out of volume, hard sets and records.
 - Reps are what each muscle does. Two dumbbells count together, for the reps of one arm, also when you alternate. What you do one side at a time is logged as the weight and reps of one side, shown as "40 lb x 12/side", and the volume and rest target count both. That is already on for exercises like lunges and one-arm rows, and can be changed behind the muscles on an exercise's page.
 - "Left" is how many more reps there could have been, or empty if you didn't say. Type over it like the other numbers: anything above 3 becomes 3+.
-- One-rep maxes are Epley estimates, with reps capped at 12. On an exercise's page they count the reps left too, so 165 x 8 with 2 left is judged as 10 reps. "3+" is too vague to count.
+- One-rep maxes are Epley estimates, with reps capped at 12. On an exercise's page they count the reps left too, so 165 x 8 with 2 left is judged as 10 reps. "3+" counts as 3.
 - A record means beating every earlier workout, so the first time doing an exercise never counts. Only reps actually done count. Past 12 reps, where an estimated max stops meaning much, it takes more reps than ever with at least that weight.
 
 The app has three tabs, one for each thing you open it for:
 
 - **Today:** the workout to do next, why, and what is different this time. That is the template that does the most for the muscles furthest from their goals. Variations that train the same muscles take turns, and those that are mostly for muscles trained today or yesterday come last (`data/Next.kt`). Your other templates are below it, mostly by how long ago you did them. During a workout, the app opens to that instead.
-- **Week:** whether you are doing enough. What each muscle got, next to your goals, and that week's workouts, with a searchable list of all of them behind it.
+- **Week:** whether you are doing enough. What each muscle got, next to your goals, and that week's workouts, with the rides, hikes and runs from Strava between them and a searchable list of all of them behind it.
 - **Lifts:** whether it is working. Every exercise you have done with its trend, where those ready for more weight or without progress come first.
 
 Every page is built from the same few parts (`ui/Page.kt`). A top bar keeps Back, the title and what finishes the page. Section names stick

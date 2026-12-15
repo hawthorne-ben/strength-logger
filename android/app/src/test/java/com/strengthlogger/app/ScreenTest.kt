@@ -1,6 +1,10 @@
 package com.strengthlogger.app
 
 import androidx.compose.runtime.getValue
+import java.time.ZoneId
+import java.time.LocalDate
+import com.strengthlogger.app.ui.WeekScreen
+import com.strengthlogger.app.data.Activity
 import com.strengthlogger.app.ui.BoxButton
 import com.strengthlogger.app.ui.LineField
 import com.strengthlogger.app.ui.SearchPage
@@ -248,6 +252,45 @@ class ScreenTest {
         picture("light_20e_picker")
     }
 
+    @Test fun weekShowsWhatIsOnStravaInLight() = weekWithStrava("light")
+    @Config(qualifiers = "+night") @Test fun weekShowsWhatIsOnStravaInDark() = weekWithStrava("dark")
+
+    private fun weekWithStrava(look: String) {
+        val noon = LocalDate.now().atTime(12, 0).atZone(ZoneId.systemDefault()).toEpochSecond()
+        fun at(daysAgo: Int) = noon - daysAgo * 86_400L
+        fun lift(daysAgo: Int, name: String) = PastSession(Session("$name$daysAgo", name, at(daysAgo), at(daysAgo) + 3000),
+            List(6) { SessionSet(groupId = if (it < 3) "a" else "b", exercise = if (it < 3) "Bench Press" else "Barbell Row", reps = 8, weightLb = 155.0, repsLeft = 1, completedAt = at(daysAgo) + 300 * it + 60) })
+        val stats = Stats(listOf(lift(0, "Upper"), lift(3, "Upper"), lift(9, "Upper")))
+        fun did(id: Long, daysAgo: Int, sport: String, name: String, mi: Double, ft: Double, min: Int, kj: Double? = null) =
+            Activity(id, sport, name, at(daysAgo) + 7200, min * 60, mi * 1609.344, ft * 0.3048, kj)
+        val activities = listOf(
+            did(1, 0, "Ride", "Afternoon Ride", 38.2, 2450.0, 151, 1120.0), did(2, 1, "Hike", "Dipsea with a friend and the dog, all the way to the beach", 6.1, 1820.0, 168),
+            did(3, 3, "Run", "Run", 3.0, 90.0, 27), did(4, 4, "RockClimbing", "Mission Cliffs", 0.0, 0.0, 95), did(5, 5, "EMountainBikeRide", "", 12.0, 900.0, 80), did(6, 10, "Walk", "Old walk", 2.0, 10.0, 40),
+        )
+        var asked = 0
+        var busy by mutableStateOf(false)
+        ui.setContent {
+            view = LocalView.current
+            StrengthTheme { Surface { WeekScreen(stats, ExerciseLibrary.builtIn, emptyMap(), Navigator(remember { mutableStateListOf() }), activities, busy, null) { asked++; busy = true } } }
+        }
+        picture("${look}_21_week")
+        ui.onNodeWithText("Climb").assertIsDisplayed()
+        val list = ui.onNode(hasScrollToNodeAction())
+        list.performScrollToNode(hasText("E-mountain bike ride"))
+        picture("${look}_21b_week")
+        ui.onNodeWithText("38.2 mi  ·  2,450 ft  ·  2h 31m  ·  1,120 kJ").assertExists()
+        ui.onNodeWithText("Old walk").assertDoesNotExist()
+        ui.onNodeWithText("Afternoon Ride").assertDoesNotExist()
+        list.performScrollToIndex(0)
+        ui.waitForIdle()
+        list.performTouchInput { swipeDown(height * 0.2f, height * 0.8f, 400) }
+        ui.waitForIdle()
+        assertEquals(1, asked)
+        picture("${look}_21c_week")
+        busy = false
+        ui.waitForIdle()
+    }
+
     /** Pictures of the title partway to the bar, and that it never stays there. */
     @Test fun titleMovesIntoTheBar() {
         var page by mutableStateOf(0)
@@ -343,7 +386,7 @@ class ScreenTest {
         }
         ui.waitUntilExactlyOneExists(hasText("Pull day"), 5000)
         ui.waitUntilExactlyOneExists(hasText("Push day"), 5000)
-        ui.onNodeWithText("Hard sets in 7 days: Back 0", substring = true).assertExists()  // so it comes first
+        ui.onNodeWithText("Hard sets in 7 days: Lats\u00a00, Glutes\u00a00, Lower\u00a0back\u00a00", substring = true).assertExists()  // so it comes first
         picture("${look}_1_home")
         ui.onAllNodesWithText("Start").onLast().performClick()
         ui.waitUntilExactlyOneExists(hasText("0/5 sets", substring = true), 5000)

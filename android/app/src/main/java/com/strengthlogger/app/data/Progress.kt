@@ -7,7 +7,7 @@ import kotlin.math.roundToInt
 private const val DAY = 86_400L
 
 /** How far back still says something about now. */
-private const val RECENT_DAYS = 42
+internal const val RECENT_DAYS = 42
 
 /** Longer, as it takes many workouts to tell standing still from slow progress. */
 private const val PLATEAU_DAYS = 56
@@ -27,12 +27,12 @@ fun SessionSet.strength(bodyLb: Double?, countLeft: Boolean = true): Double {
 fun List<SessionSet>.top(bodyLb: Double?, countLeft: Boolean = true): SessionSet? =
     working().maxByOrNull { it.strength(bodyLb, countLeft) }
 
-private fun step(lb: Double, exercise: String) = (if (lb < 50) 2.5 else 5.0) * if (ExerciseLibrary.isPair(exercise)) 2 else 1
+private fun step(lb: Double, set: SessionSet) = (if (lb < 50) 2.5 else 5.0) * if (ExerciseLibrary.isPair(set.exercise, set.eachSide)) 2 else 1
 
-private fun rounded(lb: Double, exercise: String) = step(lb, exercise).let { (lb / it).roundToInt() * it }
+private fun rounded(lb: Double, set: SessionSet) = step(lb, set).let { (lb / it).roundToInt() * it }
 
 /** About 2.5% more, in steps you can load. */
-private fun heavier(lb: Double, exercise: String) = step(lb, exercise).let { lb + maxOf(it, (lb * 0.025 / it).roundToInt() * it) }
+private fun heavier(lb: Double, set: SessionSet) = step(lb, set).let { lb + maxOf(it, (lb * 0.025 / it).roundToInt() * it) }
 
 // ---- Ready for more ----
 
@@ -58,9 +58,9 @@ fun Stats.ready(exercise: String, templates: List<TemplateWithSets>, now: Long =
     if (!top.left(2) && !(top.left(1) && again)) return null
     val lb = top.weightLb
     return when {
-        ExerciseLibrary.isAssisted(exercise) && lb > 0 -> Ready(maxOf(0.0, lb - step(lb, exercise)), bar.reps, template?.template, planned?.id)
+        ExerciseLibrary.isAssisted(exercise) && lb > 0 -> Ready(maxOf(0.0, lb - step(lb, top)), bar.reps, template?.template, planned?.id)
         lb == 0.0 -> Ready(0.0, top.reps + 1, template?.template, planned?.id)
-        else -> Ready(heavier(lb, exercise), bar.reps, template?.template, planned?.id)
+        else -> Ready(heavier(lb, top), bar.reps, template?.template, planned?.id)
     }
 }
 
@@ -87,14 +87,14 @@ fun Stats.suggestion(group: List<SessionSet>): Suggestion? {
     val bodyLb = body.latest?.weightLb
     if (last.repsLeft == 0 && next.weightLb > last.weightLb) {
         val load = last.strength(bodyLb) / (1 + (next.reps + 0.5) / 30)
-        val lb = maxOf(0.0, rounded(load - (next.load(bodyLb) - next.weightLb), next.exercise))
+        val lb = maxOf(0.0, rounded(load - (next.load(bodyLb) - next.weightLb), next))
         return if (lb < next.weightLb) Suggestion(next.id, lb, next.reps, lighter = true) else null
     }
     val before = days(next.exercise).firstOrNull()?.takeIf { it.session.condition == null } ?: return null
     val same = before.sets.working().find { it.weightLb == last.weightLb && it.reps == last.reps && it.repsLeft != null } ?: return null
     val then = previous(next, group) ?: return null
     if (last.repsLeft - same.repsLeft!! < 2 || next.weightLb < last.weightLb || next.weightLb <= 0 || next.weightLb > then.weightLb) return null
-    return Suggestion(next.id, heavier(next.weightLb, next.exercise), next.reps, lighter = false)
+    return Suggestion(next.id, heavier(next.weightLb, next), next.reps, lighter = false)
 }
 
 // ---- Standing still ----

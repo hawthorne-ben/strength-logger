@@ -71,7 +71,7 @@ fun TodayScreen(
                     }
                     Column(Modifier.padding(start = MARGIN, end = MARGIN, top = 8.dp)) {
                         if (next.tired) Text("You've just trained most of these muscles, so a day off is fine too.", style = type.bodyLarge)
-                        else if (next.gaps.isNotEmpty()) Text("Hard sets in 7 days: ${next.gaps.joinToString(", ", transform = ::gapText)}", style = type.bodyLarge)
+                        else if (next.gaps.isNotEmpty()) Text("Hard sets in 7 days: ${next.gaps.joinToString(", ") { gapText(it).replace(' ', '\u00a0') }}", style = type.bodyLarge)
                         Note(lastDone(next.lastUsed), style = type.bodyLarge)
                     }
                     Note(t.sets.groups().joinToString(", ") { it.first().exercise }, Modifier.padding(start = MARGIN, end = MARGIN, top = 8.dp))

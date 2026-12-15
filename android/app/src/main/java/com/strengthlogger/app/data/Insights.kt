@@ -63,7 +63,7 @@ fun bestFor(set: SessionSet, today: List<SessionSet>, history: List<SessionSet>,
     if (set.warmup) return null
     val weighted = set.weightLb > 0
     fun List<SessionSet>.alike() = working().filter { it.exercise == set.exercise && (it.weightLb > 0) == weighted }
-    fun SessionSet.most() = reps + (repsLeft?.takeIf { it <= MAX_REPS_LEFT } ?: 0)
+    fun SessionSet.most() = reps + minOf(repsLeft ?: 0, MAX_REPS_LEFT)
     fun SessionSet.worth() = if (weighted) estimatedMax(bodyLb) else most().toDouble()
 
     val done = today.alike()

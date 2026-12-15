@@ -59,7 +59,7 @@ data class ConnectionsState(
     val uploads: Map<String, StravaUpload> = emptyMap(),
 )
 
-/** Sends finished workouts to Strava, and keeps a copy of the database in Google Drive. */
+/** Sends finished workouts to Strava, reads what else is there, and keeps a copy of the database in Google Drive. */
 class Sync(
     private val context: Context,
     private val repository: WorkoutRepository,
@@ -85,6 +85,11 @@ class Sync(
         DriveState(on = prefs.getBoolean(ON, false), lastBackup = prefs.getLong(LAST, 0).takeIf { it > 0 }),
     )
     private var found: Drive.Found? = null
+
+    private val activities = Activities(strava, File(context.noBackupFilesDir, "strava-activities.json"))
+    val activitiesState = activities.state
+
+    init { scope.launch { activities.load() } }
 
     val state = combine(stravaState, driveState, repository.uploads) { s, d, u -> ConnectionsState(s, d, u.associateBy { it.sessionId }) }
         .stateIn(scope, SharingStarted.Eagerly, ConnectionsState(stravaState.value, driveState.value))
@@ -115,13 +120,24 @@ class Sync(
         val problem = attempt { strava.finishConnecting(redirect) }
         stravaState.value = StravaState(strava.configured, strava.connected, problem)
         enqueue(0)
+        refreshActivities()
     }
 
     fun disconnectStrava() = scope.launch {
         strava.disconnect()
+        activities.clear()
         repository.clearWaitingUploads()
         stravaState.value = StravaState(strava.configured, strava.connected)
     }
+
+    /** Reads your activities from Strava, at most every 15 minutes unless you [asked] for it. */
+    suspend fun refreshActivities(asked: Boolean = false) = try {
+        activities.refresh(asked)
+    } catch (e: SignInNeeded) {
+        stravaState.value = StravaState(strava.configured, strava.connected, e.message)
+    }
+
+    fun refreshNow() = scope.launch { refreshActivities(asked = true) }
 
     /** For workouts from before Strava was connected, or that failed. */
     fun send(sessionId: String) = scope.launch {

@@ -27,7 +27,7 @@ class NextTest {
 
     @Test fun goesByWhatIsLackingNotByAge() {
         val stats = Stats(listOf(workout("Upper", 3, "Bench Press", "Barbell Row"), workout("Legs", 8, "Leg Press", "Lying Leg Curl"), workout("Upper", 40, "Bench Press")))
-        val goals = mapOf("Chest" to Goal.Size, "Back" to Goal.Maintain, "Quads" to Goal.Maintain, "Hamstrings" to Goal.Maintain)
+        val goals = mapOf("Chest" to Goal.Size, "Lats" to Goal.Maintain, "Upper back" to Goal.Maintain, "Quads" to Goal.Maintain, "Hamstrings" to Goal.Maintain)
         assertEquals("Upper is more recent, and legs have nothing", "Legs", order(stats, upper, legs, goals = goals).first())
         val legsDone = Stats(listOf(workout("Legs", 2, "Leg Press", "Lying Leg Curl"), workout("Upper", 3, "Bench Press", "Barbell Row")))
         assertEquals("chest is furthest from its goal", "Upper", order(legsDone, legs, upper, goals = goals).first())
@@ -73,7 +73,7 @@ class NextTest {
         val next = stats.nextUp(listOf(squats), ExerciseLibrary.builtIn, mapOf("Quads" to Goal.Size), today, ZoneOffset.UTC).single()
         assertEquals(Gap("Quads", 3.0, 10), next.gaps.first())
         val plain = stats.nextUp(listOf(upper), ExerciseLibrary.builtIn, mapOf("Quads" to Goal.Size), today, ZoneOffset.UTC).single()
-        assertEquals("these have no goal", listOf(Gap("Chest", 0.0, null), Gap("Back", 0.0, null)).toSet(), plain.gaps.toSet())
+        assertEquals("these have no goal", listOf(Gap("Chest", 0.0, null), Gap("Upper back", 0.0, null)).toSet(), plain.gaps.toSet())
     }
 
     @Test fun copesWithAlmostNothing() {
@@ -91,7 +91,7 @@ class NextTest {
             "Legs A" to arrayOf("Back Squat", "Lying Leg Curl", "Leg Extension"), "Legs B" to arrayOf("Leg Press", "Romanian Deadlift", "Hip Thrust"),
         ).toMap()
         val templates = plans.map { (name, exercises) -> template(name, *exercises) }
-        for (goals in listOf(emptyMap(), mapOf("Chest" to Goal.Maintain, "Back" to Goal.Size, "Quads" to Goal.Maintain, "Hamstrings" to Goal.Maintain))) {
+        for (goals in listOf(emptyMap(), mapOf("Chest" to Goal.Maintain, "Lats" to Goal.Size, "Upper back" to Goal.Size, "Quads" to Goal.Maintain, "Hamstrings" to Goal.Maintain))) {
             var past = emptyList<PastSession>()
             val done = mutableListOf<String>()
             for (n in 0 until 90 step 2) {
@@ -104,7 +104,7 @@ class NextTest {
             assertEquals("$goals: $counts", plans.keys, counts.keys)
             assertTrue("$goals: $counts", counts.values.min() >= 4)
             assertTrue("never the same twice running: $done", done.zipWithNext().none { (a, b) -> a == b })
-            for (muscle in listOf("Chest", "Back", "Quads", "Hamstrings")) {
+            for (muscle in listOf("Chest", "Lats", "Upper back", "Quads", "Hamstrings")) {
                 val days = past.filter { muscle in listOf(it).credits(ExerciseLibrary.builtIn) }.map { it.session.startedAt / 86_400 }.sorted()
                 assertTrue("$goals: $muscle waited ${days.zipWithNext { a, b -> b - a }.max()} days", days.zipWithNext { a, b -> b - a }.max() <= 8)
             }

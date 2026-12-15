@@ -19,14 +19,51 @@ import kotlinx.coroutines.flow.Flow
 
 @Database(
     entities = [Template::class, TemplateSet::class, Session::class, SessionSet::class, CustomExercise::class, StravaUpload::class, Bodyweight::class, MuscleGoal::class, OwnShares::class, OwnSide::class],
-    version = 8,
+    version = 9,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): WorkoutDao
 
     companion object {
         fun builder(context: Context, name: String) = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+
+        /**
+         * Back becomes lats, upper back and lower back. The first two take over its goal. Shares that
+         * were changed go to what the exercise works most, and half to the other one for pulls.
+         */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Written out, as a migration must keep doing the same when the library changes.
+                val lats = "Lat Pulldown, Close-Grip Lat Pulldown, Pull-Up, Chin-Up, Assisted Pull-Up, Straight-Arm Pulldown, Single-Arm Lat Pulldown, Dumbbell Pullover".split(", ").toSet()
+                val rows = "Barbell Row, Pendlay Row, Dumbbell Row, Chest-Supported Row, T-Bar Row, Seated Cable Row, Machine Row, Inverted Row, Meadows Row, Seal Row".split(", ").toSet()
+                val lower = ("Deadlift, Rack Pull, Back Extension, Deficit Deadlift, Snatch-Grip Deadlift, Romanian Deadlift, Dumbbell Romanian Deadlift, " +
+                    "Stiff-Leg Deadlift, Good Morning, Single-Leg Romanian Deadlift, Deficit RDL, 45-Degree Hip Extension, Sumo Deadlift, Trap Bar Deadlift, Kettlebell Swing").split(", ").toSet()
+                fun main(like: String?) = when (like) { in lats -> "Lats"; in lower -> "Lower back"; else -> "Upper back" }
+                fun SupportSQLiteDatabase.pairs(sql: String) = query(sql).use { c -> buildList { while (c.moveToNext()) add(c.getString(0) to c.getString(1)) } }
+
+                for (muscle in listOf("Lats", "Upper back")) {
+                    db.execSQL("INSERT OR IGNORE INTO MuscleGoal (muscle, goal) SELECT '$muscle', goal FROM MuscleGoal WHERE muscle = 'Back'")
+                }
+                db.execSQL("DELETE FROM MuscleGoal WHERE muscle = 'Back'")
+                val like = db.pairs("SELECT name, similarTo FROM CustomExercise").toMap()
+                for ((exercise, shares) in db.pairs("SELECT exercise, shares FROM OwnShares")) {
+                    val builtIn = like[exercise] ?: exercise
+                    val new = shares.split(',').flatMap { part ->
+                        val share = part.removePrefix("Back=").takeIf { it != part }?.toDoubleOrNull() ?: return@flatMap listOf(part)
+                        val other = when (builtIn) { in lats -> "Upper back"; in rows -> "Lats"; else -> null }?.takeIf { share >= 0.5 }
+                        listOfNotNull("${main(builtIn)}=$share", other?.let { "$it=${share / 2}" })
+                    }.joinToString(",")
+                    if (new != shares) db.execSQL("UPDATE OwnShares SET shares = ? WHERE exercise = ?", arrayOf(new, exercise))
+                }
+                for ((name, similarTo) in db.pairs("SELECT name, similarTo FROM CustomExercise WHERE muscle = 'Back'")) {
+                    db.execSQL("UPDATE CustomExercise SET muscle = ? WHERE name = ?", arrayOf(main(similarTo), name))
+                }
+            }
+        }
+
+        /** The exercises done one side at a time when version 8 came out. */
+        private const val ONE_SIDED_IN_8 = "Dumbbell Row, Meadows Row, Single-Arm Lat Pulldown, Cable Lateral Raise, Behind-Back Cable Raise, Concentration Curl, Triceps Kickback, Cross-Body Extension, Split Squat, Bulgarian Split Squat, Deficit Split Squat, Walking Lunge, Reverse Lunge, Step-Up, Lateral Step-Up, Curtsy Lunge, Cossack Squat, Single-Leg Romanian Deadlift, B-Stance Hip Thrust, Cable Kickback, Single-Leg Calf Raise, Copenhagen Plank, Cable Hip Adduction, Cable Hip Abduction, Side-Lying Hip Raise, Pallof Press, Cable Woodchop"
 
         /**
          * Reps can be for each side. Tibialis raises were logged as both sides together, and become
@@ -39,7 +76,7 @@ abstract class AppDatabase : RoomDatabase() {
                     db.execSQL("ALTER TABLE $table ADD COLUMN eachSide INTEGER NOT NULL DEFAULT 0")
                     db.execSQL("UPDATE $table SET eachSide = 1, reps = (reps + 1) / 2 WHERE exercise = 'Tibialis Raise'")
                     db.execSQL("INSERT OR IGNORE INTO OwnSide SELECT DISTINCT exercise, 1 FROM $table WHERE exercise = 'Tibialis Raise'")
-                    val names = ExerciseLibrary.oneSided.joinToString { "'$it'" }
+                    val names = ONE_SIDED_IN_8.split(", ").joinToString { "'$it'" }
                     db.execSQL("INSERT OR IGNORE INTO OwnSide SELECT DISTINCT exercise, 0 FROM $table WHERE exercise IN ($names)")
                 }
             }

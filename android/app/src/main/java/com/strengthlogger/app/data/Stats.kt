@@ -7,7 +7,11 @@ import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import kotlin.math.roundToInt
 
-data class PastSession(val session: Session, val sets: List<SessionSet>, val bodyLb: Double? = null) {
+data class PastSession(
+    val session: Session, val sets: List<SessionSet>, val bodyLb: Double? = null,
+    /** The best estimated max of each exercise, in this workout and the six weeks before it. [Stats] fills it in. */
+    val bests: Map<String, Double> = emptyMap(),
+) {
     val volumeLb = sets.volumeLb()
     val workingSets = sets.count { it.done && !it.warmup }
     val hardSets = sets.hardSets(bodyLb)
@@ -81,10 +85,10 @@ fun SessionSet.oneRepMax(bodyLb: Double? = null): Double =
 
 /**
  * The same estimate, but counting the reps that were left. Only for looking ahead: records are
- * for reps actually done. "3+" is too vague to count.
+ * for reps actually done. "3+" counts as 3, as it was at least that.
  */
 fun SessionSet.estimatedMax(bodyLb: Double? = null): Double =
-    if (reps > 0 && repsLeft != null && repsLeft <= MAX_REPS_LEFT) copy(reps = reps + repsLeft).oneRepMax(bodyLb) else oneRepMax(bodyLb)
+    if (reps > 0 && repsLeft != null) copy(reps = reps + minOf(repsLeft, MAX_REPS_LEFT)).oneRepMax(bodyLb) else oneRepMax(bodyLb)
 
 /** The most reps done with at least [load]. */
 fun List<SessionSet>.mostReps(load: Double, bodyLb: Double?): Int = filter { it.load(bodyLb) >= load - 0.01 }.maxOfOrNull { it.reps } ?: 0
@@ -98,9 +102,11 @@ fun SessionSet.beats(before: List<SessionSet>, bodyLb: Double?): Boolean {
 }
 
 /** Everything worked out from finished workouts, newest first. */
-class Stats(val sessions: List<PastSession> = emptyList(), val body: BodyweightLog = BodyweightLog()) {
+class Stats(sessions: List<PastSession> = emptyList(), val body: BodyweightLog = BodyweightLog()) {
+    val sessions: List<PastSession> = sessions.withBests()
+
     private val byExercise: Map<String, List<ExerciseDay>> = buildMap<String, MutableList<ExerciseDay>> {
-        for (past in sessions) {
+        for (past in this@Stats.sessions) {
             past.sets.filter { it.done }.groupBy { it.exercise }.forEach { (name, sets) ->
                 getOrPut(name) { mutableListOf() } += ExerciseDay(past.session, sets, past.bodyLb)
             }

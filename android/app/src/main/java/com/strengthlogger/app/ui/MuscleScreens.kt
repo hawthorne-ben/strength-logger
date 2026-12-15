@@ -212,7 +212,7 @@ fun MuscleScreen(
         item {
             val below = Modifier.padding(start = MARGIN, end = MARGIN, top = 12.dp)
             Note("Hard: 3 reps or fewer left. If you didn't say, every set but the lighter ones leading up to your best.", below)
-            Note("Heavy: a hard set of 6 reps or fewer, with at least 80% of that day's estimated one-rep max.", below)
+            Note("Heavy: a hard set of 6 reps or fewer, with at least 80% of your best estimated one-rep max of the last six weeks.", below)
         }
     }
 }

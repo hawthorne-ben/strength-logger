@@ -191,6 +191,13 @@ class ProgressTest {
         assertNull(stats().course(bench))
     }
 
+    @Test fun oneArmAtATimeTakesOneDumbbell() {
+        assertTrue(ExerciseLibrary.isPair("Dumbbell Curl"))
+        assertFalse(ExerciseLibrary.isPair("Dumbbell Curl", eachSide = true))
+        assertTrue("a lunge takes both", ExerciseLibrary.isPair("Walking Lunge", eachSide = true))
+        assertFalse(ExerciseLibrary.isPair("Dumbbell Row"))
+    }
+
     @Test fun eachSideCountsTwiceInVolumeAndRestOnly() {
         val both = did("Tibialis Raise", s(40, 12, 1))
         val each = both.map { it.copy(eachSide = true) }

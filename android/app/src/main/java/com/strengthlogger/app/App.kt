@@ -1,10 +1,12 @@
 package com.strengthlogger.app
 
 import android.app.Application
+import android.util.Log
 import android.widget.Toast
 import com.strengthlogger.app.data.AppDatabase
 import com.strengthlogger.app.data.BuiltInTemplates
 import com.strengthlogger.app.data.WorkoutRepository
+import com.strengthlogger.app.sync.ActivitiesWorker
 import com.strengthlogger.app.sync.Drive
 import com.strengthlogger.app.sync.GoogleAuth
 import com.strengthlogger.app.sync.Strava
@@ -17,16 +19,29 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class Writer(scope: CoroutineScope) {
+/** Goes on with the next change if one fails, after telling [onError]. */
+class Writer(scope: CoroutineScope, private val onError: suspend (Exception) -> Unit = { throw it }) {
     private val jobs = Channel<suspend () -> Unit>(Channel.UNLIMITED)
 
     init {
-        scope.launch { for (job in jobs) job() }
+        scope.launch {
+            for (job in jobs) {
+                try {
+                    job()
+                } catch (e: Exception) {
+                    ensureActive()
+                    onError(e)
+                }
+            }
+        }
     }
 
     operator fun invoke(job: suspend () -> Unit) { jobs.trySend(job) }
@@ -37,7 +52,10 @@ class App : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     /** Runs the user's changes one at a time, in the order they were made. */
-    val writer = Writer(scope)
+    val writer = Writer(scope) { e ->
+        Log.e("Caliber", "A change wasn't saved", e)
+        withContext(Dispatchers.Main) { Toast.makeText(this@App, "That couldn't be saved. Try again.", Toast.LENGTH_LONG).show() }
+    }
 
     lateinit var repository: WorkoutRepository private set
     lateinit var watchLink: WatchLink private set
@@ -67,6 +85,7 @@ class App : Application() {
                 starting = false
             }
         }
+        scope.launch { sync.state.map { it.strava.connected }.distinctUntilChanged().collect { ActivitiesWorker.schedule(this@App, it) } }
         watchLink = WatchLink(
             DefaultPebbleSender(this), repository, getSharedPreferences("watch", MODE_PRIVATE), scope,
         )

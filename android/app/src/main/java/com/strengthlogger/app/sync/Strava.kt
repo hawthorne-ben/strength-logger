@@ -3,12 +3,14 @@ package com.strengthlogger.app.sync
 import android.content.SharedPreferences
 import android.net.Uri
 import androidx.core.content.edit
+import com.strengthlogger.app.data.Activity
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
+import java.time.Instant
 import java.util.UUID
 
-/** Strava's API, as far as it is needed to send workouts. https://developers.strava.com/docs */
+/** Strava's API, as far as it is needed to send workouts and to read activities. https://developers.strava.com/docs */
 class Strava(
     private val prefs: SharedPreferences,
     private val clientId: String,
@@ -114,6 +116,24 @@ class Strava(
         }
     }
 
+    /** Everything that started after [after], which is in epoch seconds. */
+    suspend fun activities(after: Long): List<Activity> {
+        val all = LinkedHashMap<Long, Activity>()
+        for (page in 1..MOST_PAGES) {
+            // A page can have fewer than it might, so only an empty one is the end.
+            val rows = call("GET", "/athlete/activities?after=$after&per_page=200&page=$page").list()
+            if (rows.isEmpty()) break
+            for (row in rows) all[row.getLong("id")] = Activity(
+                id = row.getLong("id"), sport = row.getString("sport_type"), name = row.optString("name"),
+                startedAt = Instant.parse(row.getString("start_date")).epochSecond, movingSec = row.optInt("moving_time"),
+                meters = row.optDouble("distance", 0.0), climbMeters = row.optDouble("total_elevation_gain", 0.0),
+                kilojoules = row.optDouble("kilojoules").takeIf { !it.isNaN() && row.optBoolean("device_watts") },
+                externalId = if (row.isNull("external_id")) null else row.getString("external_id"),
+            )
+        }
+        return all.values.toList()
+    }
+
     private suspend fun call(method: String, path: String, body: Body? = null): Reply {
         val token = accessToken()
         var reply = request(method, "$api$path", body, "Authorization" to "Bearer $token")
@@ -147,7 +167,7 @@ class Strava(
 
     private fun signedOut(): Nothing {
         prefs.edit { clear() }
-        throw SignInNeeded("Strava was disconnected. Connect it again to keep sending workouts.")
+        throw SignInNeeded("Strava was disconnected. Connect it again to send workouts and see your activities.")
     }
 
     companion object {
@@ -155,6 +175,7 @@ class Strava(
         const val REDIRECT = "strengthlogger://localhost/strava"
         /** An app can only edit activities it can see, and without reading it can't see its own unless they are public. */
         private val SCOPES = listOf("activity:write", "activity:read_all")
+        private const val MOST_PAGES = 10
         private const val GRANTED = "granted"
         private const val SPORT = "WeightTraining"
         private const val VISIBILITY = "followers_only"

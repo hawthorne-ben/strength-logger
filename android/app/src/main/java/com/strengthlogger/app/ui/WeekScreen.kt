@@ -1,5 +1,11 @@
 package com.strengthlogger.app.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,15 +14,24 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.strengthlogger.app.Writer
@@ -34,31 +49,74 @@ import com.strengthlogger.app.watch.WatchProtocol
 /** How many times seven days to look back. */
 const val WEEKS = 12
 
-/** Whether you are doing enough: the last twelve weeks, what each muscle got, and that week's workouts. */
+/**
+ * Whether you are doing enough: the last twelve weeks, what each muscle got, and what you did that
+ * week, here and on Strava. Pulling down runs [onRefresh], if there is something to ask.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun WeekScreen(stats: Stats, exercises: List<Exercise>, goals: Map<String, Goal>, nav: Navigator) {
+fun WeekScreen(
+    stats: Stats, exercises: List<Exercise>, goals: Map<String, Goal>, nav: Navigator,
+    activities: List<Activity> = emptyList(), busy: Boolean = false, problem: String? = null, onRefresh: (() -> Unit)? = null,
+) {
+    if (onRefresh == null) return WeekPage(stats, exercises, goals, nav, activities, null)
+    val pull = rememberPullToRefreshState()
+    // Only for a pull: what is read on opening the app needs no announcement.
+    var asked by remember { mutableStateOf(false) }
+    LaunchedEffect(busy) { if (!busy) asked = false }
+    PullToRefreshBox(
+        busy && asked, { asked = true; onRefresh() }, state = pull,
+        indicator = { PullLine({ pull.distanceFraction }, busy && asked) },
+    ) { WeekPage(stats, exercises, goals, nav, activities, problem) }
+}
+
+/** Grows over the width of the page as you pull, and stays until it is done. */
+@Composable
+private fun BoxScope.PullLine(pulled: () -> Float, busy: Boolean) {
+    val ink = colors.primary
+    val shown by animateFloatAsState(if (busy) 1f else 0f, tween(Motion.COLOR), label = "busy")
+    Canvas(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(2.dp)) {
+        val share = pulled().coerceIn(0f, 1f)
+        if (shown > 0) drawRect(ink, alpha = shown) else drawRect(ink, size = Size(size.width * share, size.height))
+    }
+}
+
+@Composable
+private fun WeekPage(stats: Stats, exercises: List<Exercise>, goals: Map<String, Goal>, nav: Navigator, activities: List<Activity>, problem: String?) {
     val today = LocalDate.now()
     val weeks = remember(stats, today) { stats.weeks(WEEKS, today) }
     var picked by rememberSaveable(weeks) { mutableIntStateOf(weeks.lastIndex) }
     var measure by rememberSaveable { mutableStateOf(Measure.Sets) }
     val week = weeks[picked]
     Page("Week") {
-        if (stats.sessions.isEmpty()) {
+        if (problem != null) item { Text(problem, Modifier.padding(start = MARGIN, end = MARGIN, bottom = 16.dp), style = type.bodyLarge) }
+        if (stats.sessions.isEmpty() && activities.isEmpty()) {
             item { Note("Finished workouts show up here.", Modifier.padding(horizontal = MARGIN), type.bodyLarge) }
             return@Page
         }
-        item(key = "stats") { WeeklyStats(weeks, picked, measure, { measure = it }) { picked = it } }
-        item(key = "muscles") { MuscleLedger(week, measure, stats, exercises, goals, nav) }
-        item { SectionLabel("Workouts") }
-        if (week.sessions.isEmpty()) {
+        val others = activities.filter { it.date() in week.start..week.start.plusDays(6) }
+        item(key = "days") {
+            Note(if (picked == weeks.lastIndex) "Last 7 days" else week.text(), Modifier.padding(horizontal = MARGIN))
+            if (activities.isNotEmpty()) DayStrip(week, others)
+        }
+        if (stats.sessions.isNotEmpty()) {
+            item(key = "stats") { WeeklyStats(weeks, picked, measure, { measure = it }) { picked = it } }
+            item(key = "muscles") { MuscleLedger(week, measure, stats, exercises, goals, nav) }
+        }
+        item { SectionLabel(if (activities.isEmpty()) "Workouts" else "Activities") }
+        if (week.sessions.isEmpty() && others.isEmpty()) {
             item { Note("None in these 7 days.", Modifier.padding(start = MARGIN, end = MARGIN, bottom = 16.dp), type.bodyLarge) }
         }
-        items(week.sessions, key = { it.session.id }) { past ->
-            val records = remember(stats) { stats.records(past.session.id).size }
-            PastRow(past, records) { nav.open("past", past.session.id) }
+        val rows = week.sessions.map { it.session.startedAt to it } + others.map { it.startedAt to it }
+        items(rows.sortedByDescending { it.first }.map { it.second }, key = { if (it is PastSession) it.session.id else "strava-${(it as Activity).id}" }) { one ->
+            if (one is PastSession) {
+                val records = remember(stats) { stats.records(one.session.id).size }
+                PastRow(one, records) { nav.open("past", one.session.id) }
+            } else ActivityRow(one as Activity)
         }
         item {
             Rule(Modifier.padding(horizontal = MARGIN))
+            if (stats.sessions.isEmpty()) return@item
             ActionRow(if (stats.sessions.size == 1) "All workouts" else "All ${stats.sessions.size} workouts") { nav.open("log") }
             Rule(Modifier.padding(horizontal = MARGIN))
         }
@@ -107,7 +165,6 @@ private fun shortSet(set: SessionSet) = if (set.weightLb > 0) "${WatchProtocol.f
 private fun WeeklyStats(weeks: List<Week>, picked: Int, measure: Measure, onMeasure: (Measure) -> Unit, onPick: (Int) -> Unit) {
     val week = weeks[picked]
     Column {
-        Note(if (picked == weeks.lastIndex) "Last 7 days" else week.text(), Modifier.padding(horizontal = MARGIN))
         Row(Modifier.padding(horizontal = MARGIN).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
             Measure.entries.forEach { m ->
                 val chosen = m == measure
@@ -135,33 +192,109 @@ fun Week.text() = "${start.format(shortDay)} – ${start.plusDays(6).format(shor
 private val thisYear = DateTimeFormatter.ofPattern("MMMM")
 private val otherYears = DateTimeFormatter.ofPattern("MMMM yyyy")
 
+/** What was done on each of the seven days, as a mark and a word. The list below has the rest. */
+@Composable
+private fun DayStrip(week: Week, others: List<Activity>) {
+    val lifts = week.sessions.map { it.date() }.toSet()
+    val done = others.groupBy({ it.date() }, { it.kind })
+    Row(Modifier.fillMaxWidth().padding(start = MARGIN, end = MARGIN, top = 12.dp, bottom = 16.dp)) {
+        for (day in (0L..6L).map { week.start.plusDays(it) }) {
+            val kinds = (listOfNotNull(Kind.Lift.takeIf { day in lifts }) + done[day].orEmpty()).distinct().sorted()
+            Column(
+                Modifier.weight(1f).semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val today = day == LocalDate.now()
+                Text(day.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault()), style = type.labelSmall, color = if (today) colors.onSurface else colors.onSurfaceVariant)
+                if (kinds.isEmpty()) Box(Modifier.height(12.dp), contentAlignment = Alignment.Center) { Box(Modifier.size(4.dp, 1.dp).background(colors.outlineVariant)) }
+                kinds.forEach { kind ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Mark(kind)
+                        Text(kind.name, Modifier.padding(top = 2.dp), style = type.labelSmall, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A square for what was done here, like on Today, and an outline for the rest. */
+@Composable
+private fun Mark(kind: Kind) {
+    val ink = colors.primary
+    Canvas(Modifier.size(12.dp)) {
+        val line = Stroke(1.5.dp.toPx())
+        val inset = line.width / 2
+        fun shape(vararg at: Pair<Float, Float>) = Path().apply {
+            at.forEachIndexed { i, (x, y) ->
+                val (px, py) = inset + x * (size.width - line.width) to inset + y * (size.height - line.width)
+                if (i == 0) moveTo(px, py) else lineTo(px, py)
+            }
+            close()
+        }
+        when (kind) {
+            Kind.Lift -> drawRect(ink)
+            Kind.Ride -> drawCircle(ink, size.minDimension / 2 - inset, style = line)
+            Kind.Run -> drawCircle(ink)
+            Kind.Hike, Kind.Walk -> drawPath(shape(0.5f to 0.05f, 1f to 0.95f, 0f to 0.95f), ink, style = line)
+            Kind.Climb -> drawPath(shape(0.5f to 0f, 1f to 0.5f, 0.5f to 1f, 0f to 0.5f), ink, style = line)
+            Kind.Other -> drawPath(shape(0f to 0f, 1f to 0f, 1f to 1f, 0f to 1f), ink, style = line)
+        }
+    }
+}
+
+/** Something from Strava, which also has the rest of it. */
+@Composable
+private fun ActivityRow(activity: Activity) {
+    val context = LocalContext.current
+    DayRow(activity.date(), Modifier.clickable {
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.strava.com/activities/${activity.id}")))
+        } catch (_: ActivityNotFoundException) {
+            // No browser and no Strava app.
+        }
+    }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(activity.label, Modifier.weight(1f), style = type.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Worded and underlined as Strava asks for.
+            Text("View on Strava", Modifier.padding(start = 12.dp), style = type.bodySmall.copy(textDecoration = TextDecoration.Underline), color = colors.onSurfaceVariant)
+        }
+        activity.title?.let { Note(it) }
+        Note(activity.figures().joinToString("  ·  "))
+    }
+}
+
 /** With [found], the sets that were searched for, it shows those instead of everything that was done. */
 @Composable
 private fun PastRow(past: PastSession, records: Int, found: List<SessionSet> = emptyList(), onClick: () -> Unit) {
-    val day = past.date()
-    Column(Modifier.clickable(onClick = onClick).padding(horizontal = MARGIN)) {
+    DayRow(past.date(), Modifier.clickable(onClick = onClick)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(past.session.name, Modifier.weight(1f), style = type.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (records > 0) Tag(countText(records, "record"))
+        }
+        if (found.isEmpty()) Note(past.sets.filter { it.done }.groups().joinToString(", ") { it.first().exercise })
+        found.groupBy { it.exercise }.forEach { (exercise, sets) ->
+            Text("$exercise  ${sets.joinToString(", ", transform = ::shortSet)}", style = type.bodyMedium)
+        }
+        if (found.isEmpty()) Note(
+            listOfNotNull(
+                countText(past.hardSets.size, "hard set"), minutesText(past.minutes), WatchProtocol.formatVolume(past.volumeLb),
+                past.session.condition?.name?.lowercase(),
+            ).joinToString("  ·  "),
+        )
+    }
+}
+
+/** A row of the log: the day, and next to it what was done. */
+@Composable
+private fun DayRow(day: LocalDate, modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.padding(horizontal = MARGIN)) {
         Rule()
         Row(Modifier.padding(vertical = 14.dp)) {
             Column(Modifier.width(52.dp)) {
                 Text("${day.dayOfMonth}", style = type.headlineMedium)
                 Note(day.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()), style = type.bodySmall)
             }
-            Column(Modifier.weight(1f).padding(top = 3.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(past.session.name, Modifier.weight(1f), style = type.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (records > 0) Tag(countText(records, "record"))
-                }
-                if (found.isEmpty()) Note(past.sets.filter { it.done }.groups().joinToString(", ") { it.first().exercise })
-                found.groupBy { it.exercise }.forEach { (exercise, sets) ->
-                    Text("$exercise  ${sets.joinToString(", ", transform = ::shortSet)}", style = type.bodyMedium)
-                }
-                if (found.isEmpty()) Note(
-                    listOfNotNull(
-                        countText(past.hardSets.size, "hard set"), minutesText(past.minutes), WatchProtocol.formatVolume(past.volumeLb),
-                        past.session.condition?.name?.lowercase(),
-                    ).joinToString("  ·  "),
-                )
-            }
+            Column(Modifier.weight(1f).padding(top = 3.dp), content = content)
         }
     }
 }

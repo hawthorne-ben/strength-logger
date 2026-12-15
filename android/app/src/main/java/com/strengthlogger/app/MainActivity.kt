@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                app.scope.launch { app.sync.refreshActivities() }
                 app.repository.active.map { it != null }.distinctUntilChanged().collect { active ->
                     if (!active) return@collect
                     if (Build.VERSION.SDK_INT >= 33) {

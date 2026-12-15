@@ -31,17 +31,30 @@ data class Credit(val hard: Double = 0.0, val heavy: Double = 0.0) {
     operator fun plus(other: Credit) = Credit(hard + other.hard, heavy + other.heavy)
 }
 
+/** With the [PastSession.bests] of each workout filled in. */
+internal fun List<PastSession>.withBests(): List<PastSession> {
+    val byExercise = flatMap { past -> past.sets.working().groupBy { it.exercise }.map { (name, sets) -> name to (past.session.startedAt to sets) } }
+        .groupBy({ it.first }, { it.second })
+    return map { past ->
+        val at = past.session.startedAt
+        past.copy(bests = past.sets.working().map { it.exercise }.distinct().associateWith { name ->
+            byExercise.getValue(name).filter { (then, _) -> then <= at && at - then <= RECENT_DAYS * 86_400L }
+                .maxOf { (_, sets) -> sets.maxOf { it.oneRepMax(past.bodyLb) } }
+        })
+    }
+}
+
 /** What each exercise did for each muscle, over these workouts. */
 fun List<PastSession>.credits(exercises: List<Exercise>): Map<String, Map<String, Credit>> {
     val known = exercises.associateBy { it.name.lowercase() }
     val credits = HashMap<String, HashMap<String, Credit>>()
     for (past in this) {
-        val bests = past.sets.working().groupBy { it.exercise }.mapValues { (_, sets) -> sets.maxOf { it.oneRepMax(past.bodyLb) } }
+        val today = past.sets.working().groupBy { it.exercise }.mapValues { (_, sets) -> sets.maxOf { it.oneRepMax(past.bodyLb) } }
         for (set in past.hardSets) {
             val exercise = known[set.exercise.lowercase()] ?: continue
-            // Few reps near the most you could do: what builds strength rather than size.
+            // Few reps near the most you could do lately, as a light day has a best set too: what builds strength rather than size.
             val load = set.load(past.bodyLb)
-            val heavy = load > 0 && set.reps <= HEAVY_REPS && load >= HEAVY_LOAD * bests.getValue(set.exercise)
+            val heavy = load > 0 && set.reps <= HEAVY_REPS && load >= HEAVY_LOAD * maxOf(today.getValue(set.exercise), past.bests[set.exercise] ?: 0.0)
             fun credit(muscle: String, share: Double) {
                 credits.getOrPut(muscle) { HashMap() }.merge(exercise.name, Credit(share, if (heavy) share else 0.0), Credit::plus)
             }

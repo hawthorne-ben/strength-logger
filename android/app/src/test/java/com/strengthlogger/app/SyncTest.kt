@@ -8,11 +8,13 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.strengthlogger.app.data.*
 import com.strengthlogger.app.sync.*
 import java.io.DataInputStream
+import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
 import java.net.URLDecoder
+import java.time.Instant
 import java.time.ZoneId
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
@@ -101,6 +103,7 @@ class FakeSites {
             "GET /drive/v3/files/old" -> 200 to driveFile!!
             "POST /drive/v3/files" -> ok("""{"id":"folder"}""")
             "POST /upload/drive/v3/files" -> ok("""{"id":"new"}""")
+            "GET /api/v3/athlete/activities" -> ok("[]")
             else -> ok("{}")
         }
     }
@@ -364,6 +367,84 @@ class SyncTest {
         auth.token = null
         assertTrue(sync.run())
         assertNotNull(drive { it.problem != null })
+    }
+
+    private fun ride(id: Long, start: String, type: String = "Ride", more: String = "") =
+        """{"id":$id,"name":"Headlands","sport_type":"$type","start_date":"$start","moving_time":9060,"elapsed_time":9900,"distance":61477.0,"total_elevation_gain":746.8,"external_id":null$more}"""
+
+    @Test fun readsWhatElseIsOnStrava() = runBlocking {
+        var now = Instant.parse("2026-12-15T20:00:00Z").epochSecond
+        val file = File(context.noBackupFilesDir, "a.json").apply { delete() }
+        fun fresh() = Activities(strava, file) { now }
+        val activities = fresh()
+        val path = "GET /api/v3/athlete/activities"
+        activities.refresh()
+        assertEquals("not connected", 0, sites.made(path).size)
+        connect()
+        sites.answer(path, 200, "[${ride(1, "2026-12-12T17:00:00Z", more = ""","kilojoules":1120.4,"device_watts":true""")},${ride(2, "2026-12-13T17:00:00Z", "GravelRide", ""","kilojoules":900.0,"device_watts":false""")}]")
+        sites.answer(path, 200, "[${ride(3, "2026-12-14T17:00:00Z", "Hike")}]")
+        activities.refresh()
+        assertTrue("after=${now - 90 * 86_400}&" in sites.made(path).first().query)
+        assertEquals("until a page is empty", 3, sites.made(path).size)
+        val (hike, gravel, road) = activities.state.value.all
+        assertEquals(listOf("38.2 mi", "2,450 ft", "2h 31m", "1,120 kJ"), road.figures())
+        assertEquals("not measured", null, gravel.kilojoules)
+        assertEquals(listOf("Gravel ride", "Hike"), listOf(gravel.label, hike.label))
+        assertEquals(listOf(Kind.Hike, Kind.Ride, Kind.Ride), listOf(hike.kind, gravel.kind, road.kind))
+
+        now += 600; activities.refresh()
+        assertEquals("that was just done", 3, sites.made(path).size)
+        val again = fresh().apply { load() }
+        assertEquals("survives a restart", activities.state.value.all, again.state.value.all)
+
+        // Deleted or changed there means deleted or changed here.
+        now += 600
+        sites.answer(path, 200, "[${ride(3, "2026-12-14T17:00:00Z", "Walk")}]")
+        activities.refresh()
+        assertEquals(listOf("Walk"), activities.state.value.all.map { it.label })
+
+        // Without an answer it keeps what it has, for a week.
+        now += 6 * 86_400; sites.answer(path, 500)
+        activities.refresh()
+        assertEquals(1 to null, activities.state.value.let { it.all.size to it.problem })
+        sites.answer(path, 200, "[${ride(4, "yesterday")}]")
+        activities.refresh()
+        assertEquals("nonsense changes nothing", 1, activities.state.value.all.size)
+        sites.answer(path, 429)
+        activities.refresh(asked = true)
+        assertNotNull("you asked, so you hear", activities.state.value.problem)
+        now += 86_400
+        fresh().let { it.load(); assertEquals("too old", 0, it.state.value.all.size) }
+        assertFalse(file.exists())
+
+        sites.answer(path, 200, "[${ride(3, "2026-12-20T17:00:00Z")}]")
+        activities.refresh()
+        assertTrue(file.exists())
+        activities.clear()
+        assertEquals(false to 0, file.exists() to activities.state.value.all.size)
+    }
+
+    @Test fun stravaActivitiesStayOutOfTheBackupAndGoWhenDisconnected() = runBlocking {
+        connect()
+        sites.answer("GET /api/v3/athlete/activities", 200, "[${ride(1, "2026-12-12T17:00:00Z")}]")
+        sync.refreshNow().join()
+        assertEquals("Headlands", sync.activitiesState.value.all.single().name)
+        sync.connectDrive()
+        drive { it.lastBackup != null }
+        assertFalse("Headlands" in sites.made("POST /upload/drive/v3/files").single().body.toString(Charsets.ISO_8859_1))
+        sync.disconnectStrava().join()
+        assertEquals(0, sync.activitiesState.value.all.size)
+    }
+
+    @Test fun leavesOutWhatIsAlreadyHere() {
+        fun activity(id: Long, sport: String, at: Long, from: String? = null) = Activity(id, sport, "", at, 60, 0.0, 0.0, externalId = from)
+        val mine = PastSession(Session("s", "Push", 10_000, 13_000), emptyList())
+        val all = listOf(
+            activity(1, "WeightTraining", 50_000), activity(2, "WeightTraining", 10_500, "coros.fit"), activity(3, "RockClimbing", 9_500),
+            activity(4, "Ride", 10_100), activity(5, "RockClimbing", 11_000), activity(6, "WeightTraining", 90_000),
+            activity(7, "WeightTraining", 99_000, "${newId()}.json"), activity(8, "WeightTraining", 99_000, newId()),
+        )
+        assertEquals("sent from here, recorded twice, or deleted here since", listOf(4L, 5L, 6L), all.besides(listOf(mine), listOf(StravaUpload("s", 5, 1, true))).map { it.id })
     }
 
     @Test fun refusesABackupThatIsNotOne() = runBlocking {
