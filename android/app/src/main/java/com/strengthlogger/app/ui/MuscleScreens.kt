@@ -131,9 +131,8 @@ private fun BarLine(filled: Double, modifier: Modifier, goal: ClosedFloatingPoin
 @Composable
 fun GoalsScreen(stats: Stats, exercises: List<Exercise>, goals: Map<String, Goal>, nav: Navigator) {
     val credits = remember(stats, exercises) { stats.weeks(1).single().sessions.credits(exercises) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+    Page("Muscles", nav::back) {
         item {
-            Header("Muscles", nav::back)
             Note(
                 "Hard sets in the last 7 days",
                 Modifier.padding(start = MARGIN, end = MARGIN, bottom = 16.dp), type.bodyLarge,
@@ -161,9 +160,8 @@ fun MuscleScreen(
     val from = remember(week, measure, exercises) { week.shares(measure, exercises)[muscle].orEmpty() }
     val heavy = remember(week, exercises) { week.sessions.credits(exercises)[muscle].total().heavy }
     val total = from.values.sum()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+    Page(muscle, nav::back) {
         item {
-            Header(muscle, nav::back)
             BigFigure(
                 if (sets) setCount(total) else measure.text(total),
                 when (measure) {
@@ -193,7 +191,7 @@ fun MuscleScreen(
                 )
             }
         }
-        if (!sets) return@LazyColumn
+        if (!sets) return@Page
         item { SectionLabel("Goal for 7 days") }
         items(listOf(null) + Goal.entries) { one ->
             val chosen = one == goal
@@ -239,9 +237,8 @@ fun BodyweightRow(body: BodyweightLog, onOpen: () -> Unit) {
 fun BodyweightScreen(body: BodyweightLog, nav: Navigator, repository: WorkoutRepository, write: Writer) {
     var typed by remember { mutableStateOf("") }
     val lb = typed.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it in 50.0..999.0 }?.let { (it * 10).roundToInt() / 10.0 }
-    LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
+    Page("Body weight", nav::back) {
         item {
-            Header("Body weight", nav::back)
             Note(
                 "Counts as part of the weight in pull-ups, dips, push-ups and inverted rows. Once a month is enough.",
                 Modifier.padding(horizontal = MARGIN), type.bodyLarge,
@@ -278,9 +275,8 @@ fun shareText(share: Double) = when (share) {
 @Composable
 fun SharesScreen(exercise: Exercise?, changed: Boolean, nav: Navigator, onEachSide: (Boolean) -> Unit, onChange: (Map<String, Double>?) -> Unit) {
     val shares = exercise?.shares ?: return
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+    Page(exercise.name, nav::back) {
         item {
-            Header(exercise.name, nav::back)
             Note("What one set counts for", Modifier.padding(start = MARGIN, end = MARGIN, bottom = 12.dp), type.bodyLarge)
         }
         items(ExerciseLibrary.countedMuscles) { muscle ->

@@ -42,11 +42,10 @@ fun WeekScreen(stats: Stats, exercises: List<Exercise>, goals: Map<String, Goal>
     var picked by rememberSaveable(weeks) { mutableIntStateOf(weeks.lastIndex) }
     var measure by rememberSaveable { mutableStateOf(Measure.Sets) }
     val week = weeks[picked]
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { Header("Week") }
+    Page("Week") {
         if (stats.sessions.isEmpty()) {
             item { Note("Finished workouts show up here.", Modifier.padding(horizontal = MARGIN), type.bodyLarge) }
-            return@LazyColumn
+            return@Page
         }
         item(key = "stats") { WeeklyStats(weeks, picked, measure, { measure = it }) { picked = it } }
         item(key = "muscles") { MuscleLedger(week, measure, stats, exercises, goals, nav) }
@@ -77,19 +76,18 @@ fun LogScreen(stats: Stats, nav: Navigator) {
             if (sets.isNotEmpty() || ExerciseLibrary.matches(past.session.name, query)) past to sets else null
         }
     }
-    Column(Modifier.fillMaxSize().imePadding()) {
-        Header("Workouts", nav::back)
-        LineField(query, { query = it }, "Search by name or exercise", Modifier.padding(horizontal = MARGIN), capitals = KeyboardCapitalization.Words)
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
+    SearchPage(
+        "Workouts", nav::back,
+        search = { LineField(query, { query = it }, "Search by name or exercise", Modifier.padding(horizontal = MARGIN), capitals = KeyboardCapitalization.Words) },
+    ) {
             if (found.isEmpty()) item { Note("No workouts with that.", Modifier.padding(horizontal = MARGIN, vertical = 20.dp), type.bodyLarge) }
             found.groupBy { YearMonth.from(it.first.date()) }.forEach { (month, rows) ->
-                item(key = "$month") { SectionLabel(month.format(if (month.year == LocalDate.now().year) thisYear else otherYears)) }
+                stickyLabel(month.format(if (month.year == LocalDate.now().year) thisYear else otherYears))
                 items(rows, key = { it.first.session.id }) { (past, sets) ->
                     val records = remember(stats, past) { stats.records(past.session.id).size }
                     PastRow(past, records, sets) { nav.open("past", past.session.id) }
                 }
             }
-        }
     }
 }
 
@@ -205,19 +203,18 @@ fun WorkoutDetail(
     }
     val upload = connections.uploads[id]
     var deleting by remember { mutableStateOf(false) }
-    LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
+    Page(
+        past.session.name, if (justFinished) null else nav::back,
+        action = {
+            val delete = "Delete workout" to { deleting = true }
+            val send = "Send to Strava" to { sync.send(id); Unit }
+            if (connections.strava.connected && (upload == null || upload.error != null)) ActionMenu("Workout options", send, delete)
+            else ActionMenu("Workout options", delete)
+        },
+        footer = { if (justFinished) FooterButton("Close") { nav.clear() } },
+    ) {
         item {
-            if (justFinished) {
-                Header(past.session.name)
-            } else {
-                Header(past.session.name, nav::back) { 
-                    val delete = "Delete workout" to { deleting = true }
-                    val send = "Send to Strava" to { sync.send(id); Unit }
-                    if (connections.strava.connected && (upload == null || upload.error != null)) ActionMenu("Workout options", send, delete)
-                    else ActionMenu("Workout options", delete)
-                 }
-                Note(dayText(past.session.startedAt), Modifier.padding(start = MARGIN, bottom = 20.dp))
-            }
+            if (!justFinished) Note(dayText(past.session.startedAt), Modifier.padding(start = MARGIN, bottom = 20.dp))
             Figures(
                 "Time" to minutesText(past.minutes), (if (past.hardSets.size == 1) "Hard set" else "Hard sets") to "${past.hardSets.size}",
                 "Volume" to WatchProtocol.formatVolume(past.volumeLb),
@@ -285,13 +282,6 @@ fun WorkoutDetail(
                 }
                 val below = Modifier.padding(bottom = 16.dp)
                 if (group.any { timings[it.id]?.liftSec != null }) TimedSetLines(group, timings, below, easy) else SetLines(group, below, easy)
-            }
-        }
-        if (justFinished) {
-            item {
-                BoxButton(
-                    "Close", Modifier.fillMaxWidth().padding(start = MARGIN, end = MARGIN, top = 16.dp), solid = true, height = 52.dp,
-                ) { nav.clear() }
             }
         }
     }

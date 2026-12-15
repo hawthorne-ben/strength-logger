@@ -1,21 +1,28 @@
 package com.strengthlogger.app.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -26,6 +33,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -50,55 +58,89 @@ private val LEFT_WIDTH = 48.dp
 private val TICK_WIDTH = 48.dp
 val TICK_INSET = 11.dp  // lines the square up with the margin, not its touch area
 
-/** One exercise with its sets. [onToggle] is null in a template, where nothing can be ticked off. */
-@Composable
-fun ExerciseSets(
-    group: List<SessionSet>, stats: Stats, next: String?, edit: EditSets, timings: Map<String, Timing>,
+private val ROW = 54.dp
+
+/** One exercise with its sets, under a name that sticks. [onToggle] is null in a template, where nothing can be ticked off. */
+fun LazyListScope.exerciseSets(
+    state: LazyListState, group: List<SessionSet>, stats: Stats, next: String?, edit: EditSets, timings: Map<String, Timing>,
     onSwap: () -> Unit, onDetails: (() -> Unit)?, onToggle: ((SessionSet) -> Unit)?, advice: @Composable () -> Unit = {},
 ) {
     val id = group.first().groupId
     val name = group.first().exercise
 
-    Column(Modifier.padding(top = 20.dp)) {
-        Row(Modifier.padding(start = MARGIN, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                name, Modifier.weight(1f).clickable(enabled = onDetails != null) { onDetails?.invoke() }.padding(vertical = 8.dp),
-                style = type.headlineSmall,
-            )
-            ActionMenu(
-                "Options for $name",
-                "Move up" to { edit { it.withExerciseMoved(id, -1) } },
-                "Move down" to { edit { it.withExerciseMoved(id, 1) } },
-                "Swap exercise" to onSwap,
-                (if (group.any { it.done }) "Skip remaining sets" else "Remove exercise") to
-                    { edit { it.withoutExercise(id) } },
-            )
-        }
-        if (onToggle != null) {
-            val target = remember(stats, group) { stats.target(group) }
-            if (target != null) TargetLine(target)
-        }
-        advice()
-        Row(Modifier.padding(start = MARGIN, end = MARGIN - TICK_INSET, bottom = 6.dp)) {
-            ColumnLabel("Set", Modifier.width(LABEL_WIDTH), TextAlign.Start)
-            ColumnLabel("Last time", Modifier.weight(1f), TextAlign.Start)
-            ColumnLabel("lb", Modifier.width(WEIGHT_WIDTH))
-            ColumnLabel(if (group.first().eachSide) "Per side" else "Reps", Modifier.width(REPS_WIDTH))
-            if (onToggle != null) ColumnLabel("Left", Modifier.width(LEFT_WIDTH))
-            Spacer(Modifier.width(if (onToggle != null) TICK_WIDTH else TICK_INSET))
-        }
-        group.forEach { set ->
-            key(set.id) {
-                RestRule(timings[set.id]?.restSec)
-                SetRow(set, group, stats.previous(set, group), set.id == next, edit, onToggle)
+    item(key = "gap-$id") { Spacer(Modifier.height(20.dp)) }
+    stickyHeader(key = "head-$id") {
+        // A line once the sets are going under it.
+        val over by remember(state, id) {
+            derivedStateOf {
+                val items = state.layoutInfo.visibleItemsInfo
+                items.find { it.key == "head-$id" }?.let { head -> head.offset <= 0 && items.none { it.key == "gap-$id" && it.offset + it.size > 0 } } == true
             }
         }
-        Rule(Modifier.padding(horizontal = MARGIN))
-        Note(
-            "Add set",
-            Modifier.clickable(role = Role.Button) { edit { it.withSetAdded(id) } }.fillMaxWidth()
-                .padding(horizontal = MARGIN, vertical = 14.dp),
-        )
+        val line by animateFloatAsState(if (over) 1f else 0f, tween(Motion.QUICK), label = "line")
+        Column(Modifier.animateItem().background(colors.surface)) {
+            Row(Modifier.padding(start = MARGIN, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    name, Modifier.weight(1f).clickable(enabled = onDetails != null) { onDetails?.invoke() }.padding(vertical = 8.dp),
+                    style = type.headlineSmall,
+                )
+                ActionMenu(
+                    "Options for $name",
+                    "Move up" to { edit { it.withExerciseMoved(id, -1) } },
+                    "Move down" to { edit { it.withExerciseMoved(id, 1) } },
+                    "Swap exercise" to onSwap,
+                    (if (group.any { it.done }) "Skip remaining sets" else "Remove exercise") to
+                        { edit { it.withoutExercise(id) } },
+                )
+            }
+            Row(Modifier.padding(start = MARGIN, end = MARGIN - TICK_INSET, bottom = 6.dp)) {
+                ColumnLabel("Set", Modifier.width(LABEL_WIDTH), TextAlign.Start)
+                ColumnLabel("Last time", Modifier.weight(1f), TextAlign.Start)
+                ColumnLabel("lb", Modifier.width(WEIGHT_WIDTH))
+                ColumnLabel(if (group.first().eachSide) "Per side" else "Reps", Modifier.width(REPS_WIDTH))
+                if (onToggle != null) ColumnLabel("Left", Modifier.width(LEFT_WIDTH))
+                Spacer(Modifier.width(if (onToggle != null) TICK_WIDTH else TICK_INSET))
+            }
+            Rule(Modifier.alpha(line))
+        }
+    }
+    items(group, key = { it.id }) { set ->
+        Column(Modifier.animateItem()) {
+            // The rest is written across the line, and would otherwise go under the heading.
+            if (set.id == group.first().id && timings[set.id]?.restSec != null) Spacer(Modifier.height(8.dp))
+            RestRule(timings[set.id]?.restSec)
+            SetRow(set, group, stats.previous(set, group), set.id == next, edit, onToggle)
+        }
+    }
+    item(key = "add-$id") {
+        Column(Modifier.animateItem().background(colors.surface)) {  // covers a new set until it has made room for it
+            Rule(Modifier.padding(horizontal = MARGIN))
+            advice()
+            Row(Modifier.padding(end = MARGIN), verticalAlignment = Alignment.CenterVertically) {
+                Note("Add set", Modifier.clickable(role = Role.Button) { edit { it.withSetAdded(id) } }.weight(1f).padding(horizontal = MARGIN, vertical = 14.dp))
+                if (onToggle != null) remember(stats, group) { stats.target(group) }?.let { TargetText(it) }
+            }
+        }
+    }
+}
+
+/** Marks the next set with a bar at the edge of the list, which slides along when that changes. */
+@Composable
+fun Modifier.nextMarker(state: LazyListState, next: String?): Modifier {
+    val ink = colors.onSurface
+    val seen = remember { arrayOfNulls<String>(1) }
+    // How far the bar still is from its set.
+    val off = remember(next) {
+        val items = Snapshot.withoutReadObservation { state.layoutInfo.visibleItemsInfo }
+        val from = items.find { it.key == seen[0] }
+        val to = items.find { it.key == next }
+        seen[0] = next
+        Animatable(if (from != null && to != null) (from.offset + from.size - to.offset - to.size).toFloat() else 0f)
+    }
+    LaunchedEffect(off) { off.animateTo(0f, tween(Motion.MOVE, easing = Motion.ease)) }
+    return drawBehind {
+        val set = state.layoutInfo.visibleItemsInfo.find { it.key == next } ?: return@drawBehind
+        drawRect(ink, Offset(0f, set.offset + set.size - ROW.toPx() + off.value), Size(4.dp.toPx(), ROW.toPx()))
     }
 }
 
@@ -118,13 +160,14 @@ private fun RestRule(restSec: Long?) {
     }
 }
 
-/** What it would take to set a record today. */
+/** What it would take to set a record today, filled in from left to right once you have. */
 @Composable
-private fun TargetLine(target: RecordTarget) {
+private fun TargetText(target: RecordTarget) {
     val set = if (target.weightLb > 0) "${WatchProtocol.formatWeight(target.weightLb)} × ${target.reps}" else countText(target.reps, "rep")
-    Box(Modifier.padding(start = MARGIN, end = MARGIN, bottom = 14.dp).heightIn(min = 20.dp), contentAlignment = Alignment.CenterStart) {
-        if (target.reached) Tag("New best: $set") else Text("$set beats your best", style = type.bodyMedium)
-    }
+    val fill = remember { Animatable(if (target.reached) 1f else 0f) }
+    LaunchedEffect(target.reached) { if (target.reached) fill.animateTo(1f, tween(300, easing = Motion.ease)) else fill.snapTo(0f) }
+    if (target.reached) Box(Modifier.drawWithContent { clipRect(right = size.width * fill.value) { this@drawWithContent.drawContent() } }) { Tag("New best: $set") }
+    else Note("$set beats your best")
 }
 
 @Composable
@@ -144,11 +187,8 @@ private fun SetRow(
     val ink by animateColorAsState(
         if (set.done || isNext || onToggle == null) colors.onSurface else colors.onSurfaceVariant, label = "ink",
     )
-    val marker = colors.onSurface
     Row(
-        Modifier.fillMaxWidth()
-            .drawBehind { if (isNext) drawRect(marker, size = Size(4.dp.toPx(), size.height)) }
-            .padding(start = MARGIN, end = MARGIN - TICK_INSET).height(54.dp),
+        Modifier.fillMaxWidth().padding(start = MARGIN, end = MARGIN - TICK_INSET).height(ROW),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(LABEL_WIDTH)) {

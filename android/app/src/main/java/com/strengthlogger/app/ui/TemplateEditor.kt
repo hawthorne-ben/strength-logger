@@ -2,12 +2,11 @@ package com.strengthlogger.app.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.ui.Alignment
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.unit.dp
 import com.strengthlogger.app.Writer
 import com.strengthlogger.app.data.*
@@ -22,7 +21,8 @@ fun TemplateEditor(
     var sets by remember { mutableStateOf(emptyList<SessionSet>()) }
     var saved by remember { mutableStateOf<Pair<String, List<SessionSet>>?>(null) }
     var picking by remember { mutableStateOf<String?>(null) }
-    var leaving by remember { mutableStateOf(false) }
+    var leaving by remember { mutableStateOf<(() -> Unit)?>(null) }  // what to do once the changes are dropped
+    val list = rememberLazyListState()
     val edit: EditSets = { change -> sets = change(sets) }
 
     LaunchedEffect(id) {
@@ -31,8 +31,15 @@ fun TemplateEditor(
         sets = t?.sets.orEmpty()
         saved = name to sets
     }
-    val close = { if (saved != null && saved != name to sets) leaving = true else nav.back() }
+    val leave = { go: () -> Unit -> if (saved != null && saved != name to sets) leaving = go else go() }
+    val close = { leave(nav::back) }
     BackHandler(onBack = close)
+    val latest by rememberUpdatedState(leave)
+    DisposableEffect(nav) {
+        val guard = { go: () -> Unit -> latest(go) }
+        nav.guard = guard
+        onDispose { if (nav.guard === guard) nav.guard = null }
+    }
 
     picking?.let { group ->
         BackHandler { picking = null }
@@ -46,35 +53,36 @@ fun TemplateEditor(
         return
     }
 
-    LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item {
-            Row(Modifier.padding(start = 6.dp, end = MARGIN, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                GlyphButton(Glyph.Back, "Back", onClick = close)
-                Spacer(Modifier.weight(1f))
-                BoxButton("Save", solid = true, enabled = name.isNotBlank() && sets.isNotEmpty()) {
-                    focus.clearFocus()  // takes in a number still being typed
-                    val (title, rows) = name.trim() to sets
-                    write { repository.saveTemplate(id, title, rows) }
-                    nav.back()
-                }
+    Page(
+        name, close, list,
+        action = {
+            BoxButton("Save", Modifier.padding(end = 12.dp), solid = true, enabled = name.isNotBlank() && sets.isNotEmpty()) {
+                focus.clearFocus()  // takes in a number still being typed
+                val (title, rows) = name.trim() to sets
+                write { repository.saveTemplate(id, title, rows) }
+                nav.back()
             }
+        },
+        large = { moving ->
             LineField(
-                name, { name = it }, "Template name", Modifier.padding(horizontal = MARGIN, vertical = 8.dp), type.headlineLarge,
+                name, { name = it }, "Template name", Modifier.padding(horizontal = MARGIN, vertical = 8.dp),
+                type.headlineLarge.copy(textMotion = TextMotion.Animated), moving = moving,
             )
-        }
-        items(sets.groups(), key = { it.first().groupId }) { group ->
-            ExerciseSets(
-                group, stats, null, edit, emptyMap(), onSwap = { picking = group.first().groupId },
+        },
+    ) {
+        sets.groups().forEach { group ->
+            exerciseSets(
+                list, group, stats, null, edit, emptyMap(), onSwap = { picking = group.first().groupId },
                 onDetails = null, onToggle = null,
             )
         }
-        item {
+        item(key = "add") {
             BoxButton(
-                "Add exercise", Modifier.fillMaxWidth().padding(start = MARGIN, end = MARGIN, top = 24.dp), height = 52.dp,
+                "Add exercise", Modifier.animateItem().fillMaxWidth().padding(start = MARGIN, end = MARGIN, top = 24.dp), height = 52.dp,
             ) { picking = "" }
         }
     }
-    if (leaving) {
-        Confirm("Discard changes?", "This template has changes you haven't saved.", "Discard", { leaving = false }) { nav.back() }
+    leaving?.let { go ->
+        Confirm("Discard changes?", "This template has changes you haven't saved.", "Discard", { leaving = null }, go)
     }
 }

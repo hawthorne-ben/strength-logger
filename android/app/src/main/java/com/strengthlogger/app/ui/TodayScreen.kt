@@ -42,8 +42,7 @@ fun TodayScreen(
         "Delete" to { deleting = t },
     )
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { Days(stats, today) }
+    Page("Today", moves = false, large = { Days(stats, today) }) {
         items(doneToday, key = { it.session.id }) { past ->
             LineItem(past.session.name, Modifier.clickable { nav.open("past", past.session.id) }, note = timeText(past.session.startedAt)) {
                 Note(countText(past.hardSets.size, "hard set"))

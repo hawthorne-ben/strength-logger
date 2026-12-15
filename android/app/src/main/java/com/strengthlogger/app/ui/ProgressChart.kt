@@ -22,6 +22,8 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.log10
@@ -128,6 +130,8 @@ fun BarChart(
     val pick by rememberUpdatedState(onPick)
     val step = niceStep(values.max())
     val high = maxOf(ceil(values.max() / step) * step, step)
+    // As parts of the height, so that they also move when the scale changes.
+    val heights = values.mapIndexed { i, value -> key(i) { animateFloatAsState((value / high).toFloat(), tween(Motion.MOVE, easing = Motion.ease), label = "bar") } }
     // Just wide enough for the labels.
     val labels = generateSequence(0.0) { it + step }.takeWhile { it <= high + step / 2 }.toList()
     val margin = with(LocalDensity.current) { labels.maxOf { measurer.measure(axis(it), label).size.width } + 8.dp.toPx() }
@@ -159,7 +163,8 @@ fun BarChart(
         val bar = minOf(slot * 0.6f, 16.dp.toPx())
         values.forEachIndexed { i, value ->
             val x = left + slot * (i + 0.5f) - bar / 2
-            if (value > 0) drawRect(if (i == picked) strong else faint, Offset(x, y(value)), Size(bar, bottom - y(value)))
+            val height = heights[i].value * (bottom - top)
+            if (value > 0 || height > 0) drawRect(if (i == picked) strong else faint, Offset(x, bottom - height), Size(bar, height))
         }
         // A week without a workout has no bar, so this marks what is being read.
         val x = left + slot * picked

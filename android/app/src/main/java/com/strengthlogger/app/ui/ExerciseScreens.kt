@@ -3,7 +3,7 @@ package com.strengthlogger.app.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -24,7 +24,7 @@ import com.strengthlogger.app.watch.WatchProtocol
 @Composable
 fun ExerciseList(
     exercises: List<Exercise>, stats: Stats, title: String, onBack: (() -> Unit)?,
-    addCustom: (CustomExercise) -> Unit, similar: List<Exercise> = emptyList(), onPick: (String) -> Unit,
+    addCustom: (CustomExercise) -> Unit, similar: List<Exercise> = emptyList(), footer: @Composable () -> Unit = {}, onPick: (String) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
     var muscle by remember { mutableStateOf<String?>(null) }
@@ -38,12 +38,32 @@ fun ExerciseList(
     }
     val typed = query.trim()
 
-    Column(Modifier.fillMaxSize().imePadding()) {
-        Header(title, onBack)
-        LineField(
-            query, { query = it; creating = false; muscleOfNew = null }, "Search, or add your own", Modifier.padding(horizontal = MARGIN),
-            capitals = KeyboardCapitalization.Words,
-        )
+    SearchPage(
+        title, onBack, key(creating) { rememberLazyListState() },
+        search = {
+            LineField(
+                query, { query = it; creating = false; muscleOfNew = null }, "Search, or add your own", Modifier.padding(horizontal = MARGIN),
+                capitals = KeyboardCapitalization.Words,
+            )
+        },
+        filters = if (creating) null else {
+            {
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = MARGIN - 10.dp, vertical = 4.dp)) {
+                    ExerciseLibrary.muscles.forEach { m ->
+                        val on = muscle == m
+                        Text(
+                            m,
+                            Modifier.selectable(on, role = Role.Tab) { muscle = if (on) null else m }
+                                .padding(horizontal = 10.dp, vertical = 14.dp),
+                            style = type.bodyMedium.copy(textDecoration = if (on) TextDecoration.Underline else null),
+                            color = if (on) colors.onSurface else colors.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        },
+        footer = footer,
+    ) {
         if (creating) {
             fun create(muscle: String, similarTo: String?) {
                 addCustom(CustomExercise(typed, muscle, similarTo))
@@ -53,55 +73,39 @@ fun ExerciseList(
                 onPick(typed)
             }
             val chosen = muscleOfNew
-            Text(
-                if (chosen == null) "Which muscle does $typed work?" else "What is $typed most like?",
-                Modifier.padding(horizontal = MARGIN, vertical = 20.dp), style = type.headlineSmall,
-            )
-            LazyColumn {
-                if (chosen == null) {
-                    items(ExerciseLibrary.muscles) { m ->
-                        LineItem(m, Modifier.clickable {
-                            val kinds = ExerciseLibrary.kinds(m)
-                            if (kinds.size > 1) muscleOfNew = m else create(m, kinds.firstOrNull())
-                        }) {}
-                    }
-                } else {
-                    items(ExerciseLibrary.kinds(chosen)) { kind -> LineItem(kind, Modifier.clickable { create(chosen, kind) }) {} }
-                    item { LineItem("None of these", Modifier.clickable { create(chosen, null) }) {} }
-                }
+            item {
+                Text(
+                    if (chosen == null) "Which muscle does $typed work?" else "What is $typed most like?",
+                    Modifier.padding(horizontal = MARGIN, vertical = 20.dp), style = type.headlineSmall,
+                )
             }
-        } else {
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = MARGIN - 10.dp, vertical = 4.dp)) {
-                ExerciseLibrary.muscles.forEach { m ->
-                    val on = muscle == m
-                    Text(
-                        m,
-                        Modifier.selectable(on, role = Role.Tab) { muscle = if (on) null else m }
-                            .padding(horizontal = 10.dp, vertical = 14.dp),
-                        style = type.bodyMedium.copy(textDecoration = if (on) TextDecoration.Underline else null),
-                        color = if (on) colors.onSurface else colors.onSurfaceVariant,
-                    )
+            if (chosen == null) {
+                items(ExerciseLibrary.muscles) { m ->
+                    LineItem(m, Modifier.clickable {
+                        val kinds = ExerciseLibrary.kinds(m)
+                        if (kinds.size > 1) muscleOfNew = m else create(m, kinds.firstOrNull())
+                    }) {}
                 }
+            } else {
+                items(ExerciseLibrary.kinds(chosen)) { kind -> LineItem(kind, Modifier.clickable { create(chosen, kind) }) {} }
+                item { LineItem("None of these", Modifier.clickable { create(chosen, null) }) {} }
             }
-            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
-                if (query.isBlank() && muscle == null && similar.isNotEmpty()) {
-                    item { SectionLabel("Similar, and not done lately") }
-                    items(similar, key = { "similar-${it.name}" }) { ExerciseRow(it.name, it.muscle, stats, onPick) }
-                }
-                if (query.isBlank() && muscle == null && recent.isNotEmpty()) {
-                    item { SectionLabel("Recent") }
-                    items(recent, key = { "recent-$it" }) { name ->
-                        ExerciseRow(name, exercises.find { it.name == name }?.muscle.orEmpty(), stats, onPick)
-                    }
-                    item { SectionLabel("All exercises") }
-                }
-                items(found, key = { it.name }) { ExerciseRow(it.name, it.muscle, stats, onPick) }
-                if (typed.isNotEmpty() && exercises.none { it.name.equals(typed, ignoreCase = true) }) {
-                    item {
-                        ActionRow("Add “$typed”") { creating = true }
-                    }
-                }
+            return@SearchPage
+        }
+        if (query.isBlank() && muscle == null && similar.isNotEmpty()) {
+            item { SectionLabel("Similar, and not done lately") }
+            items(similar, key = { "similar-${it.name}" }) { ExerciseRow(it.name, it.muscle, stats, onPick) }
+        }
+        if (query.isBlank() && muscle == null && recent.isNotEmpty()) {
+            item { SectionLabel("Recent") }
+            items(recent, key = { "recent-$it" }) { name ->
+                ExerciseRow(name, exercises.find { it.name == name }?.muscle.orEmpty(), stats, onPick)
             }
+            item { SectionLabel("All exercises") }
+        }
+        items(found, key = { it.name }) { ExerciseRow(it.name, it.muscle, stats, onPick) }
+        if (typed.isNotEmpty() && exercises.none { it.name.equals(typed, ignoreCase = true) }) {
+            item { ActionRow("Add “$typed”") { creating = true } }
         }
     }
 }
@@ -131,8 +135,7 @@ fun ExerciseDetail(
     val points = course?.points.orEmpty().map { (at, set, value) ->
         ProgressPoint(at, value, listOfNotNull(setText(set), leftText(set)).joinToString(", "))
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { Header(name, nav::back) }
+    Page(name, nav::back) {
         if (working.isEmpty()) {
             ExerciseLibrary.about(name)?.let { item { Text(it, Modifier.padding(start = MARGIN, end = MARGIN, bottom = 12.dp), style = type.bodyLarge) } }
             item {

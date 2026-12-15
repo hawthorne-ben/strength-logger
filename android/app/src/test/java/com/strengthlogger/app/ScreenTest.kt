@@ -1,6 +1,19 @@
 package com.strengthlogger.app
 
 import androidx.compose.runtime.getValue
+import com.strengthlogger.app.ui.BoxButton
+import com.strengthlogger.app.ui.LineField
+import com.strengthlogger.app.ui.SearchPage
+import com.strengthlogger.app.ui.Page
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Modifier
+import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
@@ -145,6 +158,136 @@ class ScreenTest {
         ui.waitUntilExactlyOneExists(hasText("40 lb × 12/side"), 5000)
         picture("light_19b_sides")
         runBlocking { assertEquals(2880.0, repo.stats.first().sessions.single().volumeLb, 0.0) }
+    }
+
+    @Test fun barsStayAndPlacesAreKept() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = WorkoutRepository(Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build())
+        val names = listOf("Bench Press", "Overhead Press", "Cable Crossover", "Triceps Pushdown", "Lateral Raise", "Push-Up", "Cable Curl")
+        runBlocking {
+            repo.saveTemplate("t", "Push day", names.flatMap { name -> newExercise(name, emptyList()).map { it.copy(weightLb = 100.0) } })
+            repo.start("t")
+            repo.activeNow()!!.sets.forEach { repo.complete(it.id, repsLeft = 1) }
+            repo.finish()
+            repo.start("t")
+            repo.startSet(repo.activeNow()!!.sets[0].id)
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val link = WatchLink(FakeSender(), repo, context.getSharedPreferences("s", 0), scope)
+        val strava = Strava(context.getSharedPreferences("strava", 0), "id", "secret", "http://localhost")
+        val sync = Sync(context, repo, strava, Drive(FakeAuth(), "http://localhost"), FakeAuth(), context.getSharedPreferences("drive", 0), scope) {}
+        ui.setContent {
+            view = LocalView.current
+            StrengthApp(repo, link, Writer(scope), sync)
+        }
+        fun swipe(up: Boolean, times: Int = 1) = repeat(times) {
+            ui.onNode(hasScrollToNodeAction()).performTouchInput { if (up) swipeUp(height * 0.8f, height * 0.4f, 400) else swipeDown(height * 0.4f, height * 0.8f, 400) }
+            ui.waitForIdle()
+        }
+        fun frames(name: String, vararg at: Long, act: () -> Unit) {
+            ui.mainClock.autoAdvance = false
+            act()
+            var now = 0L
+            for (ms in at) {
+                ui.mainClock.advanceTimeBy(ms - now); now = ms
+                val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+                ui.runOnUiThread { view.draw(Canvas(bitmap)) }
+                File("build/screens/motion_${name}_$ms.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+            ui.mainClock.autoAdvance = true
+            ui.waitForIdle()
+        }
+        ui.waitUntilExactlyOneExists(hasText("Finish set"), 5000)
+        ui.onNodeWithText("0/21").assertDoesNotExist()
+        frames("finish", 60, 150, 600) { ui.onNodeWithText("Finish set").performClick(); ui.waitUntil(5000) { runBlocking { repo.activeNow()!!.sets[0].done } }; Thread.sleep(300) }
+        frames("add", 60, 120, 600) { ui.onAllNodesWithText("Add set").onFirst().performClick(); ui.waitUntil(5000) { runBlocking { repo.activeNow()!!.sets.size == 22 } }; Thread.sleep(300) }
+        swipe(up = true, times = 2)
+        ui.onNodeWithText("1/22").assertIsDisplayed()
+        picture("light_20_scrolled")
+        // The timer comes along, and coming back finds the same place.
+        val stuck = "Cable Crossover"
+        val before = ui.onNodeWithText(stuck).fetchSemanticsNode().boundsInRoot
+        frames("open", 120, 200, 280, 800) { ui.onNodeWithText(stuck).performClick() }
+        ui.waitUntilExactlyOneExists(hasText("estimated one-rep max", substring = true), 5000)
+        ui.onNodeWithText("resting", substring = true).assertIsDisplayed()
+        picture("light_20b_timer")
+        ui.onNodeWithText("resting", substring = true).performClick()
+        ui.waitUntilExactlyOneExists(hasText("Start set"), 5000)
+        assertEquals(before, ui.onNodeWithText(stuck).fetchSemanticsNode().boundsInRoot)
+        ui.onNode(hasScrollToNodeAction()).performTouchInput { swipeUp(height * 0.6f, height * 0.5f, 600) }
+        ui.waitForIdle()
+        picture("light_20f_stuck")
+        swipe(up = false, times = 4)
+        ui.onNodeWithText("1/22").assertDoesNotExist()
+        frames("minimize", 120, 200, 280, 800) { ui.onNodeWithContentDescription("Minimize workout").performClick() }
+
+        // Changes to a template are asked about before going to the workout.
+        ui.onAllNodesWithText("Push day")[1].performClick()
+        ui.waitUntilExactlyOneExists(hasText("Save"), 5000)
+        ui.waitUntilExactlyOneExists(hasText("Bench Press"), 5000)
+        ui.onAllNodesWithText("Add set").onFirst().performClick()
+        ui.onNodeWithText("resting", substring = true).performClick()
+        ui.waitUntilExactlyOneExists(hasText("Discard changes?"), 5000)
+        ui.onNodeWithText("Cancel").performClick()
+        swipe(up = true)
+        ui.onNodeWithText("Save").assertIsDisplayed()
+        picture("light_20c_template")
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.onNodeWithText("Discard").performClick()
+
+        // The title makes way, and the search stays.
+        ui.onNode(hasText("Lifts") and isSelectable()).performClick()
+        ui.onNodeWithText("All exercises, or add your own").performScrollTo().performClick()
+        ui.waitUntilExactlyOneExists(hasText("Recent"), 5000)
+        swipe(up = true, times = 2)
+        ui.onNode(hasSetTextAction()).assertIsDisplayed()
+        ui.onNode(hasText("Front delts") and isSelectable()).assertIsNotDisplayed()
+        picture("light_20d_picker")
+        swipe(up = false)
+        ui.onNode(hasText("Front delts") and isSelectable()).assertIsDisplayed()
+        picture("light_20e_picker")
+    }
+
+    /** Pictures of the title partway to the bar, and that it never stays there. */
+    @Test fun titleMovesIntoTheBar() {
+        var page by mutableStateOf(0)
+        ui.setContent {
+            view = LocalView.current
+            StrengthTheme {
+                val rows: LazyListScope.() -> Unit = { items(40) { Text("Row $it", Modifier.padding(20.dp)) } }
+                Surface {
+                    key(page) {
+                        when (page) {
+                            0 -> Page("Bench Press", {}, content = rows)
+                            1 -> Page("Week", content = rows)
+                            2 -> Page("Single-arm Cable Lateral Raise", {}, note = "2/8", action = { BoxButton("Finish") {} }, content = rows)
+                            3 -> SearchPage("Lifts", search = { LineField("", {}, "Search", Modifier.padding(horizontal = 20.dp)) }, content = rows)
+                            4 -> Page("Push day", {}, large = { LineField("Push day", {}, "Name", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), MaterialTheme.typography.headlineLarge, moving = it) }, content = rows)
+                            else -> Page("Today", moves = false, large = { Text("12 days", Modifier.padding(20.dp), style = MaterialTheme.typography.displayLarge) }, content = rows)
+                        }
+                    }
+                }
+            }
+        }
+        for (n in 0..5) {
+            page = n
+            ui.waitForIdle()
+            val list = ui.onNode(hasScrollToNodeAction())
+            val step = with(ui.density) { (if (n == 1 || n == 3) 9.dp else 18.dp).toPx() }
+            val top = ui.onNodeWithText("Row 0").fetchSemanticsNode().positionInRoot
+            val slop = with(ui.density) { 18.dp.toPx() }
+            list.performTouchInput { down(center); moveBy(Offset(0f, -slop - 1)) }
+            for (i in 0..4) {
+                if (i > 0) list.performTouchInput { moveBy(Offset(0f, -step), 100) }
+                ui.waitForIdle()
+                picture("title_${n}_$i")
+            }
+            // Back to a third of the way, then let go: it goes back down.
+            list.performTouchInput { moveBy(Offset(0f, step * 2.8f), 200); advanceEventTime(500); up() }
+            ui.waitForIdle()
+            picture("title_${n}_5")
+            if (n < 3) assertEquals(top, ui.onNodeWithText("Row 0").fetchSemanticsNode().positionInRoot)
+        }
     }
 
     private fun planStartLogAndFinish(look: String) {
@@ -311,7 +454,7 @@ class ScreenTest {
         ui.onNodeWithText("Update template").performClick()
         ui.waitUntilExactlyOneExists(hasText("now matches", substring = true), 5000)
         runBlocking { assertEquals(8, repo.template("push")!!.sets.size) }  // unfinished sets stay planned
-        ui.onNodeWithText("Close").performScrollTo().performClick()
+        ui.onNodeWithText("Close").performClick()
 
         ui.onNodeWithText("Week").performClick()
         ui.waitForIdle()

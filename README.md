@@ -146,6 +146,10 @@ The app has three tabs, one for each thing you open it for:
 - **Week:** whether you are doing enough. What each muscle got, next to your goals, and that week's workouts, with a searchable list of all of them behind it.
 - **Lifts:** whether it is working. Every exercise you have done with its trend, where those ready for more weight or without progress come first.
 
+Every page is built from the same few parts (`ui/Page.kt`). A top bar keeps Back, the title and what finishes the page. Section names stick
+only in lists long enough to lose track of them. The footer is the live workout if there is one, then the page's main button, then the tabs.
+Motion only shows where something went, and Android's setting to remove animations turns it off.
+
 Week charts hard sets, time or volume in twelve bars of 7 days
 each, counted back from today, and under it what each muscle got of that. Time and volume are divided over the muscles an exercise works
 in the same proportions as its sets, so they add up to the whole. Time there is lifting and the rest after it. Warm-ups and body weight add nothing to the volume.

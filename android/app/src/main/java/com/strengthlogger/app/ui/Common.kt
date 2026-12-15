@@ -9,6 +9,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -102,23 +103,6 @@ fun ActionRow(text: String, onClick: () -> Unit) {
 }
 
 @Composable
-fun Header(title: String, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
-    Column {
-        if (onBack != null) {
-            Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 8.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                GlyphButton(Glyph.Back, "Back", onClick = onBack)
-                Spacer(Modifier.weight(1f))
-                actions()
-            }
-        }
-        Text(
-            title, Modifier.padding(start = MARGIN, end = MARGIN, top = if (onBack == null) 28.dp else 8.dp, bottom = 16.dp),
-            style = type.headlineLarge,
-        )
-    }
-}
-
-@Composable
 fun SectionLabel(text: String) =
     Note(text, Modifier.padding(start = MARGIN, end = MARGIN, top = 28.dp, bottom = 8.dp))
 
@@ -165,18 +149,19 @@ fun Confirm(title: String, text: String, action: String, onDismiss: () -> Unit, 
 fun LineField(
     value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier,
     style: TextStyle = type.bodyLarge, capitals: KeyboardCapitalization = KeyboardCapitalization.Sentences,
-    keyboard: KeyboardType = KeyboardType.Text,
+    keyboard: KeyboardType = KeyboardType.Text, moving: MovingTitle? = null,
 ) {
     BasicTextField(
         value, onChange, modifier.semantics { contentDescription = placeholder }, singleLine = true,
-        textStyle = style.copy(color = colors.onSurface), cursorBrush = SolidColor(colors.onSurface),
+        textStyle = style.copy(color = if (moving?.moving == true) Color.Transparent else colors.onSurface), cursorBrush = SolidColor(colors.onSurface),
         keyboardOptions = KeyboardOptions(capitalization = capitals, keyboardType = keyboard),
+        onTextLayout = { moving?.onLarge(it) },
         decorationBox = { field ->
             Column {
                 Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
                         if (value.isEmpty()) Note(placeholder, style = style)
-                        field()
+                        Box(if (moving == null) Modifier else Modifier.onGloballyPositioned(moving::placeLarge)) { field() }
                     }
                     if (value.isNotEmpty()) GlyphButton(Glyph.Clear, "Clear") { onChange("") }
                 }

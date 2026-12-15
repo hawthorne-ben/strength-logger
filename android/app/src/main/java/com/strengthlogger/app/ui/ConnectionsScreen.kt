@@ -8,8 +8,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -30,8 +28,7 @@ fun ConnectionsScreen(state: ConnectionsState, sync: Sync, templatesText: () -> 
     }
     connect = { scope.launch { sync.connectDrive()?.let { consent.launch(IntentSenderRequest.Builder(it.intentSender).build()) } } }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Header("Connections", nav::back)
+    Page("Connections", nav::back) { item {
 
         val strava = state.strava
         Service(
@@ -93,7 +90,7 @@ fun ConnectionsScreen(state: ConnectionsState, sync: Sync, templatesText: () -> 
                 context.startActivity(Intent.createChooser(send, null))
             }
         }
-    }
+    } }
 }
 
 @Composable

@@ -1,5 +1,6 @@
 package com.strengthlogger.app.ui
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -42,8 +43,15 @@ fun SetBar(
     val now = rememberNow()
     val phase = workout.phase(now)
     if (phase == Phase.Idle) return
+    val late = phase.isLate(now)
+    val ready = phase is Phase.Ready
+    // One bar that changes color, rather than one bar replacing another.
+    val live by animateColorAsState(if (ready) colors.surface else if (late) Late else colors.primary, tween(Motion.COLOR), label = "live")
+    val spent by animateColorAsState(
+        if (ready) colors.surface else if (late) Late else lerp(colors.primary, colors.surface, 0.22f), tween(Motion.COLOR), label = "spent",
+    )
     if (phase is Phase.Ready) {
-        Column {
+        Column(Modifier.drawBehind { drawRect(live) }) {
             Rule()
             Row(Modifier.padding(horizontal = MARGIN).height(75.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -56,17 +64,14 @@ fun SetBar(
         return
     }
 
-    val late = phase.isLate(now)
     val share by animateFloatAsState(
         if (phase is Phase.Resting && !late) (phase.targetAt - now).toFloat() / phase.targetSec else 1f,
         tween(if (phase is Phase.Resting && !late) 1000 else 0, easing = LinearEasing), label = "rest",
     )
-    val live = if (late) Late else colors.primary
-    val spent = lerp(colors.primary, colors.surface, 0.22f)
     val ink = if (late) Color.White else colors.onPrimary
     Row(
         Modifier.fillMaxWidth().drawBehind {
-            drawRect(if (late) live else spent)
+            drawRect(spent)
             drawRect(live, size = Size(size.width * share, size.height))
         }.padding(start = MARGIN, end = 8.dp).height(76.dp),
         verticalAlignment = Alignment.CenterVertically,

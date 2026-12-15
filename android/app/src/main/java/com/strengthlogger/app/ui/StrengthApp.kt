@@ -1,6 +1,8 @@
 package com.strengthlogger.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -16,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.strengthlogger.app.Writer
@@ -34,6 +37,12 @@ import java.time.LocalDate
 
 private enum class Tab { Today, Week, Lifts }
 
+internal data class Place(val depth: Int, val route: String?) {
+    val key get() = "$depth/$route"
+    val kind get() = route?.substringBefore('/')
+    val arg get() = route?.substringAfter('/').orEmpty()
+}
+
 /** Screens stacked over the tabs, kept as plain strings so they survive the app being restarted. */
 class Navigator(private val stack: SnapshotStateList<String>) {
     val top get() = stack.lastOrNull()
@@ -41,6 +50,22 @@ class Navigator(private val stack: SnapshotStateList<String>) {
     fun open(kind: String, arg: String = "") { stack += "$kind/$arg" }
     fun replace(kind: String, arg: String = "") { stack.clear(); open(kind, arg) }
     fun clear() = stack.clear()
+
+    /** Set by a page with something to lose, to ask before leaving it for the workout. */
+    var guard: ((() -> Unit) -> Unit)? = null
+
+    /** Back to the workout under way, or on to it. */
+    fun toSession() {
+        val go = {
+            val at = stack.indexOfLast { it.startsWith("session/") }
+            if (at < 0) open("session") else while (stack.lastIndex > at) stack.removeAt(stack.lastIndex)
+        }
+        guard?.invoke(go) ?: go()
+    }
+
+    /** Where you are, and how deep that is. */
+    internal val place get() = Place(stack.size, stack.lastOrNull())
+    internal val places get() = stack.mapIndexed { i, route -> Place(i + 1, route) }
 }
 
 @Composable
@@ -62,7 +87,15 @@ fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, 
             ) { mutableStateListOf() }
             val nav = remember(stack) { Navigator(stack) }
             var tab by rememberSaveable { mutableStateOf(Tab.Today) }
-            val tabs = rememberSaveableStateHolder()  // so that coming back from a page finds them as they were
+            // So that coming back to a page finds it as it was, until it is closed.
+            val pages = rememberSaveableStateHolder()
+            val open = nav.places
+            val known = remember { mutableSetOf<Place>() }
+            LaunchedEffect(open) {
+                (known - open.toSet()).forEach { pages.removeState(it.key) }
+                known.clear()
+                known += open
+            }
             val addCustom = { exercise: CustomExercise -> write { repository.addCustomExercise(exercise) } }
 
             // During a workout, that is what the app opens to.
@@ -83,11 +116,12 @@ fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, 
                 nav.replace("session")
             }
 
-            val kind = nav.top?.substringBefore('/')
-            val arg = nav.top?.substringAfter('/').orEmpty()
-            Box(Modifier.safeDrawingPadding()) {
-                key(nav.top) {
-                    when (kind) {
+            AnimatedContent(
+                nav.place, Modifier.fillMaxSize().safeDrawingPadding(), transitionSpec = { turn() }, label = "page",
+            ) { place ->
+                val arg = place.arg
+                pages.SaveableStateProvider(place.key) { Column(Modifier.fillMaxSize().background(colors.surface)) {
+                    Box(Modifier.weight(1f)) { when (place.kind) {
                         "session" -> SessionScreen(active, stats, exercises, repository, watch, write, nav, templates, addCustom)
                         "template" -> TemplateEditor(arg, stats, exercises, repository, write, nav, addCustom)
                         "done" -> WorkoutDetail(arg, true, stats, templates, connections, sync, repository, write, nav)
@@ -109,50 +143,72 @@ fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, 
                         }
                         "bodyweight" -> BodyweightScreen(stats.body, nav, repository, write)
                         "connections" -> ConnectionsScreen(connections, sync, { TemplateFile.write(templates, custom) }, nav)
-                        else -> tabs.SaveableStateProvider("tabs") { Scaffold(
-                            contentWindowInsets = WindowInsets(0),
-                            bottomBar = {
-                                Column {
-                                    active?.let { ActiveBar(it) { nav.open("session") } }
-                                    Rule()
-                                    Row {
-                                        Tab.entries.forEach {
-                                            Text(
-                                                it.name,
-                                                Modifier.weight(1f).selectable(tab == it, role = Role.Tab) { tab = it }
-                                                    .padding(vertical = 19.dp),
-                                                textAlign = TextAlign.Center, style = type.labelLarge,
-                                                color = if (tab == it) colors.onSurface else colors.onSurfaceVariant,
-                                            )
-                                        }
+                        else -> {
+                            val each = rememberSaveableStateHolder()
+                            AnimatedContent(
+                                tab, transitionSpec = { (fadeIn(tween(Motion.QUICK)) togetherWith ExitTransition.KeepUntilTransitionsFinished) using null }, label = "tab",
+                            ) { shown ->
+                                each.SaveableStateProvider(shown.name) { Box(Modifier.fillMaxSize().background(colors.surface)) {
+                                    when (shown) {
+                                        Tab.Today -> TodayScreen(templates, stats, exercises, goals, active != null, start, nav, repository, write)
+                                        Tab.Week -> WeekScreen(stats, exercises, goals, nav)
+                                        Tab.Lifts -> LiftsScreen(stats, exercises, templates, nav)
                                     }
-                                }
-                            },
-                        ) { padding ->
-                            Box(Modifier.padding(padding)) {
-                                when (tab) {
-                                    Tab.Today -> TodayScreen(templates, stats, exercises, goals, active != null, start, nav, repository, write)
-                                    Tab.Week -> WeekScreen(stats, exercises, goals, nav)
-                                    Tab.Lifts -> LiftsScreen(stats, exercises, templates, nav)
-                                }
+                                } }
                             }
-                        } }
-                    }
-                }
+                        }
+                    } }
+                    if (place.kind != "session") active?.let { ActiveBar(it, nav::toSession) }
+                    if (place.route == null) Tabs(tab) { tab = it }
+                } }
             }
+        }
+    }
+}
+
+/**
+ * Pages come in over the one you were on, and leave the same way. The workout comes up from the
+ * bar at the bottom and goes back down into it.
+ */
+private fun AnimatedContentTransitionScope<Place>.turn(): ContentTransform {
+    val deeper = targetState.depth >= initialState.depth
+    val shift = { width: Int -> width / 14 }
+    val fade = tween<Float>(if (deeper) Motion.MOVE else Motion.LEAVE, easing = Motion.ease)
+    val slide = tween<IntOffset>(if (deeper) Motion.MOVE else Motion.LEAVE, easing = Motion.ease)
+    val change = when {
+        deeper && targetState.kind == "session" -> slideInVertically(tween(Motion.MOVE + 60, easing = Motion.ease)) { it } togetherWith ExitTransition.KeepUntilTransitionsFinished
+        deeper -> fadeIn(fade) + slideInHorizontally(slide, shift) togetherWith ExitTransition.KeepUntilTransitionsFinished
+        initialState.kind == "session" && targetState.route == null -> EnterTransition.None togetherWith slideOutVertically(tween(Motion.MOVE, easing = Motion.ease)) { it }
+        else -> EnterTransition.None togetherWith fadeOut(fade) + slideOutHorizontally(slide, shift)
+    }
+    // Deeper is on top, and so is what takes the place of something as deep.
+    return ContentTransform(change.targetContentEnter, change.initialContentExit, targetState.depth * 2f + if (targetState.depth == initialState.depth) 1 else 0, null)
+}
+
+@Composable
+private fun Tabs(tab: Tab, onPick: (Tab) -> Unit) = Column {
+    Rule()
+    Row {
+        Tab.entries.forEach {
+            val ink by animateColorAsState(if (tab == it) colors.onSurface else colors.onSurfaceVariant, tween(Motion.QUICK), label = "tab")
+            Text(
+                it.name, Modifier.weight(1f).selectable(tab == it, role = Role.Tab) { onPick(it) }.padding(vertical = 19.dp),
+                textAlign = TextAlign.Center, style = type.labelLarge, color = ink,
+            )
         }
     }
 }
 
 /** The workout in progress, while looking at something else. */
 @Composable
-private fun ActiveBar(workout: ActiveWorkout, onOpen: () -> Unit) {
+fun ActiveBar(workout: ActiveWorkout, onOpen: () -> Unit) {
     val now = rememberNow()
     val phase = workout.phase(now)
     val late = phase.isLate(now)
     val ink = if (late) Color.White else colors.onPrimary
+    val ground by animateColorAsState(if (late) Late else colors.primary, tween(Motion.COLOR), label = "ground")
     Row(
-        Modifier.fillMaxWidth().background(if (late) Late else colors.primary).clickable(onClick = onOpen)
+        Modifier.fillMaxWidth().background(ground).clickable(onClick = onOpen)
             .padding(horizontal = MARGIN, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

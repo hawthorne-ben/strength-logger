@@ -2,8 +2,7 @@ package com.strengthlogger.app.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -39,6 +38,7 @@ fun SessionScreen(
     val status by watch.status.collectAsStateWithLifecycle()
     var picking by remember { mutableStateOf<String?>(null) }  // a group to swap, or "" to add
     var ending by remember { mutableStateOf(false) }
+    val list = rememberLazyListState()
     val sets = workout.sets
     val timings = remember(sets) { sets.timings() }
     val edit: EditSets = { change -> write { repository.edit(change) } }
@@ -47,7 +47,7 @@ fun SessionScreen(
         BackHandler { picking = null }
         val swapped = sets.find { it.groupId == group }?.exercise
         val similar = remember(swapped, stats, exercises) { swapped?.let { stats.alternatives(it, exercises) }.orEmpty() }
-        ExerciseList(exercises, stats, if (group.isEmpty()) "Add exercise" else "Swap for", { picking = null }, addCustom, similar) { name ->
+        ExerciseList(exercises, stats, if (group.isEmpty()) "Add exercise" else "Swap for", { picking = null }, addCustom, similar, footer = { ActiveBar(workout) { picking = null } }) { name ->
             val new = newExercise(name, stats.last(name))
             edit { if (group.isEmpty()) it + new else it.withExerciseSwapped(group, new) }
             picking = null
@@ -55,56 +55,52 @@ fun SessionScreen(
         return
     }
 
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.padding(start = 6.dp, end = MARGIN, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            GlyphButton(Glyph.Down, "Minimize workout") { nav.clear() }
-            Spacer(Modifier.weight(1f))
-            BoxButton("Finish") { focus.clearFocus(); ending = true }
+    Page(
+        workout.session.name, nav::clear, list, Modifier.nextMarker(list, sets.current()?.id),
+        note = "${sets.count { it.done }}/${sets.size}", glyph = Glyph.Down, backText = "Minimize workout",
+        action = { BoxButton("Finish", Modifier.padding(end = 12.dp)) { focus.clearFocus(); ending = true } },
+        footer = {
+            SetBar(
+                workout,
+                onStart = { focus.clearFocus(); write { repository.startSet(it.id) } },
+                onCancel = { write { repository.cancelStart(it.id) } },
+                onDone = { focus.clearFocus(); write { repository.complete(it.id) } },
+                onFinish = { focus.clearFocus(); ending = true },
+            )
+        },
+        large = { moving ->
+            Column {
+                LargeText(workout.session.name, moving, Modifier.padding(start = MARGIN, end = MARGIN, top = 8.dp), maxLines = 1)
+                Note(
+                    "${clock(rememberNow() - workout.session.startedAt)}  ·  ${sets.count { it.done }}/${sets.size} sets  ·  " +
+                        WatchProtocol.formatVolume(sets.volumeLb()),
+                    Modifier.padding(start = MARGIN, end = MARGIN, top = 4.dp),
+                )
+                WatchRow(status, watch::openWatchApp)
+            }
+        },
+    ) {
+        sets.groups().forEach { group ->
+            exerciseSets(
+                list, group, stats, sets.current()?.id, edit, timings,
+                onSwap = { picking = group.first().groupId },
+                onDetails = { nav.open("exercise", group.first().exercise) },
+                onToggle = { set -> write { if (set.done) repository.uncomplete(set.id) else repository.complete(set.id) } },
+                advice = { Advice(group, stats, templates, edit) { nav.open("exercise", group.first().exercise) } },
+            )
         }
-        Text(
-            workout.session.name, Modifier.padding(start = MARGIN, end = MARGIN, top = 8.dp), maxLines = 1,
-            overflow = TextOverflow.Ellipsis, style = type.headlineLarge,
-        )
-        Note(
-            "${clock(rememberNow() - workout.session.startedAt)}  ·  ${sets.count { it.done }}/${sets.size} sets  ·  " +
-                WatchProtocol.formatVolume(sets.volumeLb()),
-            Modifier.padding(start = MARGIN, end = MARGIN, top = 4.dp),
-        )
-        WatchRow(status, watch::openWatchApp)
-        Rule()
-
-        LazyColumn(Modifier.weight(1f).imePadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
-            items(sets.groups(), key = { it.first().groupId }) { group ->
-                ExerciseSets(
-                    group, stats, sets.current()?.id, edit, timings,
-                    onSwap = { picking = group.first().groupId },
-                    onDetails = { nav.open("exercise", group.first().exercise) },
-                    onToggle = { set ->
-                        write { if (set.done) repository.uncomplete(set.id) else repository.complete(set.id) }
-                    },
-                    advice = { Advice(group, stats, templates, edit) { nav.open("exercise", group.first().exercise) } },
+        item(key = "add") {
+            if (sets.isEmpty()) {
+                Note(
+                    "Add your first exercise. If you've done it before, your last numbers are filled in.",
+                    Modifier.padding(horizontal = MARGIN, vertical = 24.dp), type.bodyLarge,
                 )
             }
-            item {
-                if (sets.isEmpty()) {
-                    Note(
-                        "Add your first exercise. If you've done it before, your last numbers are filled in.",
-                        Modifier.padding(horizontal = MARGIN, vertical = 24.dp), type.bodyLarge,
-                    )
-                }
-                BoxButton(
-                    "Add exercise", Modifier.fillMaxWidth().padding(start = MARGIN, end = MARGIN, top = 24.dp),
-                    solid = sets.isEmpty(), height = 52.dp,
-                ) { picking = "" }
-            }
+            BoxButton(
+                "Add exercise", Modifier.animateItem().fillMaxWidth().padding(start = MARGIN, end = MARGIN, top = 24.dp),
+                solid = sets.isEmpty(), height = 52.dp,
+            ) { picking = "" }
         }
-        SetBar(
-            workout,
-            onStart = { focus.clearFocus(); write { repository.startSet(it.id) } },
-            onCancel = { write { repository.cancelStart(it.id) } },
-            onDone = { focus.clearFocus(); write { repository.complete(it.id) } },
-            onFinish = { focus.clearFocus(); ending = true },
-        )
     }
 
     if (ending) {
@@ -152,7 +148,7 @@ private fun Advice(group: List<SessionSet>, stats: Stats, templates: List<Templa
 
 @Composable
 private fun AdviceLine(text: String, action: String, ink: Color = colors.onSurface, onClick: () -> Unit) {
-    Row(Modifier.padding(start = MARGIN, end = MARGIN - 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.padding(start = MARGIN, end = MARGIN - 12.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(text, Modifier.weight(1f), style = type.bodyMedium, color = ink)
         Text(
             action, Modifier.clickable(role = Role.Button, onClick = onClick).padding(12.dp),

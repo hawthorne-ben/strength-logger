@@ -30,10 +30,10 @@ fun LiftsScreen(stats: Stats, exercises: List<Exercise>, templates: List<Templat
     val flat = remember(stats, ready) { done.filter { it !in ready }.mapNotNull { name -> stats.plateau(name)?.let { name to it } }.toMap() }
     val open = { name: String -> nav.open("exercise", name) }
 
-    Column(Modifier.fillMaxSize().imePadding()) {
-        Header("Lifts")
-        LineField(query, { query = it }, "Search", Modifier.padding(horizontal = MARGIN), capitals = KeyboardCapitalization.Words)
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
+    SearchPage(
+        "Lifts",
+        search = { LineField(query, { query = it }, "Search", Modifier.padding(horizontal = MARGIN), capitals = KeyboardCapitalization.Words) },
+    ) {
             if (query.isNotBlank()) {
                 val found = done.filter { ExerciseLibrary.matches(it, query) }
                 val others = exercises.filter { it.name !in stats.exercises && ExerciseLibrary.matches(it.name, query) }
@@ -52,12 +52,11 @@ fun LiftsScreen(stats: Stats, exercises: List<Exercise>, templates: List<Templat
                 val rest = done.filter { it !in ready && it !in flat }
                 for ((title, names) in listOf("Ready for more" to ready.keys, "No progress" to flat.keys, (if (ready.isEmpty() && flat.isEmpty()) "" else "The rest") to rest)) {
                     if (names.isEmpty()) continue
-                    if (title.isNotEmpty()) item(key = "title-$title") { SectionLabel(title) }
+                    if (title.isNotEmpty()) stickyLabel(title)
                     items(names.toList(), key = { it }) { LiftRow(it, stats, ready[it], flat[it], open) }
                 }
             }
             item(key = "all") { ActionRow("All exercises, or add your own") { nav.open("exercises") } }
-        }
     }
 }
 
