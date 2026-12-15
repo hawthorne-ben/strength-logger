@@ -60,26 +60,42 @@ class HardSetsTest {
         assertEquals(mapOf("Bench Press" to 260.0, "Pec Deck" to 40.0, "Thruster" to 50.0, "Burpee" to 40.0, "Mystery" to 10.0), sec)
         val shares = sec.byMuscle(ExerciseLibrary.builtIn)
         val time = shares.mapValues { it.value.values.sum() }
-        assertEquals(mapOf("Bench Press" to 130.0, "Pec Deck" to 40.0), shares["Chest"])
-        assertEquals(170.0, time.getValue("Chest"), 0.001)  // half of the bench, all of the fly
-        assertEquals("a quarter of the bench, and of the thruster", 65 + 12.5, time.getValue("Triceps"), 0.001)
+        assertEquals(mapOf("Bench Press" to 130.0, "Pec Deck" to 40 / 1.5), shares["Chest"])
+        assertEquals(130 + 40 / 1.5, time.getValue("Chest"), 0.001)  // half of the bench, two thirds of the fly
+        assertEquals("a quarter of the bench, and a seventh of the thruster", 65 + 50 / 7.0, time.getValue("Triceps"), 0.001)
         assertEquals("no helpers to name", 40.0, time.getValue("Full body"), 0.001)
         assertEquals(10.0, time.getValue("Other"), 0.001)
         assertEquals("it adds up", sec.values.sum(), time.values.sum(), 0.001)
         val volume = week.volumeByExercise().byMuscle(ExerciseLibrary.builtIn).mapValues { it.value.values.sum() }
-        assertEquals(1500.0, volume.getValue("Chest"), 0.001)
+        assertEquals(1000 + 500 / 1.5, volume.getValue("Chest"), 0.001)
         assertEquals(week.sumOf { it.volumeLb }, volume.values.sum(), 0.001)
         assertNull("nothing to show", volume["Full body"])
     }
 
     @Test fun libraryIsConsistent() {
         for (e in ExerciseLibrary.builtIn) {
-            assertTrue(e.name, e.helpers.all { it in ExerciseLibrary.countedMuscles } && e.muscle !in e.helpers)
+            assertTrue(e.name, e.shares.keys.all { it in ExerciseLibrary.countedMuscles } && e.shares.values.all { it in setOf(0.25, 0.5, 1.0) })
+            if (e.muscle in ExerciseLibrary.countedMuscles) assertEquals("${e.name} is listed under what it is for", 1.0, e.shares[e.muscle])
         }
         val names = ExerciseLibrary.builtIn.map { it.name }.toSet()
-        val counted = ExerciseLibrary::class.java.getDeclaredField("helpers").apply { isAccessible = true }.get(ExerciseLibrary) as Map<*, *>
-        assertEquals("helpers of unknown exercises", emptySet<Any?>(), counted.keys - names)
+        val counted = ExerciseLibrary::class.java.getDeclaredField("shares").apply { isAccessible = true }.get(ExerciseLibrary) as Map<*, *>
+        assertEquals("shares of unknown exercises", emptySet<Any?>(), counted.keys - names)
+        assertEquals("no name twice", names.size, ExerciseLibrary.builtIn.size)
+        val lesserKnown = ExerciseLibrary::class.java.getDeclaredField("lesserKnown").apply { isAccessible = true }.get(ExerciseLibrary) as Map<*, *>
+        assertEquals("unknown", emptySet<Any?>(), lesserKnown.keys - names)
+        for (muscle in ExerciseLibrary.countedMuscles) assertTrue(muscle, ExerciseLibrary.builtIn.any { it.shares[muscle] == 1.0 })
         assertEquals("Tibialis", ExerciseLibrary.builtIn.single { it.name == "Tibialis Raise" }.muscle)
+    }
+
+    @Test fun legPressWorksMoreThanQuads() {
+        val press = listOf(workout(0, did("Leg Press", s(300, 10), s(300, 10), s(300, 10), s(300, 10))))
+        fun hard(exercises: List<Exercise>) = press.credits(exercises).mapValues { it.value.total().hard }
+        assertEquals(mapOf("Quads" to 4.0, "Glutes" to 4.0, "Adductors" to 2.0, "Hamstrings" to 1.0), hard(ExerciseLibrary.builtIn))
+        // With your own shares, and those survive being stored.
+        val own = OwnShares("Leg Press", mapOf("Quads" to 1.0, "Glutes" to 1.0, "Adductors" to 1.0, "Hamstrings" to 0.5, "Calves" to 0.0)).map()
+        assertEquals(mapOf("Quads" to 4.0, "Glutes" to 4.0, "Adductors" to 4.0, "Hamstrings" to 2.0), hard(ExerciseLibrary.all(emptyList(), emptySet(), mapOf("Leg Press" to own))))
+        assertEquals("nothing at all", emptyMap<String, Double>(), OwnShares("x", emptyMap<String, Double>()).map())
+        assertEquals("a muscle there no longer is", mapOf("Quads" to 1.0), OwnShares("x", "Shoulders=1.0,Quads=1.0").map())
     }
 
     @Test fun neglectTakesTwoWeeks() {

@@ -130,6 +130,15 @@ class ProgressTest {
         assertNull("too few are left", weekly(s(185, 8), s(185, 8), *same(4, 185, 8, 1)).plateau(bench, now))
     }
 
+    @Test fun oneSuggestionIsLesserKnown() {
+        fun swaps(name: String) = stats().alternatives(name, ExerciseLibrary.builtIn, now).map { it.name }
+        for (name in listOf("Bench Press", "Back Squat", "Overhead Press", "Lying Leg Curl", "Barbell Curl", "Lateral Raise", "Hip Abduction", "Leg Extension")) {
+            assertTrue("$name: ${swaps(name)}", swaps(name).isNotEmpty() && ExerciseLibrary.about(swaps(name).last()) != null)
+        }
+        assertEquals("the rest are ones people know", 1, swaps("Bench Press").count { ExerciseLibrary.about(it) != null })
+        assertEquals(3, swaps("Bench Press").size)
+    }
+
     @Test fun alternativesAreSimilarAndNotRecent() {
         val all = ExerciseLibrary.all(listOf(CustomExercise("Floor Press", "Chest", "Bench Press")), emptySet())
         val none = stats().alternatives(bench, all, now).map { it.name }
@@ -165,6 +174,34 @@ class ProgressTest {
         assertEquals(emptyMap<String, Double>(), stats(today, *bad.toTypedArray()).form(today).byExercise)
     }
 
+    // ---- Over time ----
+
+    @Test fun everyChartGoesByTheSameNumbers() {
+        fun course(name: String, vararg days: PastSession) = stats(*days).course(name)!!
+        // The same weight for more reps, all beyond the 12 where a one-rep max stops.
+        val tibs = course("Tibialis Raise", workout(1, did("Tibialis Raise", s(40, 24, 0))), workout(2, did("Tibialis Raise", s(40, 20))))
+        assertEquals(Gauge.LongSets, tibs.gauge)
+        assertEquals(listOf(20, 24), tibs.points.map { it.set.reps })
+        assertTrue("it rises", tibs.points[1].value > tibs.points[0].value)
+        val benched = course(bench, workout(1, did(bench, s(165, 8, 2), s(135, 14))), workout(8, did(bench, s(155, 8))))
+        assertEquals(Gauge.OneRepMax, benched.gauge)
+        assertEquals(listOf(155 * (1 + 8 / 30.0), 165 * (1 + 10 / 30.0)).map { Math.round(it) }, benched.points.map { Math.round(it.value) })
+        val hung = course("Hanging Knee Raise", workout(1, did("Hanging Knee Raise", s(0, 15))), workout(8, did("Hanging Knee Raise", s(10, 12))), workout(15, did("Hanging Knee Raise", s(0, 12))))
+        assertEquals("the one with weight doesn't compare", Gauge.Reps to listOf(12.0, 15.0), hung.gauge to hung.points.map { it.value })
+        assertNull(stats().course(bench))
+    }
+
+    @Test fun eachSideCountsTwiceInVolumeAndRestOnly() {
+        val both = did("Tibialis Raise", s(40, 12, 1))
+        val each = both.map { it.copy(eachSide = true) }
+        assertEquals(480.0 to 960.0, both.volumeLb() to each.volumeLb())
+        assertEquals(restTargetSec(did("Tibialis Raise", s(40, 24)).single()), restTargetSec(each.single()))
+        assertEquals(both.single().oneRepMax(), each.single().oneRepMax(), 0.0)
+        assertTrue("real exercises", ExerciseLibrary.oneSided.all { name -> ExerciseLibrary.builtIn.any { it.name == name } })
+        val all = ExerciseLibrary.all(emptyList(), emptySet(), sides = mapOf("Tibialis Raise" to true, "Split Squat" to false)).associate { it.name to it.eachSide }
+        assertEquals(listOf(true, false, true, false), listOf("Tibialis Raise", "Split Squat", "Reverse Lunge", "Bench Press").map { all[it] })
+    }
+
     // ---- Rest and the library ----
 
     @Test fun usualRestIsTheMiddleOne() {
@@ -194,7 +231,7 @@ class ProgressTest {
 
     @Test fun yourOwnExercisesGetHelpers() {
         val all = ExerciseLibrary.all(listOf(CustomExercise("Floor Press", "Triceps", "Bench Press"), CustomExercise("Sled Drag", "Quads")), emptySet())
-        assertEquals(listOf("Shoulders"), all.single { it.name == "Floor Press" }.helpers)
-        assertEquals(emptyList<String>(), all.single { it.name == "Sled Drag" }.helpers)
+        assertEquals(mapOf("Chest" to 1.0, "Triceps" to 1.0, "Front delts" to 0.5), all.single { it.name == "Floor Press" }.shares)
+        assertEquals(mapOf("Quads" to 1.0), all.single { it.name == "Sled Drag" }.shares)
     }
 }

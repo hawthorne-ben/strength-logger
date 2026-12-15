@@ -111,20 +111,4 @@ class NextTest {
             println("SIM next $counts")
         }
     }
-
-    @Test fun missingCountsDownToTheGoal() {
-        fun missing(vararg goals: Pair<String, Goal>, hard: Double, heavy: Double = 0.0) =
-            mapOf(*goals).missing(mapOf("Chest" to mapOf("Bench Press" to Credit(hard, heavy))))
-        assertEquals(listOf(Missing("Chest", 2, false)), missing("Chest" to Goal.Maintain, hard = 2.5))
-        assertEquals(emptyList<Missing>(), missing("Chest" to Goal.Maintain, hard = 4.0))
-        assertEquals("only heavy ones are short", listOf(Missing("Chest", 3, true)), missing("Chest" to Goal.Both, hard = 12.0, heavy = 1.0))
-        assertEquals(listOf(Missing("Back", 10, false), Missing("Chest", 1, false)), missing("Chest" to Goal.Maintain, "Back" to Goal.Size, hard = 3.0))
-    }
-
-    @Test fun trendIsOldestFirst() {
-        fun one(daysAgo: Int, lb: Double) = workout("x", daysAgo, "Bench Press").let { p -> p.copy(sets = p.sets.map { it.copy(weightLb = lb, repsLeft = null) }) }
-        val stats = Stats(listOf(one(1, 110.0), one(8, 0.0), one(15, 100.0)))
-        assertEquals("the one without weight doesn't compare", listOf(100L, 110L), stats.trend("Bench Press").map { Math.round(it / (1 + 8 / 30.0)) })
-        assertEquals(emptyList<Double>(), stats.trend("Back Squat"))
-    }
 }

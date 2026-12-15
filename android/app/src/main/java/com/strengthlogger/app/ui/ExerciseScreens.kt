@@ -126,16 +126,15 @@ fun ExerciseDetail(
     val weighted = working.any { it.load(bodyLb) > 0 }
     val ready = remember(stats, templates) { stats.ready(name, templates) }
     val plateau = remember(stats) { stats.plateau(name) }
-    val points = days.reversed().mapNotNull { d ->
-        val best = if (weighted) d.sets.working().maxByOrNull { it.estimatedMax(d.bodyLb) } else d.best
-        best?.let {
-            val text = listOfNotNull(setText(it), leftText(it)).joinToString(", ")
-            ProgressPoint(d.session.startedAt, if (weighted) it.estimatedMax(d.bodyLb) else it.reps.toDouble(), text)
-        }
+    val course = remember(stats) { stats.course(name) }
+    val long = course?.gauge == Gauge.LongSets
+    val points = course?.points.orEmpty().map { (at, set, value) ->
+        ProgressPoint(at, value, listOfNotNull(setText(set), leftText(set)).joinToString(", "))
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item { Header(name, nav::back) }
         if (working.isEmpty()) {
+            ExerciseLibrary.about(name)?.let { item { Text(it, Modifier.padding(start = MARGIN, end = MARGIN, bottom = 12.dp), style = type.bodyLarge) } }
             item {
                 Note(
                     "Your records and progress will show up here once you finish a workout with this exercise.",
@@ -144,7 +143,11 @@ fun ExerciseDetail(
             }
         } else {
             item {
-                if (weighted) {
+                if (long) {
+                    val best = working.maxBy { it.strength(bodyLb, countLeft = false) }
+                    val reps = if (best.eachSide) "reps per side" else "reps"
+                    BigFigure("${best.reps}", if (best.weightLb > 0) "$reps with ${WatchProtocol.formatWeight(best.weightLb)} lb, best set" else "$reps, best set")
+                } else if (weighted) {
                     val heaviest = working.maxWith(compareBy({ it.load(bodyLb) }, { it.reps }))
                     val top = working.maxBy { it.estimatedMax(bodyLb) }
                     BigFigure("${top.estimatedMax(bodyLb).toInt()}", "lb, estimated one-rep max")
@@ -157,7 +160,7 @@ fun ExerciseDetail(
                     }
                     Note("Heaviest set: ${setText(heaviest)}", Modifier.padding(horizontal = MARGIN), type.bodyLarge)
                 } else {
-                    BigFigure("${working.maxOf { it.reps }}", "reps, best set")
+                    BigFigure("${working.maxOf { it.reps }}", if (working.first().eachSide) "reps per side, best set" else "reps, best set")
                 }
             }
             if (share > 0 && bodyLb == null) {
@@ -178,10 +181,10 @@ fun ExerciseDetail(
             if (points.size >= 2) {
                 item {
                     Spacer(Modifier.height(32.dp))
-                    ProgressChart(points, if (weighted) "lb" else "reps")
+                    ProgressChart(points, when (course?.gauge) { Gauge.LongSets -> null; Gauge.Reps -> "reps"; else -> "lb" })
                 }
             }
-            if (weighted && share == 0.0) {
+            if (weighted && share == 0.0 && !long) {
                 item {
                     RepMaxes(working.maxOf { it.estimatedMax() }, upNext?.let { set ->
                         { max: RepMax ->
@@ -199,6 +202,18 @@ fun ExerciseDetail(
                         Note("Over the last 30 days. Before that, ${clock(before.toLong())}.", Modifier.padding(start = MARGIN, end = MARGIN, top = 4.dp))
                     }
                 }
+            }
+        }
+        exercises.find { it.name == name }?.let { exercise ->
+            item {
+                SectionLabel("Muscles")
+                Text(
+                    exercise.shares.entries.sortedByDescending { it.value }
+                        .joinToString(", ") { (muscle, share) -> if (share < 1) "${shareText(share)} ${muscle.lowercase()}" else muscle }
+                        .ifEmpty { exercise.muscle },
+                    Modifier.fillMaxWidth().clickable(onClickLabel = "Change") { nav.open("shares", name) }.padding(horizontal = MARGIN, vertical = 4.dp),
+                    style = type.bodyLarge,
+                )
             }
         }
         if (days.isNotEmpty()) item { SectionLabel("History") }

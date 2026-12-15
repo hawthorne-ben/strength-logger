@@ -39,7 +39,7 @@ fun TemplateEditor(
         val swapped = sets.find { it.groupId == group }?.exercise
         val similar = remember(swapped, stats, exercises) { swapped?.let { stats.alternatives(it, exercises) }.orEmpty() }
         ExerciseList(exercises, stats, if (group.isEmpty()) "Add exercise" else "Swap for", { picking = null }, addCustom, similar) { picked ->
-            val new = newExercise(picked, stats.last(picked))
+            val new = newExercise(picked, stats.last(picked), exercises.any { it.name == picked && it.eachSide })
             edit { if (group.isEmpty()) it + new else it.withExerciseSwapped(group, new) }
             picking = null
         }

@@ -62,7 +62,7 @@ data class PersonalRecord(val exercise: String, val set: SessionSet)
 
 fun List<SessionSet>.working() = filter { it.done && !it.warmup && it.reps > 0 }
 
-fun List<SessionSet>.volumeLb() = working().sumOf { it.reps * it.weightLb }
+fun List<SessionSet>.volumeLb() = working().sumOf { it.totalReps * it.weightLb }
 
 /**
  * What was really lifted, with your body weight for exercises like pull-ups. Without [bodyLb] it is
@@ -86,12 +86,15 @@ fun SessionSet.oneRepMax(bodyLb: Double? = null): Double =
 fun SessionSet.estimatedMax(bodyLb: Double? = null): Double =
     if (reps > 0 && repsLeft != null && repsLeft <= MAX_REPS_LEFT) copy(reps = reps + repsLeft).oneRepMax(bodyLb) else oneRepMax(bodyLb)
 
-/** Without weight added, more reps than ever also count past the 12 where the estimate stops. */
+/** The most reps done with at least [load]. */
+fun List<SessionSet>.mostReps(load: Double, bodyLb: Double?): Int = filter { it.load(bodyLb) >= load - 0.01 }.maxOfOrNull { it.reps } ?: 0
+
+/** Past the 12 reps where the estimate stops, more reps than ever with that weight also count. */
 fun SessionSet.beats(before: List<SessionSet>, bodyLb: Double?): Boolean {
     val max = oneRepMax(bodyLb)
     val toBeat = before.maxOf { it.oneRepMax(bodyLb) }
     if (max > toBeat + 0.01) return true
-    return weightLb == 0.0 && max >= toBeat - 0.01 && reps > (before.filter { it.weightLb == 0.0 }.maxOfOrNull { it.reps } ?: 0)
+    return max >= toBeat - 0.01 && reps > before.mostReps(load(bodyLb), bodyLb)
 }
 
 /** Everything worked out from finished workouts, newest first. */

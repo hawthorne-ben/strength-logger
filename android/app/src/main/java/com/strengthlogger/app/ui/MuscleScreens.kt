@@ -1,19 +1,24 @@
 package com.strengthlogger.app.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -66,28 +71,19 @@ fun MuscleLedger(week: Week, measure: Measure, stats: Stats, exercises: List<Exe
                 if (sets) {
                     val credit = credits[muscle].total()
                     val goal = goals[muscle]
-                    val late = muscle in neglected
                     BarLine(amount / MOST_SETS, Modifier.weight(1f), goal?.let { it.hard.first / MOST_SETS..it.hard.last / MOST_SETS })
                     Column(Modifier.width(84.dp), horizontalAlignment = Alignment.End) {
                         Row {
-                            Text(setCount(amount), style = type.titleMedium, color = if (late) attention else colors.onSurface)
+                            Text(setCount(amount), style = type.titleMedium, color = if (muscle in neglected) attention else colors.onSurface)
                             if (goal != null) Note(" / ${goal.hard.first}", style = type.titleMedium)
                         }
                         if (goal?.heavy != null) Note("${setCount(credit.heavy)} / ${goal.heavy.first} heavy", style = type.labelSmall)
-                        if (late) Text("2 weeks low", style = type.labelSmall, color = attention)
                     }
                 } else {
                     BarLine(amount / most, Modifier.weight(1f))
                     Text(measure.text(amount), Modifier.width(84.dp), style = type.titleMedium, textAlign = TextAlign.End, maxLines = 1)
                 }
             }
-        }
-        if (unfolded && !sets && muscles.isNotEmpty()) {
-            Note(
-                (if (measure == Measure.Hours) "Lifting and rest, without the warm-up and cooldown. " else "") +
-                    "Each exercise is divided over its muscles, with half a share for those that help.",
-                Modifier.padding(start = MARGIN, end = MARGIN, top = 8.dp, bottom = 4.dp), type.bodySmall,
-            )
         }
         Spacer(Modifier.height(8.dp))
         Rule(Modifier.padding(horizontal = MARGIN))
@@ -98,10 +94,7 @@ fun MuscleLedger(week: Week, measure: Measure, stats: Stats, exercises: List<Exe
         }
         Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { unfolded = !unfolded }.padding(horizontal = MARGIN, vertical = 16.dp)) {
             Text(if (unfolded) "Show less" else "Show more", Modifier.weight(1f), style = type.labelLarge)
-            // What needs attention shows even while it is folded away.
-            val low = if (sets) muscles.drop(TOP).count { it in neglected } else 0
-            val due = listOfNotNull("$low low for 2 weeks".takeIf { low > 0 }, "weigh-in due".takeIf { stats.body.isStale() })
-            if (!unfolded && due.isNotEmpty()) Text(due.joinToString(", "), style = type.bodyMedium, color = attention)
+            if (!unfolded && stats.body.isStale()) Text("weigh-in due", style = type.bodyMedium, color = attention)
         }
         Rule(Modifier.padding(horizontal = MARGIN))
     }
@@ -142,7 +135,7 @@ fun GoalsScreen(stats: Stats, exercises: List<Exercise>, goals: Map<String, Goal
         item {
             Header("Muscles", nav::back)
             Note(
-                "Hard sets in the last 7 days. An exercise counts in full for its main muscle, and half for those that help.",
+                "Hard sets in the last 7 days",
                 Modifier.padding(start = MARGIN, end = MARGIN, bottom = 16.dp), type.bodyLarge,
             )
         }
@@ -184,9 +177,9 @@ fun MuscleScreen(
         if (from.isNotEmpty()) {
             item { SectionLabel("From") }
             items(from.entries.sortedByDescending { it.value }, key = { it.key }) { (exercise, amount) ->
-                val helps = exercises.find { it.name == exercise }?.muscle != muscle
+                val share = exercises.find { it.name == exercise }?.shares?.get(muscle) ?: 1.0
                 LineItem(exercise, Modifier.clickable { nav.open("exercise", exercise) }) {
-                    if (helps) Note(if (sets) "helps, counts half" else "helps")
+                    if (sets && share < 1) Note("${shareText(share)} each")
                     Text(
                         if (sets) setCount(amount) + if (amount == 1.0) " set" else " sets" else measure.text(amount),
                         Modifier.padding(start = 12.dp), style = type.titleMedium,
@@ -195,7 +188,7 @@ fun MuscleScreen(
             }
             if (!sets) item {
                 Note(
-                    "An exercise is divided over its muscles, with half a share for those that help.",
+                    "Divided over the muscles each exercise works",
                     Modifier.padding(start = MARGIN, end = MARGIN, top = 12.dp),
                 )
             }
@@ -213,7 +206,7 @@ fun MuscleScreen(
                         Text(one?.label ?: "None", style = type.bodyLarge)
                         if (one != null) Note(one.text())
                     }
-                    if (chosen) Tag("Chosen")
+                    if (chosen) GlyphMark(Glyph.Check)
                 }
                 Rule(Modifier.padding(horizontal = MARGIN))
             }
@@ -269,6 +262,55 @@ fun BodyweightScreen(body: BodyweightLog, nav: Navigator, repository: WorkoutRep
             LineItem(dayText(entry)) {
                 Text("${WatchProtocol.formatWeight(entry.weightLb)} lb", style = type.bodyLarge)
                 ActionMenu("Options for ${dayText(entry)}", "Delete" to { write { repository.deleteBodyweight(entry.day) } })
+            }
+        }
+    }
+}
+
+fun shareText(share: Double) = when (share) {
+    0.0 -> "–"
+    0.25 -> "¼"
+    0.5 -> "½"
+    else -> "1"
+}
+
+/** How much of a set counts for each muscle, to change it to how you do the exercise. */
+@Composable
+fun SharesScreen(exercise: Exercise?, changed: Boolean, nav: Navigator, onEachSide: (Boolean) -> Unit, onChange: (Map<String, Double>?) -> Unit) {
+    val shares = exercise?.shares ?: return
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item {
+            Header(exercise.name, nav::back)
+            Note("What one set counts for", Modifier.padding(start = MARGIN, end = MARGIN, bottom = 12.dp), type.bodyLarge)
+        }
+        items(ExerciseLibrary.countedMuscles) { muscle ->
+            val now = shares[muscle] ?: 0.0
+            LineItem(muscle) {
+                Row(Modifier.selectableGroup()) {
+                    listOf(0.0, 0.25, 0.5, 1.0).forEach { share ->
+                        val chosen = share == now
+                        Box(
+                            Modifier.size(44.dp).clip(BoxShape).then(if (chosen && share > 0) Modifier.background(colors.primary) else Modifier)
+                                .selectable(chosen, role = Role.RadioButton) { onChange(shares + (muscle to share)) }
+                                .semantics { contentDescription = "$muscle ${if (share == 0.0) "none" else shareText(share)}" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                shareText(share), style = type.titleMedium,
+                                color = if (chosen && share > 0) colors.onPrimary else if (chosen) colors.onSurface else colors.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (changed) item { ActionRow("Undo my changes") { onChange(null) } }
+        item {
+            Spacer(Modifier.height(24.dp))
+            LineItem("Reps are per side") {
+                Box(Modifier.offset(x = TICK_INSET)) {
+                    Tick(exercise.eachSide, false, "Reps are per side, ${if (exercise.eachSide) "on" else "off"}") { onEachSide(!exercise.eachSide) }
+                }
             }
         }
     }

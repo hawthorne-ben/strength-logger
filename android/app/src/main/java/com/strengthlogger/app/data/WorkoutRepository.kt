@@ -35,6 +35,12 @@ class WorkoutRepository(
     val templates: Flow<List<TemplateWithSets>> = dao.templates()
     val customExercises = dao.customExercises()
 
+    /** The shares you changed, by exercise. */
+    val ownShares: Flow<Map<String, Map<String, Double>>> = dao.ownShares().distinctUntilChanged().map { rows -> rows.associate { it.exercise to it.map() } }
+
+    /** Whether reps are for each side, where you changed that, by exercise. */
+    val ownSides: Flow<Map<String, Boolean>> = dao.ownSides().distinctUntilChanged().map { rows -> rows.associate { it.exercise to it.eachSide } }
+
     val goals: Flow<Map<String, Goal>> = dao.goals().distinctUntilChanged().map { rows -> rows.associate { it.muscle to it.goal } }
 
     val stats: Flow<Stats> = combine(dao.finished().distinctUntilChanged(), dao.bodyweights().distinctUntilChanged()) { rows, weights ->
@@ -70,7 +76,7 @@ class WorkoutRepository(
     suspend fun saveTemplate(id: String, name: String, sets: List<SessionSet>) = db.withTransaction {
         dao.upsert(Template(id, name))
         dao.clearTemplateSets(id)
-        dao.insertTemplateSets(sets.mapIndexed { i, s -> s.toTemplateSet(id, i) })
+        dao.insertTemplateSets(sets.withSides().mapIndexed { i, s -> s.toTemplateSet(id, i) })
     }
 
     /** Changes one planned set. */
@@ -81,6 +87,22 @@ class WorkoutRepository(
     suspend fun addMissingExercise(exercise: CustomExercise) { dao.insertNew(exercise) }
 
     suspend fun addCustomExercise(exercise: CustomExercise) = dao.upsert(exercise)
+
+    /** Null to go back to what the app says. */
+    suspend fun setShares(exercise: String, shares: Map<String, Double>?) =
+        if (shares == null) dao.clearShares(exercise) else dao.upsert(OwnShares(exercise, shares))
+
+    /** Changes what the reps mean, also of sets already logged. The numbers stay as they are. */
+    suspend fun setEachSide(exercise: String, eachSide: Boolean): Unit = db.withTransaction {
+        dao.upsert(OwnSide(exercise, eachSide))
+        dao.setSessionSides(exercise, eachSide)
+        dao.setTemplateSides(exercise, eachSide)
+    }
+
+    private suspend fun List<SessionSet>.withSides(): List<SessionSet> {
+        val own = dao.ownSidesNow().associate { it.exercise to it.eachSide }
+        return map { it.copy(eachSide = own[it.exercise] ?: (it.exercise in ExerciseLibrary.oneSided)) }
+    }
 
     // ---- Body weight and goals ----
 
@@ -102,7 +124,7 @@ class WorkoutRepository(
         )
         dao.insert(session)
         val groups = HashMap<String, String>()
-        dao.insertSets(template?.sets.orEmpty().mapIndexed { i, s ->
+        dao.insertSets(template?.sets.orEmpty().withSides().mapIndexed { i, s ->
             s.copy(
                 id = newId(), sessionId = session.id, position = i,
                 groupId = groups.getOrPut(s.groupId) { newId() },
@@ -174,7 +196,7 @@ class WorkoutRepository(
     suspend fun edit(change: (List<SessionSet>) -> List<SessionSet>): Unit = db.withTransaction {
         val session = dao.activeSessionNow() ?: return@withTransaction
         val before = dao.setsNow(session.id)
-        val after = change(before).mapIndexed { i, s -> s.copy(sessionId = session.id, position = i) }
+        val after = change(before).withSides().mapIndexed { i, s -> s.copy(sessionId = session.id, position = i) }
         val old = before.associateBy { it.id }
         val kept = after.mapTo(HashSet()) { it.id }
         dao.insertSets(after.filter { it.id !in old })
@@ -227,6 +249,8 @@ class WorkoutRepository(
             val uploads = old.allFinishedUploads()
             val weights = old.bodyweightsNow()
             val goals = old.allGoals()
+            val shares = old.allShares()
+            val sides = old.ownSidesNow()
             db.withTransaction {
                 templates.forEach {
                     dao.template(it.template.id)?.takeIf(replaceable)?.let { mine -> dao.deleteTemplate(mine.template.id) }
@@ -237,6 +261,10 @@ class WorkoutRepository(
                 uploads.forEach { dao.insertNew(it) }
                 weights.forEach { dao.insertNew(it) }
                 goals.forEach { dao.insertNew(it) }
+                shares.forEach { dao.insertNew(it) }
+                sides.forEach { dao.insertNew(it) }
+                // What was just added goes by the settings on the phone.
+                dao.ownSidesNow().forEach { setEachSide(it.exercise, it.eachSide) }
             }
         } finally {
             from.close()

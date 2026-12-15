@@ -4,7 +4,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
-import kotlin.math.ceil
 import kotlin.math.sqrt
 
 /** Hard sets that make a muscle count as just trained. */
@@ -44,7 +43,7 @@ data class NextUp(
  * furthest from their goals, or the oldest of those that do about as much, so that variations of
  * the same workout take turns. The others go mostly by how long ago you did them.
  *
- * Each exercise counts for its main muscle, with the planned sets that would count as hard, and no
+ * Each exercise counts for the muscles it does the most for, with the planned sets that would count as hard, and no
  * more of them than are still missing. Muscles trained today or yesterday are left to rest, and workouts that are mostly for
  * those come last.
  */
@@ -82,14 +81,14 @@ fun Stats.nextUp(
     return listOf(first) + (all - first).sortedWith(compareBy({ it.tired }, { -(0.65 * age(it) + 0.35 * if (most > 0) it.need / most else 0.0) }))
 }
 
-/** The planned sets that would count as hard, for the main muscle of each exercise. */
+/** The planned sets that would count as hard, for the muscles each exercise does the most for. */
 private fun TemplateWithSets.hardSetsByMuscle(exercises: Map<String, Exercise>, bodyLb: Double?): Map<String, Double> {
     val plan = HashMap<String, Double>()
     // As if it had been done as planned.
     for (set in sets.mapIndexed { i, set -> set.copy(completedAt = i + 1L) }.hardSets(bodyLb)) {
         val exercise = exercises[set.exercise.lowercase()] ?: continue
-        if (exercise.muscle in ExerciseLibrary.countedMuscles) plan.merge(exercise.muscle, 1.0, Double::plus)
-        else exercise.helpers.forEach { plan.merge(it, 0.5, Double::plus) }
+        val most = exercise.shares.values.maxOrNull()
+        exercise.shares.filterValues { it == most }.forEach { (muscle, share) -> plan.merge(muscle, share, Double::plus) }
     }
     return plan
 }
@@ -99,28 +98,4 @@ private fun alike(a: Map<String, Double>, b: Map<String, Double>): Double {
     fun size(plan: Map<String, Double>) = sqrt(plan.values.sumOf { it * it })
     val sizes = size(a) * size(b)
     return if (sizes == 0.0) 0.0 else a.entries.sumOf { (muscle, sets) -> sets * (b[muscle] ?: 0.0) } / sizes
-}
-
-/** Sets still to do to reach a goal. If [heavy], any hard ones are done but some of them have to be heavy. */
-data class Missing(val muscle: String, val sets: Int, val heavy: Boolean)
-
-/** What [credits] fall short of the goals, the most first. */
-fun Map<String, Goal>.missing(credits: Map<String, Map<String, Credit>>): List<Missing> = mapNotNull { (muscle, goal) ->
-    val done = credits[muscle].total()
-    fun short(aim: Int, got: Double) = ceil(aim - got).toInt()
-    val hard = short(goal.hard.first, done.hard)
-    val heavy = goal.heavy?.let { short(it.first, done.heavy) } ?: 0
-    when {
-        hard > 0 && hard >= heavy -> Missing(muscle, hard, heavy = false)
-        heavy > 0 -> Missing(muscle, heavy, heavy = true)
-        else -> null
-    }
-}.sortedByDescending { it.sets }
-
-/** The estimated strength of the top set of each of the last [count] workouts with it, oldest first, for a small chart. */
-fun Stats.trend(exercise: String, count: Int = 12): List<Double> {
-    val bodyLb = body.latest?.weightLb
-    val tops = days(exercise).take(count).mapNotNull { it.sets.top(bodyLb) }
-    val weighted = tops.firstOrNull()?.let { it.load(bodyLb) > 0 } ?: return emptyList()
-    return tops.filter { (it.load(bodyLb) > 0) == weighted }.map { it.strength(bodyLb) }.reversed()
 }

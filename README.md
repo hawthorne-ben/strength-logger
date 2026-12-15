@@ -135,26 +135,28 @@ The feature set follows what Strong and Hevy have in common:
 - Sets are edited in place, next to what you did last time. Tap "Last time" to copy it. Tap a set's number to mark it as a warm-up or remove it.
 - A new weight or rep count changes only that set.
 - Warm-ups are left out of volume, hard sets and records.
+- Reps are what each muscle does. Two dumbbells count together, for the reps of one arm, also when you alternate. What you do one side at a time is logged as the weight and reps of one side, shown as "40 lb x 12/side", and the volume and rest target count both. That is already on for exercises like lunges and one-arm rows, and can be changed behind the muscles on an exercise's page.
 - "Left" is how many more reps there could have been, or empty if you didn't say. Type over it like the other numbers: anything above 3 becomes 3+.
 - One-rep maxes are Epley estimates, with reps capped at 12. On an exercise's page they count the reps left too, so 165 x 8 with 2 left is judged as 10 reps. "3+" is too vague to count.
-- A record means beating every earlier workout, so the first time doing an exercise never counts. Only reps actually done count.
+- A record means beating every earlier workout, so the first time doing an exercise never counts. Only reps actually done count. Past 12 reps, where an estimated max stops meaning much, it takes more reps than ever with at least that weight.
 
 The app has three tabs, one for each thing you open it for:
 
 - **Today:** the workout to do next, why, and what is different this time. That is the template that does the most for the muscles furthest from their goals. Variations that train the same muscles take turns, and those that are mostly for muscles trained today or yesterday come last (`data/Next.kt`). Your other templates are below it, mostly by how long ago you did them. During a workout, the app opens to that instead.
-- **Week:** whether you are doing enough. What is missing for your goals, what each muscle got, and that week's workouts, with a searchable list of all of them behind it.
+- **Week:** whether you are doing enough. What each muscle got, next to your goals, and that week's workouts, with a searchable list of all of them behind it.
 - **Lifts:** whether it is working. Every exercise you have done with its trend, where those ready for more weight or without progress come first.
 
 Week charts hard sets, time or volume in twelve bars of 7 days
-each, counted back from today, and under it what each muscle got of that. Time and volume are divided over the muscles an exercise works,
-with half a share for those that help, so they add up to the whole. Time there is lifting and the rest after it. Warm-ups and body weight add nothing to the volume.
+each, counted back from today, and under it what each muscle got of that. Time and volume are divided over the muscles an exercise works
+in the same proportions as its sets, so they add up to the whole. Time there is lifting and the rest after it. Warm-ups and body weight add nothing to the volume.
 
 **Hard sets** (`data/HardSets.kt`) are the ones with up to 3 reps left. Where that wasn't answered, every set counts except
 ramp-up sets: those before the best set of that exercise, with less than 70% of its estimated max. Lighter sets after it count,
 as you are tired by then. A finished workout shows the sets that don't count in grey.
 
-A set counts in full for the exercise's main muscle and half for those that help, as listed in `data/ExerciseLibrary.kt`. Your own
-exercises take the helpers of the built-in one you say they are most like. Each muscle can have a goal for 7 days: maintain (4 hard sets), size (10), strength (6, of which 4
+A set counts as 1, 1/2 or 1/4 for each muscle the exercise works, as listed by kind of movement in `data/ExerciseLibrary.kt`, with the
+studies behind it. Most exercises were never measured, so these are estimates. To change them, tap the muscles on an exercise's page. Your own
+exercises take after the built-in one you say they are most like. Each muscle can have a goal for 7 days: maintain (4 hard sets), size (10), strength (6, of which 4
 heavy) or both (10, of which 4 heavy). A heavy set is 6 reps or fewer with at least 80% of that day's estimated max. A muscle
 that misses its goal in the last 7 days and in the 7 before turns ochre.
 
@@ -169,7 +171,7 @@ without the cap at 12 reps. The other sets of a pyramid only lead up to it. The 
 
 - **Ready for more:** the top set reached the planned weight and reps with 2 or more left, or with 1 left in two workouts running. The next step is about 2.5%, in steps of 5 lb (2.5 lb under 50), or twice that for a pair of dumbbells. One tap changes that set, in the workout or in the template.
 - **The next set:** lighter, if the last set had nothing left and a heavier one is planned. Heavier, if the last set left at least 2 more than last time at the same weight and reps.
-- **No progress:** the top set gained 1% or less in the last eight weeks, going by at least five workouts over five weeks. Anything shorter mostly picks up good and bad days. Only workouts where you said how many reps were left count. If that is usually 2 or more, it says to push harder, and otherwise it offers similar exercises you haven't done in six weeks. Those also come first when you swap an exercise.
+- **No progress:** the top set gained 1% or less in the last eight weeks, going by at least five workouts over five weeks. Anything shorter mostly picks up good and bad days. Only workouts where you said how many reps were left count. If that is usually 2 or more, it says to push harder, and otherwise it offers three similar exercises you haven't done in six weeks, one of them a lesser-known one with a line on how to do it. Those also come first when you swap an exercise.
 - **Stronger than usual:** a finished workout compared with the six weeks before it, where a workout counts half as much for every two weeks it is older. An exercise needs three earlier workouts, and the total needs two such exercises. A difference of 1% is called the same.
 - **Rest between sets:** the middle one of your rests for an exercise over the last 30 days, and over the 60 days before that.
 

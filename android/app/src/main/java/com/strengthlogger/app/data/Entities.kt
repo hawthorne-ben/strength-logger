@@ -26,6 +26,8 @@ data class TemplateSet(
     val reps: Int,
     val weightLb: Double,
     val warmup: Boolean,
+    /** See [SessionSet.eachSide]. */
+    @ColumnInfo(defaultValue = "0") val eachSide: Boolean = false,
 )
 
 @Entity
@@ -69,8 +71,12 @@ data class SessionSet(
     @ColumnInfo(defaultValue = "0") val warmup: Boolean = false,
     /** Reps in reserve: how many more there would have been, or [MORE_REPS_LEFT]. Null if not answered. */
     val repsLeft: Int? = null,
+    /** Done one side at a time: [reps] and [weightLb] are for one side, and the other did the same. Set by the repository, from [OwnSide] and [ExerciseLibrary]. */
+    @ColumnInfo(defaultValue = "0") val eachSide: Boolean = false,
 ) {
     val done get() = completedAt != null
+    /** Of both sides together. */
+    val totalReps get() = if (eachSide) reps * 2 else reps
 }
 
 /** Where a finished workout has got to on its way to Strava. */
@@ -101,14 +107,30 @@ data class Bodyweight(@PrimaryKey val day: String, val weightLb: Double)
 @Entity
 data class MuscleGoal(@PrimaryKey val muscle: String, val goal: Goal)
 
+/** What a set of [exercise] counts for, where that was changed. [shares] is like "Quads=1.0,Glutes=0.5". */
+@Entity
+data class OwnShares(@PrimaryKey val exercise: String, val shares: String) {
+    constructor(exercise: String, shares: Map<String, Double>) :
+        this(exercise, shares.filterValues { it > 0 }.entries.joinToString(",") { "${it.key}=${it.value}" })
+
+    fun map(): Map<String, Double> = shares.split(',').mapNotNull { part ->
+        val share = part.substringAfter('=', "").toDoubleOrNull() ?: return@mapNotNull null
+        part.substringBefore('=').takeIf { it in ExerciseLibrary.countedMuscles }?.let { it to share }
+    }.toMap()
+}
+
+/** Whether the reps of [exercise] are for each side, where that was changed. */
+@Entity
+data class OwnSide(@PrimaryKey val exercise: String, val eachSide: Boolean)
+
 /** Guesses beyond this are noise, so there is one answer for anything more. */
 const val MAX_REPS_LEFT = 3
 const val MORE_REPS_LEFT = MAX_REPS_LEFT + 1
 
 fun SessionSet.toTemplateSet(templateId: String, position: Int) =
-    TemplateSet(newId(), templateId, groupId, position, exercise, reps, weightLb, warmup)
+    TemplateSet(newId(), templateId, groupId, position, exercise, reps, weightLb, warmup, eachSide)
 
 fun TemplateSet.toSet() = SessionSet(
     id = id, groupId = groupId, position = position, exercise = exercise,
-    reps = reps, weightLb = weightLb, warmup = warmup,
+    reps = reps, weightLb = weightLb, warmup = warmup, eachSide = eachSide,
 )

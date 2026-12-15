@@ -5,14 +5,14 @@ package com.strengthlogger.app.data
 fun List<SessionSet>.groups(): List<List<SessionSet>> = groupBy { it.groupId }.values.toList()
 
 /** A new exercise that repeats [last], the sets from last time, or three empty sets. */
-fun newExercise(name: String, last: List<SessionSet>): List<SessionSet> {
+fun newExercise(name: String, last: List<SessionSet>, eachSide: Boolean = false): List<SessionSet> {
     val group = newId()
     val plan = last.ifEmpty {
         List(3) {
             SessionSet(groupId = group, exercise = name, reps = 10, weightLb = 0.0)
         }
     }
-    return plan.map { it.copy(id = newId(), groupId = group, exercise = name, startedAt = null, completedAt = null, removed = false, repsLeft = null) }
+    return plan.map { it.copy(id = newId(), groupId = group, exercise = name, startedAt = null, completedAt = null, removed = false, repsLeft = null, eachSide = eachSide) }
 }
 
 fun List<SessionSet>.withSetAdded(groupId: String): List<SessionSet> {

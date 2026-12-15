@@ -51,9 +51,11 @@ fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, 
             val stats by repository.stats.collectAsStateWithLifecycle(Stats())
             val templates by repository.templates.collectAsStateWithLifecycle(emptyList())
             val custom by repository.customExercises.collectAsStateWithLifecycle(emptyList())
+            val ownShares by repository.ownShares.collectAsStateWithLifecycle(emptyMap())
+            val ownSides by repository.ownSides.collectAsStateWithLifecycle(emptyMap())
             val goals by repository.goals.collectAsStateWithLifecycle(emptyMap())
             val connections by sync.state.collectAsStateWithLifecycle()
-            val exercises = remember(custom, stats) { ExerciseLibrary.all(custom, stats.exercises) }
+            val exercises = remember(custom, stats, ownShares, ownSides) { ExerciseLibrary.all(custom, stats.exercises, ownShares, ownSides) }
 
             val stack = rememberSaveable(
                 saver = listSaver<SnapshotStateList<String>, String>({ it.toList() }, { it.toMutableStateList() })
@@ -92,6 +94,9 @@ fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, 
                         "past" -> WorkoutDetail(arg, false, stats, templates, connections, sync, repository, write, nav)
                         "exercise" -> ExerciseDetail(arg, stats, exercises, templates, active, nav, repository, write)
                         "exercises" -> ExerciseList(exercises, stats, "Exercises", nav::back, addCustom) { nav.open("exercise", it) }
+                        "shares" -> SharesScreen(exercises.find { it.name == arg }, changed = arg in ownShares, nav, { write { repository.setEachSide(arg, it) } }) {
+                            write { repository.setShares(arg, it) }
+                        }
                         "log" -> LogScreen(stats, nav)
                         "goals" -> GoalsScreen(stats, exercises, goals, nav)
                         "muscle" -> {

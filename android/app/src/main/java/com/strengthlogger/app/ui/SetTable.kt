@@ -48,7 +48,7 @@ private val WEIGHT_WIDTH = 72.dp
 private val REPS_WIDTH = 52.dp
 private val LEFT_WIDTH = 48.dp
 private val TICK_WIDTH = 48.dp
-private val TICK_INSET = 11.dp  // lines the square up with the margin, not its touch area
+val TICK_INSET = 11.dp  // lines the square up with the margin, not its touch area
 
 /** One exercise with its sets. [onToggle] is null in a template, where nothing can be ticked off. */
 @Composable
@@ -83,7 +83,7 @@ fun ExerciseSets(
             ColumnLabel("Set", Modifier.width(LABEL_WIDTH), TextAlign.Start)
             ColumnLabel("Last time", Modifier.weight(1f), TextAlign.Start)
             ColumnLabel("lb", Modifier.width(WEIGHT_WIDTH))
-            ColumnLabel("Reps", Modifier.width(REPS_WIDTH))
+            ColumnLabel(if (group.first().eachSide) "Per side" else "Reps", Modifier.width(REPS_WIDTH))
             if (onToggle != null) ColumnLabel("Left", Modifier.width(LEFT_WIDTH))
             Spacer(Modifier.width(if (onToggle != null) TICK_WIDTH else TICK_INSET))
         }
@@ -214,7 +214,7 @@ private fun SetRow(
 
 /** An empty square that fills in, then gets its tick drawn. */
 @Composable
-private fun Tick(done: Boolean, isNext: Boolean, description: String, onClick: () -> Unit) {
+fun Tick(done: Boolean, isNext: Boolean, description: String, onClick: () -> Unit) {
     val progress by animateFloatAsState(if (done) 1f else 0f, tween(260), label = "tick")
     val ink = colors.onSurface
     val ground = colors.surface

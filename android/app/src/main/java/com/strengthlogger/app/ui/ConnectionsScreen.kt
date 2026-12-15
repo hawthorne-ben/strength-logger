@@ -19,9 +19,6 @@ import com.strengthlogger.app.sync.ConnectionsState
 import com.strengthlogger.app.sync.GoogleAuth
 import com.strengthlogger.app.sync.Sync
 import kotlinx.coroutines.launch
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 @Composable
 fun ConnectionsScreen(state: ConnectionsState, sync: Sync, templatesText: () -> String, nav: Navigator) {
@@ -110,8 +107,5 @@ private fun Service(name: String, about: String, problem: String?, buttons: @Com
     }
 }
 
-private val time = DateTimeFormatter.ofPattern("h:mm a")
-
 private fun whenText(epochSec: Long) =
-    dayText(epochSec).replace("Today", "today").replace("Yesterday", "yesterday") + " at " +
-        Instant.ofEpochSecond(epochSec).atZone(ZoneId.systemDefault()).format(time)
+    dayText(epochSec).replace("Today", "today").replace("Yesterday", "yesterday") + " at " + timeText(epochSec)

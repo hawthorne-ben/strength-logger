@@ -26,7 +26,7 @@ fun List<SessionSet>.hardSets(bodyLb: Double? = null): List<SessionSet> =
         }
     }
 
-/** Sets credited to a muscle: 1 each if it is what the exercise is for, and half if it helps. */
+/** Sets credited to a muscle, each for the share of it that the exercise gives that muscle. */
 data class Credit(val hard: Double = 0.0, val heavy: Double = 0.0) {
     operator fun plus(other: Credit) = Credit(hard + other.hard, heavy + other.heavy)
 }
@@ -45,8 +45,7 @@ fun List<PastSession>.credits(exercises: List<Exercise>): Map<String, Map<String
             fun credit(muscle: String, share: Double) {
                 credits.getOrPut(muscle) { HashMap() }.merge(exercise.name, Credit(share, if (heavy) share else 0.0), Credit::plus)
             }
-            credit(exercise.muscle, 1.0)
-            exercise.helpers.forEach { credit(it, 0.5) }
+            exercise.shares.forEach { (muscle, share) -> credit(muscle, share) }
         }
     }
     return credits
@@ -54,18 +53,14 @@ fun List<PastSession>.credits(exercises: List<Exercise>): Map<String, Map<String
 
 /**
  * Divides what each exercise took, like time or pounds, over the muscles it works, and says for
- * each muscle which exercise it came from. A muscle that helps gets half of what the main one
- * gets, and together they get all of it, so it adds up.
+ * each muscle which exercise it came from. Together they get all of it, so it adds up.
  */
 fun Map<String, Double>.byMuscle(exercises: List<Exercise>): Map<String, Map<String, Double>> {
     val known = exercises.associateBy { it.name.lowercase() }
     val shares = HashMap<String, HashMap<String, Double>>()
     for ((name, amount) in filterValues { it > 0 }) {
         val exercise = known[name.lowercase()]
-        val parts = exercise?.helpers.orEmpty().associateWith { 0.5 }.toMutableMap()
-        // "Full body" says less than the muscles themselves, if those are known.
-        val main = exercise?.muscle ?: "Other"
-        if (parts.isEmpty() || main in ExerciseLibrary.countedMuscles) parts[main] = 1.0
+        val parts = exercise?.shares?.ifEmpty { null } ?: mapOf((exercise?.muscle ?: "Other") to 1.0)
         for ((muscle, part) in parts) {
             shares.getOrPut(muscle) { HashMap() }.merge(exercise?.name ?: name, amount * part / parts.values.sum(), Double::plus)
         }

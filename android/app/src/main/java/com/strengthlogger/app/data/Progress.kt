@@ -124,11 +124,14 @@ fun Stats.plateau(exercise: String, now: Long = System.currentTimeMillis() / 100
     return Plateau((span / 7).roundToInt(), easy = tops.map { it.second.repsLeft!! }.average() >= 2)
 }
 
-/** Up to three exercises that could take its place, and that you haven't done lately. */
+/** Up to three exercises that could take its place, and that you haven't done lately. The last is one that fewer people know, if there is one. */
 fun Stats.alternatives(exercise: String, all: List<Exercise>, now: Long = System.currentTimeMillis() / 1000): List<Exercise> {
     val known = all.find { it.name == exercise } ?: return emptyList()
-    return ExerciseLibrary.similar(known, all)
-        .filter { other -> days(other.name).none { now - it.session.startedAt <= RECENT_DAYS * DAY } }.take(3)
+    val (lesserKnown, common) = ExerciseLibrary.similar(known, all)
+        .filter { other -> days(other.name).none { now - it.session.startedAt <= RECENT_DAYS * DAY } }
+        .partition { ExerciseLibrary.about(it.name) != null }
+    val one = lesserKnown.take(1)
+    return common.take(3 - one.size) + one + lesserKnown.drop(1).take(maxOf(0, 3 - one.size - common.size))
 }
 
 // ---- Compared with usual ----
@@ -184,4 +187,39 @@ fun Stats.usualRest(exercise: String, now: Long = System.currentTimeMillis() / 1
         return if (rests.size < 5) null else (rests[rests.size / 2] / 5.0).roundToInt() * 5
     }
     return median(0..30 * DAY)?.let { it to median(30 * DAY + 1..90 * DAY) }
+}
+
+// ---- Over time ----
+
+/** What progress on an exercise is measured by. [LongSets] are over 12 reps, where a one-rep max says little. */
+enum class Gauge { OneRepMax, LongSets, Reps }
+
+data class Course(val gauge: Gauge, val points: List<Point>) {
+    data class Point(val at: Long, val set: SessionSet, val value: Double)
+}
+
+/** The best set of every workout with it, oldest first. All charts go by this, so that they agree. Null if it was never done. */
+fun Stats.course(exercise: String): Course? {
+    val tops = days(exercise).mapNotNull { day -> day.sets.top(day.bodyLb)?.let { day to it } }
+    fun weighted(top: Pair<ExerciseDay, SessionSet>) = top.second.load(top.first.bodyLb) > 0
+    val same = tops.filter { weighted(it) == weighted(tops.first()) }.ifEmpty { return null }  // pounds and reps don't compare
+    val gauge = when {
+        !weighted(same.first()) -> Gauge.Reps
+        same.count { it.second.reps > 12 } * 2 >= same.size -> Gauge.LongSets
+        else -> Gauge.OneRepMax
+    }
+    return Course(gauge, same.map { (day, top) ->
+        val lb = day.bodyLb
+        val set = when (gauge) {
+            Gauge.OneRepMax -> day.sets.working().maxBy { it.estimatedMax(lb) }
+            Gauge.LongSets -> top
+            Gauge.Reps -> day.sets.working().maxBy { it.reps }
+        }
+        val value = when (gauge) {
+            Gauge.OneRepMax -> set.estimatedMax(lb)
+            Gauge.LongSets -> set.strength(lb)
+            Gauge.Reps -> set.reps.toDouble()
+        }
+        Course.Point(day.session.startedAt, set, value)
+    }.reversed())
 }

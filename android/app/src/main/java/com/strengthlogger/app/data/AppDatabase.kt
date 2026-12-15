@@ -18,15 +18,47 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Database(
-    entities = [Template::class, TemplateSet::class, Session::class, SessionSet::class, CustomExercise::class, StravaUpload::class, Bodyweight::class, MuscleGoal::class],
-    version = 6,
+    entities = [Template::class, TemplateSet::class, Session::class, SessionSet::class, CustomExercise::class, StravaUpload::class, Bodyweight::class, MuscleGoal::class, OwnShares::class, OwnSide::class],
+    version = 8,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): WorkoutDao
 
     companion object {
         fun builder(context: Context, name: String) = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+
+        /**
+         * Reps can be for each side. Tibialis raises were logged as both sides together, and become
+         * reps for each. Other exercises already in use keep counting as they did.
+         */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE OwnSide (exercise TEXT NOT NULL, eachSide INTEGER NOT NULL, PRIMARY KEY(exercise))")
+                for (table in listOf("SessionSet", "TemplateSet")) {
+                    db.execSQL("ALTER TABLE $table ADD COLUMN eachSide INTEGER NOT NULL DEFAULT 0")
+                    db.execSQL("UPDATE $table SET eachSide = 1, reps = (reps + 1) / 2 WHERE exercise = 'Tibialis Raise'")
+                    db.execSQL("INSERT OR IGNORE INTO OwnSide SELECT DISTINCT exercise, 1 FROM $table WHERE exercise = 'Tibialis Raise'")
+                    val names = ExerciseLibrary.oneSided.joinToString { "'$it'" }
+                    db.execSQL("INSERT OR IGNORE INTO OwnSide SELECT DISTINCT exercise, 0 FROM $table WHERE exercise IN ($names)")
+                }
+            }
+        }
+
+        /** Shoulders become front, side and rear delts, which each take over the goal. */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE OwnShares (exercise TEXT NOT NULL, shares TEXT NOT NULL, PRIMARY KEY(exercise))")
+                for (muscle in listOf("Front delts", "Side delts", "Rear delts")) {
+                    db.execSQL("INSERT INTO MuscleGoal (muscle, goal) SELECT '$muscle', goal FROM MuscleGoal WHERE muscle = 'Shoulders'")
+                }
+                db.execSQL("DELETE FROM MuscleGoal WHERE muscle = 'Shoulders'")
+                db.execSQL(
+                    "UPDATE CustomExercise SET muscle = CASE similarTo WHEN 'Overhead Press' THEN 'Front delts' " +
+                        "WHEN 'Rear Delt Fly' THEN 'Rear delts' ELSE 'Side delts' END WHERE muscle = 'Shoulders'"
+                )
+            }
+        }
 
         val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) = db.execSQL("ALTER TABLE CustomExercise ADD COLUMN similarTo TEXT")
@@ -157,6 +189,28 @@ interface WorkoutDao {
     @Query("DELETE FROM MuscleGoal WHERE muscle = :muscle")
     suspend fun clearGoal(muscle: String)
 
+    @Query("SELECT * FROM OwnShares")
+    fun ownShares(): Flow<List<OwnShares>>
+
+    @Upsert suspend fun upsert(shares: OwnShares)
+
+    @Query("DELETE FROM OwnShares WHERE exercise = :exercise")
+    suspend fun clearShares(exercise: String)
+
+    @Query("SELECT * FROM OwnSide")
+    fun ownSides(): Flow<List<OwnSide>>
+
+    @Query("SELECT * FROM OwnSide")
+    suspend fun ownSidesNow(): List<OwnSide>
+
+    @Upsert suspend fun upsert(side: OwnSide)
+
+    @Query("UPDATE SessionSet SET eachSide = :eachSide WHERE exercise = :exercise")
+    suspend fun setSessionSides(exercise: String, eachSide: Boolean)
+
+    @Query("UPDATE TemplateSet SET eachSide = :eachSide WHERE exercise = :exercise")
+    suspend fun setTemplateSides(exercise: String, eachSide: Boolean)
+
     @Query("UPDATE Session SET condition = :condition WHERE id = :id")
     suspend fun setCondition(id: String, condition: Condition?)
 
@@ -247,6 +301,9 @@ interface WorkoutDao {
     @Query("SELECT * FROM MuscleGoal") suspend fun allGoals(): List<MuscleGoal>
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertNew(weight: Bodyweight): Long
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertNew(goal: MuscleGoal): Long
+    @Query("SELECT * FROM OwnShares") suspend fun allShares(): List<OwnShares>
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertNew(shares: OwnShares): Long
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertNew(side: OwnSide): Long
 
     @Query("DELETE FROM Session WHERE id = :id")
     suspend fun deleteSession(id: String)

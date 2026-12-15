@@ -37,7 +37,8 @@ object TemplateFile {
             }
             check(found.isNotEmpty(), "start with a template's name, like “# Push day”")
             check(':' in line, "expected an exercise and its sets, like “Bench Press: 3 sets of 135 x 8”")
-            val (typed, muscle) = exercise.matchEntire(line.substringBeforeLast(':').trim())?.destructured ?: run { check(false, "the exercise needs a name"); error("") }
+            val (typed, inBrackets) = exercise.matchEntire(line.substringBeforeLast(':').trim())?.destructured ?: run { check(false, "the exercise needs a name"); error("") }
+            val muscle = if (inBrackets.equals("Shoulders", ignoreCase = true)) "Side delts" else inBrackets  // from before they were split
             check(muscle.isEmpty() || ExerciseLibrary.muscles.any { it.equals(muscle, ignoreCase = true) }, "$muscle isn't one of ${ExerciseLibrary.muscles.joinToString()}")
             val name = known[typed.lowercase()] ?: typed
             val group = newId()

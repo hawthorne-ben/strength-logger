@@ -34,7 +34,7 @@ import com.strengthlogger.app.watch.WatchProtocol
 /** How many times seven days to look back. */
 const val WEEKS = 12
 
-/** Whether you are doing enough: the last twelve weeks, what each muscle got, what is missing, and that week's workouts. */
+/** Whether you are doing enough: the last twelve weeks, what each muscle got, and that week's workouts. */
 @Composable
 fun WeekScreen(stats: Stats, exercises: List<Exercise>, goals: Map<String, Goal>, nav: Navigator) {
     val today = LocalDate.now()
@@ -48,11 +48,7 @@ fun WeekScreen(stats: Stats, exercises: List<Exercise>, goals: Map<String, Goal>
             item { Note("Finished workouts show up here.", Modifier.padding(horizontal = MARGIN), type.bodyLarge) }
             return@LazyColumn
         }
-        // Keys, so that a section keeps its place and stays unfolded when another one appears.
         item(key = "stats") { WeeklyStats(weeks, picked, measure, { measure = it }) { picked = it } }
-        if (measure == Measure.Sets && picked == weeks.lastIndex && goals.isNotEmpty()) {
-            item(key = "missing") { Missing(remember(week, goals, exercises) { goals.missing(week.sessions.credits(exercises)) }) }
-        }
         item(key = "muscles") { MuscleLedger(week, measure, stats, exercises, goals, nav) }
         item { SectionLabel("Workouts") }
         if (week.sessions.isEmpty()) {
@@ -66,21 +62,6 @@ fun WeekScreen(stats: Stats, exercises: List<Exercise>, goals: Map<String, Goal>
             Rule(Modifier.padding(horizontal = MARGIN))
             ActionRow(if (stats.sessions.size == 1) "All workouts" else "All ${stats.sessions.size} workouts") { nav.open("log") }
             Rule(Modifier.padding(horizontal = MARGIN))
-        }
-    }
-}
-
-/** The muscles furthest from their goal. The rest is in the list below it. */
-@Composable
-private fun Missing(missing: List<Missing>) {
-    val named = missing.take(3).joinToString(", ") { "${it.muscle} ${it.sets}${if (it.heavy) " heavy" else ""}" }
-    val more = if (missing.size > 3) " and ${missing.size - 3} more" else ""
-    Column(Modifier.padding(start = MARGIN, end = MARGIN, top = 24.dp)) {
-        if (missing.isEmpty()) {
-            Text("Every goal reached", style = type.headlineSmall)
-        } else {
-            Note("Hard sets to go")
-            Text(named + more, Modifier.padding(top = 2.dp), style = type.headlineSmall)
         }
     }
 }
@@ -204,12 +185,6 @@ private fun ConditionPicker(condition: Condition?, onPick: (Condition?) -> Unit)
                 }
             }
         }
-        val meaning = when (condition) {
-            null -> null
-            Condition.Fatigued -> "Tired, sore or short of sleep."
-            Condition.Limited -> "Rushed, hurting, or missing equipment."
-        }
-        if (meaning != null) Note(meaning, Modifier.padding(top = 8.dp))
     }
 }
 
@@ -288,8 +263,15 @@ fun WorkoutDetail(
         item { ConditionPicker(past.session.condition) { write { repository.setCondition(id, it) } } }
         item { TemplateOffer(past, justFinished, templates, repository, write) }
         item {
-            SectionLabel("Exercises")
-            if (easy.isNotEmpty()) Note("Sets in grey were too light to count as hard sets.", Modifier.padding(start = MARGIN, end = MARGIN, bottom = 10.dp))
+            Row(Modifier.fillMaxWidth().padding(end = MARGIN), verticalAlignment = Alignment.CenterVertically) {
+                SectionLabel("Exercises")
+                if (easy.isNotEmpty()) {
+                    Spacer(Modifier.weight(1f))
+                    val below = Modifier.padding(start = 16.dp, top = 28.dp, bottom = 8.dp)
+                    Text("Hard set", below, style = type.bodyMedium)
+                    Note("Easy set", below)
+                }
+            }
         }
         items(past.sets.filter { it.done }.groups(), key = { it.first().groupId }) { group ->
             Column(Modifier.fillMaxWidth().clickable { nav.open("exercise", group.first().exercise) }.padding(horizontal = MARGIN)) {

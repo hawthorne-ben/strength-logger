@@ -51,26 +51,30 @@ enum class Glyph(vararg val lines: Float) {
     Back(20f, 12f, 4f, 12f, 4f, 12f, 11f, 5f, 4f, 12f, 11f, 19f),
     Down(5f, 9f, 12f, 16f, 12f, 16f, 19f, 9f),
     Clear(6f, 6f, 18f, 18f, 18f, 6f, 6f, 18f),
+    Check(4f, 13f, 9f, 18f, 9f, 18f, 20f, 6f),
     More(5f, 12f, 5f, 12f, 12f, 12f, 12f, 12f, 19f, 12f, 19f, 12f),
 }
 
 @Composable
-fun GlyphButton(glyph: Glyph, description: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun GlyphMark(glyph: Glyph, modifier: Modifier = Modifier) {
     val ink = if (glyph == Glyph.More) colors.onSurfaceVariant else colors.onSurface
+    Canvas(modifier.size(22.dp)) {
+        val u = size.width / 24
+        val width = if (glyph == Glyph.More) 2.5.dp.toPx() else 1.5.dp.toPx()
+        for (i in glyph.lines.indices step 4) {
+            val (x1, y1, x2, y2) = glyph.lines.slice(i until i + 4).map { it * u }
+            drawLine(ink, Offset(x1, y1), Offset(x2, y2), width, StrokeCap.Round)
+        }
+    }
+}
+
+@Composable
+fun GlyphButton(glyph: Glyph, description: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
         modifier.size(48.dp).clip(BoxShape).clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
-    ) {
-        Canvas(Modifier.size(22.dp)) {
-            val u = size.width / 24
-            val width = if (glyph == Glyph.More) 2.5.dp.toPx() else 1.5.dp.toPx()
-            for (i in glyph.lines.indices step 4) {
-                val (x1, y1, x2, y2) = glyph.lines.slice(i until i + 4).map { it * u }
-                drawLine(ink, Offset(x1, y1), Offset(x2, y2), width, StrokeCap.Round)
-            }
-        }
-    }
+    ) { GlyphMark(glyph) }
 }
 
 /** [solid] is for the one main thing to do on a screen. */
@@ -201,15 +205,18 @@ fun Tag(text: String) = Text(
     style = type.labelSmall, color = colors.onPrimary, maxLines = 1,
 )
 
-/** A name with one figure at the end of the line. */
+/** A name, with a [note] right after it if there is one, and one figure at the end of the line. */
 @Composable
-fun LineItem(name: String, modifier: Modifier = Modifier, end: @Composable RowScope.() -> Unit) {
+fun LineItem(name: String, modifier: Modifier = Modifier, note: String? = null, end: @Composable RowScope.() -> Unit) {
     Column(modifier) {
         Row(
             Modifier.padding(horizontal = MARGIN).heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(name, Modifier.weight(1f), style = type.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(name, Modifier.weight(1f, fill = false).alignByBaseline(), style = type.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                note?.let { Note(it, Modifier.alignByBaseline()) }
+            }
             end()
         }
         Rule(Modifier.padding(horizontal = MARGIN))
@@ -235,7 +242,7 @@ fun clock(seconds: Long): String {
 
 /** Weight first, like the columns you log it in. */
 fun setText(set: SessionSet) =
-    if (set.weightLb > 0) "${WatchProtocol.formatWeight(set.weightLb)} lb × ${set.reps}" else countText(set.reps, "rep")
+    (if (set.weightLb > 0) "${WatchProtocol.formatWeight(set.weightLb)} lb × ${set.reps}" else countText(set.reps, "rep")) + if (set.eachSide) "/side" else ""
 
 /** "2", "3+", or null if it wasn't answered. */
 fun leftNumber(set: SessionSet): String? = set.repsLeft?.let { if (it >= MORE_REPS_LEFT) "$MAX_REPS_LEFT+" else "$it" }
@@ -243,6 +250,10 @@ fun leftNumber(set: SessionSet): String? = set.repsLeft?.let { if (it >= MORE_RE
 fun leftText(set: SessionSet): String? = leftNumber(set)?.let { "$it left" }
 
 fun countText(count: Int, noun: String) = if (count == 1) "1 $noun" else "$count ${noun}s"
+
+private val timeFormat = DateTimeFormatter.ofPattern("h:mm a")
+
+fun timeText(epochSec: Long): String = Instant.ofEpochSecond(epochSec).atZone(ZoneId.systemDefault()).format(timeFormat)
 
 private val dayFormat = DateTimeFormatter.ofPattern("EEE, MMM d")
 private val yearFormat = DateTimeFormatter.ofPattern("MMM d, yyyy")

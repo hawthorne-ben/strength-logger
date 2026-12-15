@@ -29,20 +29,22 @@ fun Stats.target(group: List<SessionSet>): RecordTarget? {
     val before = days(exercise).flatMap { it.sets.working() }
     if (before.isEmpty()) return null
     val bestMax = before.maxOf { it.oneRepMax(bodyLb) }
-    val bestReps = before.filter { it.weightLb == 0.0 }.maxOfOrNull { it.reps } ?: 0
     val today = ExerciseDay(Session(name = "", startedAt = 0), group, bodyLb).best
     val planned = group.firstOrNull { !it.done && !it.warmup }
 
     if (today != null && today.beats(before, bodyLb)) return RecordTarget(today.weightLb, today.reps, true)
     if (planned == null || planned.reps < 1 || ExerciseLibrary.isAssisted(exercise)) return null
     val load = planned.load(bodyLb)
+    val bestReps = before.mostReps(load, bodyLb)
     val toBeat = bestMax + 0.01
     if (bestMax == 0.0) return if (load <= 0) RecordTarget(0.0, bestReps + 1, false) else null
     if (load <= 0) return null
     val most = minOf(planned.reps + 2, 12)
     (1..most).firstOrNull { load * perRepMax(it) > toBeat }?.let { return RecordTarget(planned.weightLb, it, false) }
-    // Past 12 reps without weight, only the count can still go up.
-    if (planned.weightLb == 0.0 && bestReps >= 12 && load * perRepMax(12) >= bestMax - 0.01) return RecordTarget(0.0, bestReps + 1, false)
+    // Past 12 reps, only the count can still go up.
+    if ((planned.weightLb == 0.0 || planned.reps >= 12) && bestReps >= 12 && load * perRepMax(12) >= bestMax - 0.01) {
+        return RecordTarget(planned.weightLb, bestReps + 1, false)
+    }
     val reps = minOf(planned.reps, 12)
     val lb = toBeat / perRepMax(reps) - (load - planned.weightLb)
     return RecordTarget((floor(lb / step(lb)) + 1) * step(lb), reps, false)

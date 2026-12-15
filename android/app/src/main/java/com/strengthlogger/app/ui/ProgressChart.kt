@@ -29,9 +29,9 @@ import kotlin.math.pow
 
 data class ProgressPoint(val at: Long, val value: Double, val detail: String)
 
-/** One line over time. Touch or drag to read a workout; the caption shows the latest otherwise. */
+/** One line over time. Touch or drag to read a workout; the caption shows the latest otherwise. Without a [unit], the values themselves mean nothing and only the sets are named. */
 @Composable
-fun ProgressChart(points: List<ProgressPoint>, unit: String) {
+fun ProgressChart(points: List<ProgressPoint>, unit: String?) {
     var picked by remember(points) { mutableStateOf<Int?>(null) }
     val measurer = rememberTextMeasurer()
     val line = colors.primary
@@ -45,18 +45,25 @@ fun ProgressChart(points: List<ProgressPoint>, unit: String) {
     val high = maxOf(ceil(points.maxOf { it.value } / step) * step, low + step)
     val first = points.first().at
     val span = maxOf(1L, points.last().at - first)
+    val margin = if (unit == null) 4.dp else 40.dp
     val shown = points[picked ?: points.lastIndex]
 
     Column(Modifier.padding(horizontal = MARGIN)) {
         Text(
-            "${dayText(shown.at)}: ${shown.value.toInt()} $unit" + if (unit == "lb") "  (${shown.detail})" else "",
+            "${dayText(shown.at)}: " + when (unit) {
+                null -> shown.detail
+                "lb" -> "${shown.value.toInt()} lb  (${shown.detail})"
+                else -> "${shown.value.toInt()} $unit"
+            },
             style = type.bodyMedium,
         )
         Canvas(
             Modifier.fillMaxWidth().height(190.dp).padding(top = 8.dp)
-                .semantics { contentDescription = "Progress from ${points.first().value.toInt()} to ${points.last().value.toInt()} $unit" }
+                .semantics { contentDescription =
+                        if (unit == null) "Progress from ${points.first().detail} to ${points.last().detail}"
+                        else "Progress from ${points.first().value.toInt()} to ${points.last().value.toInt()} $unit" }
                 .pointerInput(points) {
-                    val left = 40.dp.toPx()
+                    val left = margin.toPx()
                     val right = 8.dp.toPx()
                     fun pick(x: Float) {
                         val at = first + (x - left) / (size.width - left - right) * span
@@ -69,7 +76,7 @@ fun ProgressChart(points: List<ProgressPoint>, unit: String) {
                     }
                 },
         ) {
-            val left = 40.dp.toPx()
+            val left = margin.toPx()
             val right = size.width - 8.dp.toPx()
             val top = 8.dp.toPx()
             val bottom = size.height - 24.dp.toPx()
@@ -79,8 +86,10 @@ fun ProgressChart(points: List<ProgressPoint>, unit: String) {
             var v = low
             while (v <= high + step / 2) {
                 drawLine(grid, Offset(left, y(v)), Offset(right, y(v)), 1.dp.toPx())
-                val text = measurer.measure("${v.toInt()}", label)
-                drawText(text, topLeft = Offset(left - text.size.width - 8.dp.toPx(), y(v) - text.size.height / 2))
+                if (unit != null) {
+                    val text = measurer.measure("${v.toInt()}", label)
+                    drawText(text, topLeft = Offset(left - text.size.width - 8.dp.toPx(), y(v) - text.size.height / 2))
+                }
                 v += step
             }
             val start = measurer.measure(dayText(first), label)

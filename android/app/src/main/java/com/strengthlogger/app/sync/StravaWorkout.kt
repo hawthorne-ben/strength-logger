@@ -38,7 +38,7 @@ class StravaWorkout(past: PastSession, private val zone: ZoneId = ZoneId.systemD
         .put("elapsed_time", elapsedSec)
         .put("creator", JSONObject().put("name", "Caliber"))
         .put("sets", JSONArray(known.map { set ->
-            JSONObject().put("exercise_type", STRAVA_EXERCISES[set.exercise]).put("repetitions", set.reps)
+            JSONObject().put("exercise_type", STRAVA_EXERCISES[set.exercise]).put("repetitions", set.totalReps)
                 .put("start_time", utc(set.startedAt ?: set.completedAt!!))
                 .apply { if (set.weightLb > 0) put("weight", (set.weightLb * KG_PER_LB * 100).roundToInt() / 100.0) }
         }))
@@ -49,6 +49,7 @@ class StravaWorkout(past: PastSession, private val zone: ZoneId = ZoneId.systemD
     private fun lines(sets: List<SessionSet>) = sets.groups().map { group ->
         "${group.first().exercise}: " + group.joinToString(", ") {
             (if (it.weightLb > 0) "${WatchProtocol.formatWeight(it.weightLb)} lb × ${it.reps}" else "${it.reps}") +
+                (if (it.eachSide) "/side" else "") +
                 if (it.warmup) " (warm-up)" else ""
         }
     }
@@ -176,4 +177,41 @@ val STRAVA_EXERCISES: Map<String, String> = """
     Thruster=THRUSTER
     Kettlebell Swing=KETTLEBELL_SWING
     Burpee=BURPEE
+    Larsen Press=BARBELL_FEET_UP_BENCH_PRESS
+    Spoto Press=PAUSED_BENCH_PRESS
+    Deficit Push-Up=PUSH_UP_GENERIC
+    Low-to-High Cable Fly=LOW_CABLE_FLY_CROSSOVERS
+    Meadows Row=MEADOWS_ROW
+    Seal Row=SEAL_ROW
+    Single-Arm Lat Pulldown=SINGLE_ARM_LAT_PULLDOWN
+    Dumbbell Pullover=DUMBBELL_PULLOVER
+    Deficit Deadlift=BARBELL_DEADLIFT
+    Snatch-Grip Deadlift=SNATCH_GRIP_DEADLIFT
+    Z Press=FLOOR_SEATED_DOUBLE_ARM_SHOULDER_PRESS
+    Behind-Back Cable Raise=CABLE_LATERAL_RAISE
+    Cable Y-Raise=CABLE_LATERAL_RAISE
+    Cable Rear Delt Fly=CABLE_REAR_DELT_FLY
+    Bayesian Curl=BAYESIAN_CURL
+    Spider Curl=SPIDER_CURL
+    JM Press=JM_PRESS
+    Cross-Body Extension=TRICEPS_EXTENSION_GENERIC
+    Safety Bar Squat=BARBELL_SQUAT
+    Belt Squat=BELT_SQUAT
+    Pendulum Squat=PENDULUM_SQUAT
+    Sissy Squat=SISSY_SQUAT
+    Reverse Nordic Curl=LEG_EXTENSIONS
+    Deficit Split Squat=DUMBBELL_SPLIT_SQUAT
+    Lateral Step-Up=STEP_UP
+    Curtsy Lunge=CURTSY_LUNGE
+    Deficit RDL=BARBELL_ROMANIAN_DEADLIFT
+    45-Degree Hip Extension=GHD_BACK_EXTENSIONS
+    Glute-Ham Raise=GLUTE_HAM_RAISE
+    B-Stance Hip Thrust=STAGGERED_HIP_THRUST
+    Cossack Squat=COSSACK_SQUAT
+    Copenhagen Plank=LL_COPENHAGEN_PLANK
+    Cable Hip Adduction=MACHINE_HIP_ADDUCTION
+    Cable Hip Abduction=CABLE_HIP_ABDUCTION
+    Side-Lying Hip Raise=SIDE_LYING_LEG_RAISE
+    Donkey Calf Raise=STANDING_CALF_RAISE
+    Dragon Flag=DRAGON_FLAG
 """.trimIndent().lines().associate { it.substringBefore('=') to it.substringAfter('=') }

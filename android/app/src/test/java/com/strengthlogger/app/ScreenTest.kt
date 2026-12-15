@@ -1,5 +1,17 @@
 package com.strengthlogger.app
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
+import androidx.compose.material3.Surface
+import com.strengthlogger.app.ui.Navigator
+import com.strengthlogger.app.ui.ExerciseDetail
+import com.strengthlogger.app.ui.StrengthTheme
+import com.strengthlogger.app.data.ExerciseLibrary
+import com.strengthlogger.app.data.Stats
+import com.strengthlogger.app.data.Session
+import com.strengthlogger.app.data.PastSession
 import android.app.Application
 import android.content.Context
 import android.graphics.Bitmap
@@ -80,6 +92,59 @@ class ScreenTest {
         // It can still be minimized.
         ui.onNodeWithContentDescription("Minimize workout").performClick()
         ui.waitUntilExactlyOneExists(hasText("No templates yet"), 5000)
+    }
+
+    @Test fun longSetsShowAsSets() {
+        fun day(id: String, at: Long, reps: Int) = PastSession(
+            Session(id, "Legs", at, at + 600), listOf(SessionSet(groupId = id, exercise = "Tibialis Raise", reps = reps, weightLb = 40.0, completedAt = at + 60, repsLeft = 0)),
+        )
+        val now = System.currentTimeMillis() / 1000
+        val stats = Stats(listOf(day("b", now - 3600, 24), day("a", now - 90_000, 20)))
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = WorkoutRepository(Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build())
+        ui.setContent {
+            view = LocalView.current
+            StrengthTheme { Surface { ExerciseDetail("Tibialis Raise", stats, ExerciseLibrary.builtIn, emptyList(), null, Navigator(remember { mutableStateListOf() }), repo, Writer(CoroutineScope(Dispatchers.Default))) } }
+        }
+        ui.onNodeWithText("24").assertExists()
+        ui.onNodeWithText("reps with 40 lb, best set").assertExists()
+        ui.onNodeWithText("What you could probably lift").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Progress from 40 lb × 20, 0 left to 40 lb × 24, 0 left").assertExists()
+        picture("light_18_long")
+    }
+
+    @Test fun repsPerSideCanBeChanged() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = WorkoutRepository(Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build())
+        runBlocking {
+            repo.saveTemplate("t", "Legs", newExercise("Tibialis Raise", emptyList()).map { it.copy(weightLb = 40.0, reps = 12) })
+            repo.start("t")
+            repo.activeNow()!!.sets.forEach { repo.complete(it.id, repsLeft = 0) }
+            repo.finish()
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val link = WatchLink(FakeSender(), repo, context.getSharedPreferences("s", 0), scope)
+        val strava = Strava(context.getSharedPreferences("strava", 0), "id", "secret", "http://localhost")
+        val sync = Sync(context, repo, strava, Drive(FakeAuth(), "http://localhost"), FakeAuth(), context.getSharedPreferences("drive", 0), scope) {}
+        ui.setContent {
+            view = LocalView.current
+            StrengthApp(repo, link, Writer(scope), sync)
+        }
+        ui.onNodeWithText("Lifts").performClick()
+        ui.waitUntilExactlyOneExists(hasText("Tibialis Raise"), 5000)
+        ui.onNodeWithText("Tibialis Raise").performClick()
+        ui.waitUntilExactlyOneExists(hasText("Tibialis"), 5000)
+        ui.onNodeWithText("Reps are per side").assertDoesNotExist()
+        ui.onNodeWithText("Tibialis").performClick()
+        ui.onNode(hasScrollAction()).performScrollToNode(hasText("Reps are per side"))
+        ui.onNodeWithContentDescription("Reps are per side, off").performClick()
+        ui.waitUntilExactlyOneExists(hasContentDescription("Reps are per side, on"), 5000)
+        picture("light_19_sides")
+        ui.onNode(hasScrollAction()).performScrollToIndex(0)
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.waitUntilExactlyOneExists(hasText("40 lb × 12/side"), 5000)
+        picture("light_19b_sides")
+        runBlocking { assertEquals(2880.0, repo.stats.first().sessions.single().volumeLb, 0.0) }
     }
 
     private fun planStartLogAndFinish(look: String) {
@@ -241,7 +306,7 @@ class ScreenTest {
         ui.onAllNodesWithText("Finish").onLast().performClick()
         ui.waitUntilExactlyOneExists(hasText("New record"), 5000)
         ui.onNodeWithText("Fatigued").performClick()
-        ui.waitUntilExactlyOneExists(hasText("Tired, sore", substring = true), 5000)
+        ui.waitUntilExactlyOneExists(hasText("Fatigued") and isSelected(), 5000)
         picture("${look}_4_done")
         ui.onNodeWithText("Update template").performClick()
         ui.waitUntilExactlyOneExists(hasText("now matches", substring = true), 5000)
@@ -267,14 +332,12 @@ class ScreenTest {
         picture("${look}_13_goals")
         ui.onNodeWithContentDescription("Back").performClick()
         ui.onNodeWithText("Show less").performScrollTo().performClick()
-        // Never trained, so it has been low for two weeks.
         runBlocking { repo.setGoal("Quads", com.strengthlogger.app.data.Goal.Both); repo.setGoal("Triceps", com.strengthlogger.app.data.Goal.Size) }
-        ui.waitUntilExactlyOneExists(hasText("1 low for 2 weeks"), 5000)
+        ui.waitUntilExactlyOneExists(hasText(" / 10", substring = true), 5000)
         ui.onNodeWithText("Quads").assertDoesNotExist()
         picture("${look}_5d_history")
         ui.onNodeWithText("Show more").performClick()
         ui.waitUntilExactlyOneExists(hasText("Quads"), 5000)
-        ui.onNodeWithText("Hard sets to go").assertExists()
         picture("${look}_5c_history")
         ui.onNodeWithText("Body weight").performScrollTo().performClick()
         ui.onNode(hasSetTextAction()).performTextInput("182.5")
@@ -331,6 +394,22 @@ class ScreenTest {
         ui.waitUntilDoesNotExist(hasText("Update Push day"), 5000)
         runBlocking { assertEquals("only the top set", 1, repo.template("push")!!.sets.count { it.exercise == "Bench Press" && it.weightLb == 170.0 }) }
 
+        // What it counts for can be changed, and put back.
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Chest, ½ triceps, ½ front delts"))
+        picture("${look}_6d_exercise")
+        ui.onNodeWithText("Chest, ½ triceps, ½ front delts").performClick()
+        ui.onNodeWithContentDescription("Triceps 1").performClick()
+        ui.waitUntil(5000) { runBlocking { repo.ownShares.first()["Bench Press"]?.get("Triceps") == 1.0 } }
+        ui.waitForIdle()
+        picture("${look}_17_shares")
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Undo my changes"))
+        ui.onNodeWithText("Undo my changes").performClick()
+        ui.waitUntil(5000) { runBlocking { repo.ownShares.first().isEmpty() } }
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.waitForIdle()
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+
         ui.onNodeWithContentDescription("Back").performClick()
         ui.onNode(hasSetTextAction()).performTextClearance()
         ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("All exercises, or add your own"))
@@ -347,7 +426,7 @@ class ScreenTest {
         ui.onNodeWithContentDescription("Back").performClick()
 
         ui.onNode(hasText("Today") and isSelectable()).performClick()
-        ui.waitUntilExactlyOneExists(hasText("Push day, done"), 5000)
+        ui.waitUntilExactlyOneExists(hasText("2 hard sets", substring = true), 5000)
         picture("${look}_1b_home")
         ui.onNodeWithText("Pull day").performClick()
         ui.waitUntilExactlyOneExists(hasText("Lat Pulldown"), 5000)

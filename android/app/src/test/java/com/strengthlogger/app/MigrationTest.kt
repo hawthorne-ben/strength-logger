@@ -62,13 +62,67 @@ class MigrationTest {
         }
         helper.runMigrationsAndValidate("m4.db", 5, true, AppDatabase.MIGRATION_4_5).close()
         helper.runMigrationsAndValidate("m4.db", 6, true, AppDatabase.MIGRATION_5_6).close()
+        helper.runMigrationsAndValidate("m4.db", 7, true, AppDatabase.MIGRATION_6_7).close()
+        helper.runMigrationsAndValidate("m4.db", 8, true, AppDatabase.MIGRATION_7_8).close()
         val db = open("m4.db")
         val repo = WorkoutRepository(db)
         val past = repo.stats.first().sessions.single()
+        assertEquals("now for each side", 10, past.sets.single().reps)
         assertEquals("Tibialis Raise" to 1, past.sets.single().let { it.exercise to it.repsLeft })
         assertEquals(null, past.session.condition)
         assertEquals("Tibialis Raise", repo.template("t")!!.sets.single().exercise)
         assertEquals(listOf("Sled Drag" to null), repo.customExercises.first().map { it.name to it.similarTo })
+        db.close()
+    }
+
+    @Test fun version6SplitsShoulders() = runBlocking {
+        helper.createDatabase("m6.db", 6).use {
+            it.execSQL("INSERT INTO MuscleGoal VALUES ('Shoulders', 'Size')")
+            it.execSQL("INSERT INTO MuscleGoal VALUES ('Quads', 'Both')")
+            it.execSQL("INSERT INTO CustomExercise VALUES ('Plate Press', 'Shoulders', 'Overhead Press')")
+            it.execSQL("INSERT INTO CustomExercise VALUES ('Band Fly', 'Shoulders', 'Rear Delt Fly')")
+            it.execSQL("INSERT INTO CustomExercise VALUES ('Band Raise', 'Shoulders', NULL)")
+            it.execSQL("INSERT INTO CustomExercise VALUES ('Sled Drag', 'Quads', NULL)")
+        }
+        helper.runMigrationsAndValidate("m6.db", 7, true, AppDatabase.MIGRATION_6_7).close()
+        helper.runMigrationsAndValidate("m6.db", 8, true, AppDatabase.MIGRATION_7_8).close()
+        val db = open("m6.db")
+        val repo = WorkoutRepository(db)
+        assertEquals(mapOf("Front delts" to Goal.Size, "Side delts" to Goal.Size, "Rear delts" to Goal.Size, "Quads" to Goal.Both), repo.goals.first())
+        assertEquals(mapOf("Plate Press" to "Front delts", "Band Fly" to "Rear delts", "Band Raise" to "Side delts", "Sled Drag" to "Quads"),
+            repo.customExercises.first().associate { it.name to it.muscle })
+        repo.setShares("Leg Press", mapOf("Quads" to 1.0, "Adductors" to 1.0))
+        assertEquals(mapOf("Leg Press" to mapOf("Quads" to 1.0, "Adductors" to 1.0)), repo.ownShares.first())
+        repo.setShares("Leg Press", null)
+        assertEquals(emptyMap<String, Any>(), repo.ownShares.first())
+        db.close()
+    }
+
+    @Test fun version7TurnsTibialisIntoRepsPerSide() = runBlocking {
+        fun row(id: String, exercise: String, reps: Int) =
+            "INSERT INTO SessionSet (id, sessionId, groupId, position, exercise, reps, weightLb, completedAt, removed) VALUES ('$id', 's', '$exercise', 0, '$exercise', $reps, 40, 200, 0)"
+        helper.createDatabase("m7.db", 7).use {
+            it.execSQL("INSERT INTO Session VALUES ('s', 'Legs', 100, 900, NULL, NULL)")
+            listOf(row("a", "Tibialis Raise", 24), row("b", "Tibialis Raise", 13), row("c", "Split Squat", 8), row("d", "Leg Press", 10)).forEach(it::execSQL)
+            it.execSQL("INSERT INTO Template VALUES ('t', 'Legs')")
+            it.execSQL("INSERT INTO TemplateSet VALUES ('e', 't', 'g', 0, 'Tibialis Raise', 20, 40, 0)")
+        }
+        helper.runMigrationsAndValidate("m7.db", 8, true, AppDatabase.MIGRATION_7_8).close()
+        val db = open("m7.db")
+        val repo = WorkoutRepository(db)
+        suspend fun sets() = repo.stats.first().sessions.single().sets.associateBy { it.id }
+        assertEquals(mapOf("a" to (12 to true), "b" to (7 to true), "c" to (8 to false), "d" to (10 to false)), sets().mapValues { it.value.reps to it.value.eachSide })
+        assertEquals(10 to true, repo.template("t")!!.sets.single().let { it.reps to it.eachSide })
+        assertEquals(mapOf("Tibialis Raise" to true, "Split Squat" to false), repo.ownSides.first())
+        // What is added later goes by the setting, and otherwise by the library.
+        repo.saveTemplate("u", "New", listOf("Tibialis Raise", "Split Squat", "Reverse Lunge", "Leg Press").flatMap { newExercise(it, emptyList()).take(1) })
+        assertEquals(listOf(true, false, true, false), repo.template("u")!!.sets.map { it.eachSide })
+        repo.start("u")
+        assertEquals(listOf(true, false, true, false), repo.activeNow()!!.sets.map { it.eachSide })
+        repo.setEachSide("Split Squat", true)
+        assertEquals("the number stays", 8 to true, sets()["c"]!!.let { it.reps to it.eachSide })
+        assertEquals(listOf(true, true, true, false), repo.activeNow()!!.sets.map { it.eachSide })
+        assertEquals(listOf(true, true, true, false), repo.template("u")!!.sets.map { it.eachSide })
         db.close()
     }
 
@@ -84,14 +138,19 @@ class MigrationTest {
         for (past in repo.stats.first().sessions) {
             println("REAL ${past.session.name}: ${past.hardSets.size} hard of ${past.workingSets}, not " +
                 (past.sets.filter { it.done } - past.hardSets.toSet()).joinToString { "${it.exercise} ${it.weightLb}x${it.reps}" })
+            println("REAL records " + repo.stats.first().records(past.session.id).map { "${it.exercise} ${it.set.weightLb}x${it.set.reps}" })
             println("REAL credits " + listOf(past).credits(ExerciseLibrary.builtIn).mapValues { it.value.total() })
         }
         val all = repo.stats.first()
+        println("REAL sides ${repo.ownSides.first()}")
+        for (past in all.sessions) println("REAL volume ${past.session.name} ${past.volumeLb} tibs " + past.sets.filter { it.exercise == "Tibialis Raise" }.map { "${it.weightLb}x${it.reps} ${it.eachSide}" })
+        println("REAL templates " + repo.templates.first().map { t -> t.template.name + t.sets.filter { it.exercise == "Tibialis Raise" }.map { it.reps } })
         val templates = repo.templates.first()
         val now = all.sessions.first().session.startedAt
         val last = java.time.Instant.ofEpochSecond(now).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
         for (days in 0L..3L) println("REAL today +$days: " + all.nextUp(templates, ExerciseLibrary.builtIn, emptyMap(), last.plusDays(days))
             .joinToString { "${it.template.template.name} (need %.1f, ${it.gaps.joinToString { g -> "${g.muscle} ${g.done}" }}${if (it.tired) ", tired" else ""})".format(it.need) })
+        for (name in all.exercises) println("REAL course $name ${all.course(name)?.let { c -> "${c.gauge} " + c.points.map { "${it.set.weightLb}x${it.set.reps} %.0f".format(it.value) } }}")
         for (name in all.exercises) println("REAL next $name ${all.days(name).first().sets.map { "${it.weightLb}x${it.reps}/${it.repsLeft}" }} " +
             "ready=${all.ready(name, templates, now)?.let { "${it.weightLb}x${it.reps} ${it.template?.name}" }} plateau=${all.plateau(name, now)} " +
             "rest=${all.usualRest(name, now)} swaps=${all.alternatives(name, ExerciseLibrary.builtIn, now).map { it.name }}")

@@ -65,7 +65,7 @@ fun LiftsScreen(stats: Stats, exercises: List<Exercise>, templates: List<Templat
 private fun LiftRow(name: String, stats: Stats, ready: Ready?, flat: Plateau?, onOpen: (String) -> Unit) {
     val day = stats.days(name).first()
     val top = day.sets.top(stats.body.latest?.weightLb)
-    val trend = remember(stats, name) { stats.trend(name) }
+    val trend = remember(stats, name) { stats.course(name)?.points.orEmpty().takeLast(12).map { it.value } }
     Column(Modifier.clickable { onOpen(name) }) {
         Row(Modifier.padding(horizontal = MARGIN).heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(vertical = 10.dp)) {

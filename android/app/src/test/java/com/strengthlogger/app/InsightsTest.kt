@@ -39,6 +39,22 @@ class InsightsTest {
         }
     }
 
+    @Test fun longSetsAreRecordsToo() {
+        val before = listOf(set(40.0, 20, 1), set(20.0, 30, 1))
+        fun records(vararg sets: SessionSet) = stats(sets.toList(), before).records("0").map { it.set.weightLb to it.set.reps }
+        assertEquals(listOf(40.0 to 24), records(set(20.0, 20, 2), set(40.0, 24, 3), set(30.0, 24, 4)))
+        assertEquals("as many as before", 0, records(set(40.0, 20, 2)).size)
+        assertEquals("more reps, but with less weight", 0, records(set(30.0, 25, 2)).size)
+        assertEquals("more weight", listOf(45.0 to 12), records(set(45.0, 12, 2)))
+        assertEquals(goal(40.0, 21), stats(before).target(listOf(set(40.0, 20))))
+        assertEquals(RecordTarget(40.0, 21, true), stats(before).target(listOf(set(40.0, 21, 2))))
+        for (lb in listOf(20.0, 40.0, 95.0)) for (reps in 10..25) for (plan in 8..25) {
+            val done = listOf(set(lb, reps, 1))
+            val t = stats(done).target(listOf(set(lb, plan)))!!
+            assertEquals("$lb x $reps, planned $plan, then $t", 1, stats(listOf(set(t.weightLb, t.reps, 2)), done).records("0").size)
+        }
+    }
+
     @Test fun targetSkipsWarmupsAndFirstTimers() {
         assertEquals(goal(165.0, 9), benched.target(listOf(set(95.0, 8, warmup = true), set(165.0, 8))))
         assertNull(stats().target(listOf(set(165.0, 8))))
