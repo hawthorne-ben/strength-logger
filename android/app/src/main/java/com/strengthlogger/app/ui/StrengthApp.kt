@@ -29,9 +29,10 @@ import com.strengthlogger.app.data.TemplateFile
 import com.strengthlogger.app.data.WorkoutRepository
 import com.strengthlogger.app.sync.Sync
 import com.strengthlogger.app.watch.WatchLink
+import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 
-private enum class Tab(val label: String) { Workout("Workout"), History("History"), Exercises("Exercises") }
+private enum class Tab { Today, Week, Lifts }
 
 /** Screens stacked over the tabs, kept as plain strings so they survive the app being restarted. */
 class Navigator(private val stack: SnapshotStateList<String>) {
@@ -58,12 +59,19 @@ fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, 
                 saver = listSaver<SnapshotStateList<String>, String>({ it.toList() }, { it.toMutableStateList() })
             ) { mutableStateListOf() }
             val nav = remember(stack) { Navigator(stack) }
-            var tab by rememberSaveable { mutableStateOf(Tab.Workout) }
+            var tab by rememberSaveable { mutableStateOf(Tab.Today) }
             val tabs = rememberSaveableStateHolder()  // so that coming back from a page finds them as they were
             val addCustom = { exercise: CustomExercise -> write { repository.addCustomExercise(exercise) } }
 
+            // During a workout, that is what the app opens to.
+            var opened by rememberSaveable { mutableStateOf(false) }
+            LaunchedEffect(Unit) {
+                if (!opened && repository.active.first() != null && nav.top == null) nav.open("session")
+                opened = true
+            }
+
             BackHandler(nav.top != null) { nav.back() }
-            BackHandler(nav.top == null && tab != Tab.Workout) { tab = Tab.Workout }
+            BackHandler(nav.top == null && tab != Tab.Today) { tab = Tab.Today }
 
             val start = { templateId: String? ->
                 write {
@@ -83,6 +91,8 @@ fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, 
                         "done" -> WorkoutDetail(arg, true, stats, templates, connections, sync, repository, write, nav)
                         "past" -> WorkoutDetail(arg, false, stats, templates, connections, sync, repository, write, nav)
                         "exercise" -> ExerciseDetail(arg, stats, exercises, templates, active, nav, repository, write)
+                        "exercises" -> ExerciseList(exercises, stats, "Exercises", nav::back, addCustom) { nav.open("exercise", it) }
+                        "log" -> LogScreen(stats, nav)
                         "goals" -> GoalsScreen(stats, exercises, goals, nav)
                         "muscle" -> {
                             // The muscle, then what to show of it and for which week, if it was opened from there.
@@ -103,7 +113,7 @@ fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, 
                                     Row {
                                         Tab.entries.forEach {
                                             Text(
-                                                it.label,
+                                                it.name,
                                                 Modifier.weight(1f).selectable(tab == it, role = Role.Tab) { tab = it }
                                                     .padding(vertical = 19.dp),
                                                 textAlign = TextAlign.Center, style = type.labelLarge,
@@ -116,11 +126,9 @@ fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, 
                         ) { padding ->
                             Box(Modifier.padding(padding)) {
                                 when (tab) {
-                                    Tab.Workout -> HomeScreen(templates, stats, active != null, start, nav, repository, write)
-                                    Tab.History -> HistoryScreen(stats, exercises, goals, nav)
-                                    Tab.Exercises -> ExerciseList(exercises, stats, "Exercises", null, addCustom) {
-                                        nav.open("exercise", it)
-                                    }
+                                    Tab.Today -> TodayScreen(templates, stats, exercises, goals, active != null, start, nav, repository, write)
+                                    Tab.Week -> WeekScreen(stats, exercises, goals, nav)
+                                    Tab.Lifts -> LiftsScreen(stats, exercises, templates, nav)
                                 }
                             }
                         } }

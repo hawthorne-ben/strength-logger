@@ -139,7 +139,13 @@ The feature set follows what Strong and Hevy have in common:
 - One-rep maxes are Epley estimates, with reps capped at 12. On an exercise's page they count the reps left too, so 165 x 8 with 2 left is judged as 10 reps. "3+" is too vague to count.
 - A record means beating every earlier workout, so the first time doing an exercise never counts. Only reps actually done count.
 
-The home screen opens with the hard sets of the last 7 days. History charts hard sets, time or volume in twelve bars of 7 days
+The app has three tabs, one for each thing you open it for:
+
+- **Today:** the workout to do next, why, and what is different this time. That is the template that does the most for the muscles furthest from their goals. Variations that train the same muscles take turns, and those that are mostly for muscles trained today or yesterday come last (`data/Next.kt`). Your other templates are below it, mostly by how long ago you did them. During a workout, the app opens to that instead.
+- **Week:** whether you are doing enough. What is missing for your goals, what each muscle got, and that week's workouts, with a searchable list of all of them behind it.
+- **Lifts:** whether it is working. Every exercise you have done with its trend, where those ready for more weight or without progress come first.
+
+Week charts hard sets, time or volume in twelve bars of 7 days
 each, counted back from today, and under it what each muscle got of that. Time and volume are divided over the muscles an exercise works,
 with half a share for those that help, so they add up to the whole. Time there is lifting and the rest after it. Warm-ups and body weight add nothing to the volume.
 
@@ -154,7 +160,7 @@ that misses its goal in the last 7 days and in the 7 before turns ochre.
 
 **Body weight** counts in full in pull-ups, chin-ups and dips, 65% in push-ups and 60% in inverted rows, and an assisted pull-up
 takes its weight off. That gives them an estimated max. Records compare at the body weight of the day, so gaining weight isn't one.
-Enter it under History, where it turns ochre after 30 days. Until then those exercises go by reps.
+Enter it under Week, where it turns ochre after 30 days. Until then those exercises go by reps.
 
 After a workout you can mark it as **fatigued** or **limited**. Those are left out of what is usual for you, and of what counts as no progress.
 

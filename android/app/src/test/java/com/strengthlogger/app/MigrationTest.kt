@@ -89,6 +89,9 @@ class MigrationTest {
         val all = repo.stats.first()
         val templates = repo.templates.first()
         val now = all.sessions.first().session.startedAt
+        val last = java.time.Instant.ofEpochSecond(now).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        for (days in 0L..3L) println("REAL today +$days: " + all.nextUp(templates, ExerciseLibrary.builtIn, emptyMap(), last.plusDays(days))
+            .joinToString { "${it.template.template.name} (need %.1f, ${it.gaps.joinToString { g -> "${g.muscle} ${g.done}" }}${if (it.tired) ", tired" else ""})".format(it.need) })
         for (name in all.exercises) println("REAL next $name ${all.days(name).first().sets.map { "${it.weightLb}x${it.reps}/${it.repsLeft}" }} " +
             "ready=${all.ready(name, templates, now)?.let { "${it.weightLb}x${it.reps} ${it.template?.name}" }} plateau=${all.plateau(name, now)} " +
             "rest=${all.usualRest(name, now)} swaps=${all.alternatives(name, ExerciseLibrary.builtIn, now).map { it.name }}")

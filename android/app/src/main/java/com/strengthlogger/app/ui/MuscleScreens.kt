@@ -27,7 +27,7 @@ import kotlin.math.roundToInt
 private const val TOP = 3
 
 /** "11.5", or "11" if it is whole. */
-private fun setCount(count: Double): String = if (count % 1 == 0.0) "${count.toInt()}" else "%.1f".format(count)
+fun setCount(count: Double): String = if (count % 1 == 0.0) "${count.toInt()}" else "%.1f".format(count)
 
 private fun IntRange.text() = "$first–$last"
 

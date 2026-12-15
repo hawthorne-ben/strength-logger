@@ -16,13 +16,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.strengthlogger.app.Writer
-import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
@@ -35,27 +34,79 @@ import com.strengthlogger.app.watch.WatchProtocol
 /** How many times seven days to look back. */
 const val WEEKS = 12
 
+/** Whether you are doing enough: the last twelve weeks, what each muscle got, what is missing, and that week's workouts. */
 @Composable
-fun HistoryScreen(stats: Stats, exercises: List<Exercise>, goals: Map<String, Goal>, nav: Navigator) {
+fun WeekScreen(stats: Stats, exercises: List<Exercise>, goals: Map<String, Goal>, nav: Navigator) {
     val today = LocalDate.now()
     val weeks = remember(stats, today) { stats.weeks(WEEKS, today) }
     var picked by rememberSaveable(weeks) { mutableIntStateOf(weeks.lastIndex) }
     var measure by rememberSaveable { mutableStateOf(Measure.Sets) }
+    val week = weeks[picked]
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { Header("History") }
+        item { Header("Week") }
         if (stats.sessions.isEmpty()) {
             item { Note("Finished workouts show up here.", Modifier.padding(horizontal = MARGIN), type.bodyLarge) }
-        } else {
-            item { WeeklyStats(weeks, picked, measure, { measure = it }) { picked = it } }
-            item { MuscleLedger(weeks[picked], measure, stats, exercises, goals, nav) }
+            return@LazyColumn
         }
-        stats.sessions.groupBy { YearMonth.from(it.day()) }.forEach { (month, sessions) ->
-            item(key = "$month") {
-                SectionLabel(month.format(if (month.year == LocalDate.now().year) thisYear else otherYears))
-            }
-            items(sessions, key = { it.session.id }) { past ->
-                val records = remember(stats) { stats.records(past.session.id).size }
-                PastRow(past, records) { nav.open("past", past.session.id) }
+        // Keys, so that a section keeps its place and stays unfolded when another one appears.
+        item(key = "stats") { WeeklyStats(weeks, picked, measure, { measure = it }) { picked = it } }
+        if (measure == Measure.Sets && picked == weeks.lastIndex && goals.isNotEmpty()) {
+            item(key = "missing") { Missing(remember(week, goals, exercises) { goals.missing(week.sessions.credits(exercises)) }) }
+        }
+        item(key = "muscles") { MuscleLedger(week, measure, stats, exercises, goals, nav) }
+        item { SectionLabel("Workouts") }
+        if (week.sessions.isEmpty()) {
+            item { Note("None in these 7 days.", Modifier.padding(start = MARGIN, end = MARGIN, bottom = 16.dp), type.bodyLarge) }
+        }
+        items(week.sessions, key = { it.session.id }) { past ->
+            val records = remember(stats) { stats.records(past.session.id).size }
+            PastRow(past, records) { nav.open("past", past.session.id) }
+        }
+        item {
+            Rule(Modifier.padding(horizontal = MARGIN))
+            ActionRow(if (stats.sessions.size == 1) "All workouts" else "All ${stats.sessions.size} workouts") { nav.open("log") }
+            Rule(Modifier.padding(horizontal = MARGIN))
+        }
+    }
+}
+
+/** The muscles furthest from their goal. The rest is in the list below it. */
+@Composable
+private fun Missing(missing: List<Missing>) {
+    val named = missing.take(3).joinToString(", ") { "${it.muscle} ${it.sets}${if (it.heavy) " heavy" else ""}" }
+    val more = if (missing.size > 3) " and ${missing.size - 3} more" else ""
+    Column(Modifier.padding(start = MARGIN, end = MARGIN, top = 24.dp)) {
+        if (missing.isEmpty()) {
+            Text("Every goal reached", style = type.headlineSmall)
+        } else {
+            Note("Hard sets to go")
+            Text(named + more, Modifier.padding(top = 2.dp), style = type.headlineSmall)
+        }
+    }
+}
+
+/** Every workout there is, by month. Searching for an exercise also shows what you did of it. */
+@Composable
+fun LogScreen(stats: Stats, nav: Navigator) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val found = remember(stats, query) {
+        if (query.isBlank()) stats.sessions.map { it to emptyList<SessionSet>() }
+        else stats.sessions.mapNotNull { past ->
+            val sets = past.sets.filter { it.done && ExerciseLibrary.matches(it.exercise, query) }
+            if (sets.isNotEmpty() || ExerciseLibrary.matches(past.session.name, query)) past to sets else null
+        }
+    }
+    Column(Modifier.fillMaxSize().imePadding()) {
+        Header("Workouts", nav::back)
+        LineField(query, { query = it }, "Search by name or exercise", Modifier.padding(horizontal = MARGIN), capitals = KeyboardCapitalization.Words)
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
+            if (found.isEmpty()) item { Note("No workouts with that.", Modifier.padding(horizontal = MARGIN, vertical = 20.dp), type.bodyLarge) }
+            found.groupBy { YearMonth.from(it.first.date()) }.forEach { (month, rows) ->
+                item(key = "$month") { SectionLabel(month.format(if (month.year == LocalDate.now().year) thisYear else otherYears)) }
+                items(rows, key = { it.first.session.id }) { (past, sets) ->
+                    val records = remember(stats, past) { stats.records(past.session.id).size }
+                    PastRow(past, records, sets) { nav.open("past", past.session.id) }
+                }
             }
         }
     }
@@ -68,6 +119,9 @@ enum class Measure(val label: String, val of: (Week) -> Double, val text: (Doubl
 }
 
 private fun String.shorter() = if ('.' in this) trimEnd('0').trimEnd('.') else this
+
+/** "205 × 8", or "12" without weight. */
+private fun shortSet(set: SessionSet) = if (set.weightLb > 0) "${WatchProtocol.formatWeight(set.weightLb)} × ${set.reps}" else "${set.reps}"
 
 /** Twelve times seven days in bars, up to today. Touch one to read it, and a figure to chart it instead. */
 @Composable
@@ -102,11 +156,10 @@ fun Week.text() = "${start.format(shortDay)} – ${start.plusDays(6).format(shor
 private val thisYear = DateTimeFormatter.ofPattern("MMMM")
 private val otherYears = DateTimeFormatter.ofPattern("MMMM yyyy")
 
-private fun PastSession.day(): LocalDate = Instant.ofEpochSecond(session.startedAt).atZone(ZoneId.systemDefault()).toLocalDate()
-
+/** With [found], the sets that were searched for, it shows those instead of everything that was done. */
 @Composable
-private fun PastRow(past: PastSession, records: Int, onClick: () -> Unit) {
-    val day = past.day()
+private fun PastRow(past: PastSession, records: Int, found: List<SessionSet> = emptyList(), onClick: () -> Unit) {
+    val day = past.date()
     Column(Modifier.clickable(onClick = onClick).padding(horizontal = MARGIN)) {
         Rule()
         Row(Modifier.padding(vertical = 14.dp)) {
@@ -119,8 +172,11 @@ private fun PastRow(past: PastSession, records: Int, onClick: () -> Unit) {
                     Text(past.session.name, Modifier.weight(1f), style = type.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (records > 0) Tag(countText(records, "record"))
                 }
-                Note(past.sets.filter { it.done }.groups().joinToString(", ") { it.first().exercise })
-                Note(
+                if (found.isEmpty()) Note(past.sets.filter { it.done }.groups().joinToString(", ") { it.first().exercise })
+                found.groupBy { it.exercise }.forEach { (exercise, sets) ->
+                    Text("$exercise  ${sets.joinToString(", ", transform = ::shortSet)}", style = type.bodyMedium)
+                }
+                if (found.isEmpty()) Note(
                     listOfNotNull(
                         countText(past.hardSets.size, "hard set"), minutesText(past.minutes), WatchProtocol.formatVolume(past.volumeLb),
                         past.session.condition?.name?.lowercase(),

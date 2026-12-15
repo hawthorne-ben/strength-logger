@@ -20,7 +20,7 @@ import com.strengthlogger.app.Writer
 import com.strengthlogger.app.data.*
 import com.strengthlogger.app.watch.WatchProtocol
 
-/** The exercise tab, and also the picker. */
+/** Every exercise there is, to look one up, pick one or add your own. */
 @Composable
 fun ExerciseList(
     exercises: List<Exercise>, stats: Stats, title: String, onBack: (() -> Unit)?,
