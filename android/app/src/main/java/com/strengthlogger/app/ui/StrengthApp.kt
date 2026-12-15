@@ -9,6 +9,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -19,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.strengthlogger.app.Writer
 import com.strengthlogger.app.data.ActiveWorkout
+import com.strengthlogger.app.data.CustomExercise
 import com.strengthlogger.app.data.ExerciseLibrary
 import com.strengthlogger.app.data.Phase
 import com.strengthlogger.app.data.phase
@@ -27,6 +29,7 @@ import com.strengthlogger.app.data.TemplateFile
 import com.strengthlogger.app.data.WorkoutRepository
 import com.strengthlogger.app.sync.Sync
 import com.strengthlogger.app.watch.WatchLink
+import java.time.LocalDate
 
 private enum class Tab(val label: String) { Workout("Workout"), History("History"), Exercises("Exercises") }
 
@@ -56,7 +59,8 @@ fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, 
             ) { mutableStateListOf() }
             val nav = remember(stack) { Navigator(stack) }
             var tab by rememberSaveable { mutableStateOf(Tab.Workout) }
-            val addCustom = { name: String, muscle: String -> write { repository.addCustomExercise(name, muscle) } }
+            val tabs = rememberSaveableStateHolder()  // so that coming back from a page finds them as they were
+            val addCustom = { exercise: CustomExercise -> write { repository.addCustomExercise(exercise) } }
 
             BackHandler(nav.top != null) { nav.back() }
             BackHandler(nav.top == null && tab != Tab.Workout) { tab = Tab.Workout }
@@ -74,16 +78,23 @@ fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, 
             Box(Modifier.safeDrawingPadding()) {
                 key(nav.top) {
                     when (kind) {
-                        "session" -> SessionScreen(active, stats, exercises, repository, watch, write, nav, addCustom)
+                        "session" -> SessionScreen(active, stats, exercises, repository, watch, write, nav, templates, addCustom)
                         "template" -> TemplateEditor(arg, stats, exercises, repository, write, nav, addCustom)
                         "done" -> WorkoutDetail(arg, true, stats, templates, connections, sync, repository, write, nav)
                         "past" -> WorkoutDetail(arg, false, stats, templates, connections, sync, repository, write, nav)
-                        "exercise" -> ExerciseDetail(arg, stats, active, nav, repository, write)
+                        "exercise" -> ExerciseDetail(arg, stats, exercises, templates, active, nav, repository, write)
                         "goals" -> GoalsScreen(stats, exercises, goals, nav)
-                        "muscle" -> MuscleScreen(arg, stats, exercises, goals[arg], nav) { write { repository.setGoal(arg, it) } }
+                        "muscle" -> {
+                            // The muscle, then what to show of it and for which week, if it was opened from there.
+                            val parts = arg.split('/')
+                            val measure = parts.getOrNull(1)?.let(Measure::valueOf) ?: Measure.Sets
+                            MuscleScreen(parts[0], measure, parts.getOrNull(2)?.let(LocalDate::parse), stats, exercises, goals[parts[0]], nav) {
+                                write { repository.setGoal(parts[0], it) }
+                            }
+                        }
                         "bodyweight" -> BodyweightScreen(stats.body, nav, repository, write)
                         "connections" -> ConnectionsScreen(connections, sync, { TemplateFile.write(templates, custom) }, nav)
-                        else -> Scaffold(
+                        else -> tabs.SaveableStateProvider("tabs") { Scaffold(
                             contentWindowInsets = WindowInsets(0),
                             bottomBar = {
                                 Column {
@@ -112,7 +123,7 @@ fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, 
                                     }
                                 }
                             }
-                        }
+                        } }
                     }
                 }
             }

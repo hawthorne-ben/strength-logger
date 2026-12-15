@@ -73,11 +73,14 @@ class WorkoutRepository(
         dao.insertTemplateSets(sets.mapIndexed { i, s -> s.toTemplateSet(id, i) })
     }
 
+    /** Changes one planned set. */
+    suspend fun setTemplateNumbers(setId: String, weightLb: Double, reps: Int) = dao.setTemplateNumbers(setId, weightLb, reps)
+
     suspend fun deleteTemplate(id: String) = dao.deleteTemplate(id)
 
     suspend fun addMissingExercise(exercise: CustomExercise) { dao.insertNew(exercise) }
 
-    suspend fun addCustomExercise(name: String, muscle: String) = dao.upsert(CustomExercise(name, muscle))
+    suspend fun addCustomExercise(exercise: CustomExercise) = dao.upsert(exercise)
 
     // ---- Body weight and goals ----
 

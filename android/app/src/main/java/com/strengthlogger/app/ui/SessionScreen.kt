@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -26,7 +27,7 @@ import com.strengthlogger.app.watch.WatchStatus
 fun SessionScreen(
     workout: ActiveWorkout?, stats: Stats, exercises: List<Exercise>,
     repository: WorkoutRepository, watch: WatchLink, write: Writer, nav: Navigator,
-    addCustom: (String, String) -> Unit,
+    templates: List<TemplateWithSets>, addCustom: (CustomExercise) -> Unit,
 ) {
     var id by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(workout, stats) {
@@ -44,7 +45,9 @@ fun SessionScreen(
 
     picking?.let { group ->
         BackHandler { picking = null }
-        ExerciseList(exercises, stats, if (group.isEmpty()) "Add exercise" else "Swap for", { picking = null }, addCustom) { name ->
+        val swapped = sets.find { it.groupId == group }?.exercise
+        val similar = remember(swapped, stats, exercises) { swapped?.let { stats.alternatives(it, exercises) }.orEmpty() }
+        ExerciseList(exercises, stats, if (group.isEmpty()) "Add exercise" else "Swap for", { picking = null }, addCustom, similar) { name ->
             val new = newExercise(name, stats.last(name))
             edit { if (group.isEmpty()) it + new else it.withExerciseSwapped(group, new) }
             picking = null
@@ -79,6 +82,7 @@ fun SessionScreen(
                     onToggle = { set ->
                         write { if (set.done) repository.uncomplete(set.id) else repository.complete(set.id) }
                     },
+                    advice = { Advice(group, stats, templates, edit) { nav.open("exercise", group.first().exercise) } },
                 )
             }
             item {
@@ -121,6 +125,39 @@ fun SessionScreen(
                 nav.replace("done", workout.session.id)
             }
         }
+    }
+}
+
+/** One line at most: about the next set, or else about the top set, or else about the exercise. */
+@Composable
+private fun Advice(group: List<SessionSet>, stats: Stats, templates: List<TemplateWithSets>, edit: EditSets, onDetails: () -> Unit) {
+    val exercise = group.first().exercise
+    val suggestion = remember(group, stats) { stats.suggestion(group) }
+    val ready = remember(exercise, stats, templates) { stats.ready(exercise, templates) }
+    val forReady = ready?.let { group.setFor(it, stats.body.latest?.weightLb) }
+    val plateau = remember(exercise, stats) { stats.plateau(exercise) }
+    when {
+        suggestion != null -> {
+            val lb = WatchProtocol.formatWeight(suggestion.weightLb)
+            AdviceLine(if (suggestion.lighter) "Nothing left, and the next set is heavier" else "Easier than last time", "Make it $lb") {
+                edit { it.withNumbers(suggestion.setId, suggestion.weightLb, suggestion.reps) }
+            }
+        }
+        forReady != null -> AdviceLine("Top set: ready for ${readyText(ready)}", "Use it") {
+            edit { it.withNumbers(forReady.id, ready.weightLb, ready.reps) }
+        }
+        plateau != null && group.none { it.done } -> AdviceLine(flatText(plateau), "Details", attention, onDetails)
+    }
+}
+
+@Composable
+private fun AdviceLine(text: String, action: String, ink: Color = colors.onSurface, onClick: () -> Unit) {
+    Row(Modifier.padding(start = MARGIN, end = MARGIN - 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, Modifier.weight(1f), style = type.bodyMedium, color = ink)
+        Text(
+            action, Modifier.clickable(role = Role.Button, onClick = onClick).padding(12.dp),
+            style = type.labelLarge.copy(textDecoration = TextDecoration.Underline),
+        )
     }
 }
 

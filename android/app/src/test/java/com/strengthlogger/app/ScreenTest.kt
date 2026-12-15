@@ -28,6 +28,7 @@ import com.strengthlogger.app.watch.WatchLink
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -84,14 +85,14 @@ class ScreenTest {
             listOf(125.0, 130.0, 130.0, 135.0, 140.0, 140.0, 145.0, 150.0, 155.0).forEachIndexed { i, lb ->
                 now = today - (63 - 7 * i) * 86_400L
                 repo.start("push")
-                repo.edit { it.mapIndexed { n, set -> set.copy(weightLb = if (n < 3) lb else 85.0 + i) } }
+                repo.edit { it.mapIndexed { n, set -> set.copy(weightLb = if (n < 3) lb else if (i > 2) 95.0 else 85.0 + i) } }
                 val start = now
                 now += 3000
                 val short = i % 2 == 1  // rests, which cost a rep or so
                 repo.activeNow()!!.sets.forEachIndexed { n, set ->
                     val at = start + 400 + 20 * i + n * (if (short) 105L else 190L)
                     if (short && n < 3) repo.setNumbers(set.id, set.weightLb, set.reps - n)
-                    repo.complete(set.id, at = at + 38, startedAt = at, repsLeft = if (n < 3 && i > 5) 2 - n else null)
+                    repo.complete(set.id, at = at + 38, startedAt = at, repsLeft = if (n < 3 && i > 5) 2 - n else if (n >= 3 && i > 2) 0 else null)
                 }
                 repo.finish()
             }
@@ -113,6 +114,26 @@ class ScreenTest {
         ui.waitUntilExactlyOneExists(hasText("usually 8:00"), 5000)
         ui.mainClock.advanceTimeBy(2000)
         picture("${look}_2d_warmup")
+        // Last time left two, so the top set can go up. The press has been standing still.
+        ui.onNodeWithText("Top set: ready for 160 lb × 8").assertExists()
+        ui.onNodeWithText("Use it").performClick()
+        ui.waitUntil(5000) { runBlocking { repo.activeNow()!!.sets.map { it.weightLb } == listOf(160.0, 155.0, 155.0, 95.0, 95.0) } }
+        ui.waitUntilDoesNotExist(hasText("Use it"), 5000)
+        ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("No progress in 5 weeks"))
+        ui.onNodeWithContentDescription("Options for Overhead Press").performClick()
+        ui.onNodeWithText("Swap exercise").performClick()
+        ui.waitUntilExactlyOneExists(hasText("Similar, and not done lately"), 5000)
+        ui.mainClock.advanceTimeBy(2000)
+        picture("${look}_3b_swap")
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("No progress in 5 weeks"))
+        picture("${look}_2f_flat")
+        ui.onNodeWithText("Details").performClick()
+        ui.waitUntilExactlyOneExists(hasText("You already go close", substring = true), 5000)
+        picture("${look}_6c_flat")
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.waitUntilExactlyOneExists(hasText("Start set"), 5000)
+        ui.onNode(hasScrollToNodeAction()).performScrollToIndex(0)
         ui.onNodeWithContentDescription("Bench Press set 1 weight").performTextReplacement("165")
         ui.onNodeWithText("Start set").performClick()
         ui.waitUntilExactlyOneExists(hasText("Finish set"), 5000)
@@ -202,8 +223,11 @@ class ScreenTest {
         ui.onNodeWithText("History").performClick()
         ui.waitForIdle()
         picture("${look}_5_history")
-        ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Set goals by muscle"))
-        ui.onNodeWithText("Set goals by muscle").performClick()
+        ui.onNodeWithText("Body weight").assertDoesNotExist()
+        ui.onNodeWithText("Show more").performScrollTo().performClick()
+        ui.waitUntilExactlyOneExists(hasText("Set goals by muscle"), 5000)
+        ui.onNodeWithText("Body weight").assertExists()
+        ui.onNodeWithText("Set goals by muscle").performScrollTo().performClick()
         ui.waitUntilExactlyOneExists(hasText("Hard sets in the last 7 days", substring = true), 5000)
         ui.onNodeWithText("Chest").performClick()
         ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Size and strength"))
@@ -214,36 +238,65 @@ class ScreenTest {
         ui.onNodeWithContentDescription("Back").performClick()
         picture("${look}_13_goals")
         ui.onNodeWithContentDescription("Back").performClick()
+        ui.onNodeWithText("Show less").performScrollTo().performClick()
         // Never trained, so it has been low for two weeks.
         runBlocking { repo.setGoal("Quads", com.strengthlogger.app.data.Goal.Both); repo.setGoal("Triceps", com.strengthlogger.app.data.Goal.Size) }
-        ui.waitUntil(5000) { ui.onAllNodesWithText("2 weeks low").fetchSemanticsNodes().isNotEmpty() }
-        ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Body weight"))
-        ui.onNodeWithText("Body weight").performClick()
+        ui.waitUntilExactlyOneExists(hasText("1 low for 2 weeks"), 5000)
+        ui.onNodeWithText("Quads").assertDoesNotExist()
+        picture("${look}_5d_history")
+        ui.onNodeWithText("Show more").performClick()
+        ui.waitUntilExactlyOneExists(hasText("Quads"), 5000)
+        picture("${look}_5c_history")
+        ui.onNodeWithText("Body weight").performScrollTo().performClick()
         ui.onNode(hasSetTextAction()).performTextInput("182.5")
         ui.onNodeWithText("Save").performClick()
         ui.waitUntilExactlyOneExists(hasText("182.5 lb"), 5000)
         picture("${look}_14_bodyweight")
         ui.onNodeWithContentDescription("Back").performClick()
-        ui.waitUntilExactlyOneExists(hasText("182.5 lb, today"), 5000)
-        picture("${look}_5c_history")
+        ui.waitUntilExactlyOneExists(hasText("182.5 lb, today"), 5000)  // still unfolded
         ui.onNode(hasScrollToNodeAction()).performScrollToIndex(0)
         ui.onNode(hasText("Time") and isSelectable()).performClick()
         ui.onNodeWithContentDescription("Time by week", substring = true).performTouchInput { click(Offset(width * 0.75f, height * 0.5f)) }
         ui.waitForIdle()
         picture("${look}_5b_history")
+        ui.onNodeWithText("Time by muscle").assertExists()
+        ui.onNode(hasText("Volume") and isSelectable()).performClick()
+        ui.waitUntilExactlyOneExists(hasText("Volume by muscle"), 5000)
+        picture("${look}_5e_history")
+        // A muscle opens with the same figure and week, and going back changes neither.
+        ui.onNodeWithText("Chest").performClick()
+        ui.waitUntilExactlyOneExists(hasText("volume, ", substring = true), 5000)
+        ui.onNodeWithText("Goal for 7 days").assertDoesNotExist()
+        picture("${look}_12b_muscle")
+        ui.onNodeWithContentDescription("Back").performClick()
+        ui.waitUntilExactlyOneExists(hasText("Volume by muscle"), 5000)
+        ui.onNodeWithText("Last 7 days").assertDoesNotExist()
+        ui.onNode(hasText("Time") and isSelectable()).performClick()
+        ui.onNodeWithText("Triceps").performClick()
+        ui.waitUntilExactlyOneExists(hasText("lifting and rest, ", substring = true), 5000)
+        picture("${look}_12c_muscle")
+        ui.onNodeWithContentDescription("Back").performClick()
         ui.onNodeWithText("Exercises").performClick()
         ui.onAllNodesWithText("Bench Press").onFirst().performClick()
         ui.waitUntilExactlyOneExists(hasText("lb, estimated one-rep max"), 5000)
         picture("${look}_6_exercise")
-        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Average change", substring = true))
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Usually", substring = true))
         ui.waitForIdle()
         picture("${look}_6b_exercise")
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Update Push day"))
+        ui.onNodeWithText("Update Push day").performClick()
+        ui.waitUntilDoesNotExist(hasText("Update Push day"), 5000)
+        runBlocking { assertEquals("only the top set", 1, repo.template("push")!!.sets.count { it.exercise == "Bench Press" && it.weightLb == 170.0 }) }
 
         ui.onNodeWithContentDescription("Back").performClick()
         ui.onNode(hasSetTextAction()).performTextInput("Zercher Squat")
         ui.onNodeWithText("Add “Zercher Squat”").performClick()
         ui.onNodeWithText("Quads").performClick()
+        ui.waitUntilExactlyOneExists(hasText("What is Zercher Squat most like?"), 5000)
+        picture("${look}_3c_kind")
+        ui.onNodeWithText("Back Squat").performClick()
         ui.waitUntilExactlyOneExists(hasText("Zercher Squat"), 5000)
+        ui.waitUntil(5000) { runBlocking { repo.customExercises.first().single().similarTo == "Back Squat" } }
         ui.onNodeWithContentDescription("Back").performClick()
 
         ui.onNodeWithText("Workout").performClick()
@@ -276,6 +329,8 @@ class ScreenTest {
             repo.finishFromWatch(workout.session.startedAt, System.currentTimeMillis() / 1000)
         }
         ui.waitUntil("finishing on the watch shows the result here", 5000) { ui.onAllNodesWithText("Volume").fetchSemanticsNodes().isNotEmpty() }
+        ui.mainClock.advanceTimeBy(2000)
+        picture("${look}_4b_done")
         sites.stop()
     }
 }

@@ -48,6 +48,30 @@ class HardSetsTest {
         assertNull(credits["Biceps"])
     }
 
+    @Test fun timeAndVolumeAreDividedOverMuscles() {
+        // Bench from 100 to 140, rest to 240, bench to 300, rest to 360, fly to 400. A warm-up takes time but adds no volume.
+        fun set(name: String, lb: Double, from: Long, to: Long, warmup: Boolean = false) =
+            SessionSet(groupId = name, exercise = name, reps = 10, weightLb = lb, startedAt = from, completedAt = to, warmup = warmup)
+        val week = listOf(
+            workout(0, listOf(set("Bench Press", 100.0, 100, 140, warmup = true), set("Bench Press", 200.0, 240, 300), set("Pec Deck", 50.0, 360, 400))),
+            workout(1, listOf(set("Thruster", 80.0, 0, 40), set("Burpee", 0.0, 50, 80), set("Mystery", 10.0, 90, 100))),
+        )
+        val sec = week.timeByExercise()
+        assertEquals(mapOf("Bench Press" to 260.0, "Pec Deck" to 40.0, "Thruster" to 50.0, "Burpee" to 40.0, "Mystery" to 10.0), sec)
+        val shares = sec.byMuscle(ExerciseLibrary.builtIn)
+        val time = shares.mapValues { it.value.values.sum() }
+        assertEquals(mapOf("Bench Press" to 130.0, "Pec Deck" to 40.0), shares["Chest"])
+        assertEquals(170.0, time.getValue("Chest"), 0.001)  // half of the bench, all of the fly
+        assertEquals("a quarter of the bench, and of the thruster", 65 + 12.5, time.getValue("Triceps"), 0.001)
+        assertEquals("no helpers to name", 40.0, time.getValue("Full body"), 0.001)
+        assertEquals(10.0, time.getValue("Other"), 0.001)
+        assertEquals("it adds up", sec.values.sum(), time.values.sum(), 0.001)
+        val volume = week.volumeByExercise().byMuscle(ExerciseLibrary.builtIn).mapValues { it.value.values.sum() }
+        assertEquals(1500.0, volume.getValue("Chest"), 0.001)
+        assertEquals(week.sumOf { it.volumeLb }, volume.values.sum(), 0.001)
+        assertNull("nothing to show", volume["Full body"])
+    }
+
     @Test fun libraryIsConsistent() {
         for (e in ExerciseLibrary.builtIn) {
             assertTrue(e.name, e.helpers.all { it in ExerciseLibrary.countedMuscles } && e.muscle !in e.helpers)

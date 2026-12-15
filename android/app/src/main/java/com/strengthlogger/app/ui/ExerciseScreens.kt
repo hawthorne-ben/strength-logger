@@ -19,17 +19,17 @@ import androidx.compose.ui.unit.dp
 import com.strengthlogger.app.Writer
 import com.strengthlogger.app.data.*
 import com.strengthlogger.app.watch.WatchProtocol
-import kotlin.math.abs
 
 /** The exercise tab, and also the picker. */
 @Composable
 fun ExerciseList(
     exercises: List<Exercise>, stats: Stats, title: String, onBack: (() -> Unit)?,
-    addCustom: (String, String) -> Unit, onPick: (String) -> Unit,
+    addCustom: (CustomExercise) -> Unit, similar: List<Exercise> = emptyList(), onPick: (String) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
     var muscle by remember { mutableStateOf<String?>(null) }
     var creating by remember { mutableStateOf(false) }
+    var muscleOfNew by remember { mutableStateOf<String?>(null) }
     val found = remember(exercises, query, muscle) {
         exercises.filter { (muscle == null || it.muscle == muscle) && ExerciseLibrary.matches(it.name, query) }
     }
@@ -41,19 +41,33 @@ fun ExerciseList(
     Column(Modifier.fillMaxSize().imePadding()) {
         Header(title, onBack)
         LineField(
-            query, { query = it; creating = false }, "Search, or add your own", Modifier.padding(horizontal = MARGIN),
+            query, { query = it; creating = false; muscleOfNew = null }, "Search, or add your own", Modifier.padding(horizontal = MARGIN),
             capitals = KeyboardCapitalization.Words,
         )
         if (creating) {
-            Text("Which muscle does $typed work?", Modifier.padding(horizontal = MARGIN, vertical = 20.dp), style = type.headlineSmall)
+            fun create(muscle: String, similarTo: String?) {
+                addCustom(CustomExercise(typed, muscle, similarTo))
+                creating = false
+                muscleOfNew = null
+                query = ""
+                onPick(typed)
+            }
+            val chosen = muscleOfNew
+            Text(
+                if (chosen == null) "Which muscle does $typed work?" else "What is $typed most like?",
+                Modifier.padding(horizontal = MARGIN, vertical = 20.dp), style = type.headlineSmall,
+            )
             LazyColumn {
-                items(ExerciseLibrary.muscles) { m ->
-                    LineItem(m, Modifier.clickable {
-                        addCustom(typed, m)
-                        creating = false
-                        query = ""
-                        onPick(typed)
-                    }) {}
+                if (chosen == null) {
+                    items(ExerciseLibrary.muscles) { m ->
+                        LineItem(m, Modifier.clickable {
+                            val kinds = ExerciseLibrary.kinds(m)
+                            if (kinds.size > 1) muscleOfNew = m else create(m, kinds.firstOrNull())
+                        }) {}
+                    }
+                } else {
+                    items(ExerciseLibrary.kinds(chosen)) { kind -> LineItem(kind, Modifier.clickable { create(chosen, kind) }) {} }
+                    item { LineItem("None of these", Modifier.clickable { create(chosen, null) }) {} }
                 }
             }
         } else {
@@ -70,6 +84,10 @@ fun ExerciseList(
                 }
             }
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
+                if (query.isBlank() && muscle == null && similar.isNotEmpty()) {
+                    item { SectionLabel("Similar, and not done lately") }
+                    items(similar, key = { "similar-${it.name}" }) { ExerciseRow(it.name, it.muscle, stats, onPick) }
+                }
                 if (query.isBlank() && muscle == null && recent.isNotEmpty()) {
                     item { SectionLabel("Recent") }
                     items(recent, key = { "recent-$it" }) { name ->
@@ -98,7 +116,7 @@ private fun ExerciseRow(name: String, muscle: String, stats: Stats, onPick: (Str
 
 @Composable
 fun ExerciseDetail(
-    name: String, stats: Stats, active: ActiveWorkout?, nav: Navigator, repository: WorkoutRepository, write: Writer,
+    name: String, stats: Stats, exercises: List<Exercise>, templates: List<TemplateWithSets>, active: ActiveWorkout?, nav: Navigator, repository: WorkoutRepository, write: Writer,
 ) {
     val upNext = active?.sets?.firstOrNull { it.exercise == name && !it.done && !it.warmup }
     val days = stats.days(name)
@@ -106,6 +124,8 @@ fun ExerciseDetail(
     val bodyLb = stats.body.latest?.weightLb
     val share = ExerciseLibrary.bodyShare(name)
     val weighted = working.any { it.load(bodyLb) > 0 }
+    val ready = remember(stats, templates) { stats.ready(name, templates) }
+    val plateau = remember(stats) { stats.plateau(name) }
     val points = days.reversed().mapNotNull { d ->
         val best = if (weighted) d.sets.working().maxByOrNull { it.estimatedMax(d.bodyLb) } else d.best
         best?.let {
@@ -146,6 +166,15 @@ fun ExerciseDetail(
                     ActionRow("Add your body weight to estimate a one-rep max") { nav.open("bodyweight") }
                 }
             }
+            if (ready != null || plateau != null) {
+                item {
+                    NextStep(
+                        ready, plateau, remember(stats, exercises) { stats.alternatives(name, exercises) },
+                        onUse = { r -> write { repository.setTemplateNumbers(r.setId!!, r.weightLb, r.reps) } },
+                        onOpen = { nav.open("exercise", it) },
+                    )
+                }
+            }
             if (points.size >= 2) {
                 item {
                     Spacer(Modifier.height(32.dp))
@@ -162,7 +191,15 @@ fun ExerciseDetail(
                     })
                 }
             }
-            stats.restEffect(name)?.let { effect -> item { RestBetweenSets(effect) } }
+            stats.usualRest(name)?.let { (now, before) ->
+                item {
+                    SectionLabel("Rest between sets")
+                    Text("Usually ${clock(now.toLong())}", Modifier.padding(horizontal = MARGIN), style = type.headlineSmall)
+                    if (before != null) {
+                        Note("Over the last 30 days. Before that, ${clock(before.toLong())}.", Modifier.padding(start = MARGIN, end = MARGIN, top = 4.dp))
+                    }
+                }
+            }
         }
         if (days.isNotEmpty()) item { SectionLabel("History") }
         items(days, key = { it.session.id }) { day ->
@@ -195,49 +232,32 @@ private fun RepMaxes(oneRepMax: Double, onUse: ((RepMax) -> Unit)?) {
     if (onUse != null) Note("Tap one to use it for your next set.", Modifier.padding(start = MARGIN, end = MARGIN, top = 6.dp))
 }
 
+/** What to do next time, if there is anything to say. */
 @Composable
-private fun RestBetweenSets(effect: RestEffect) {
-    Column {
-        SectionLabel("Rest between sets")
-        val said = Modifier.padding(start = MARGIN, end = MARGIN, bottom = 10.dp)
-        when (effect) {
-            is RestEffect.NotEnough -> Note(
-                "After ${countText(effect.setsToGo, "more set")} at a steady weight, this will show how your rest affects your reps.", said,
-            )
-            is RestEffect.TooAlike -> Note(
-                "Your rests are nearly all about ${clock(effect.typicalSec.toLong())}. " +
-                    "Vary them and this will show how it affects your reps.", said,
-            )
-            is RestEffect.Found -> {
-                Text(
-                    when {
-                        !effect.clear -> "Resting longer hasn't made a clear difference."
-                        effect.shortLoss > effect.longLoss -> "Longer rests save you reps."
-                        else -> "You've done just as well on shorter rests."
-                    },
-                    said, style = type.headlineSmall,
-                )
-                val split = clock(effect.splitSec.toLong())
-                Rule(Modifier.padding(horizontal = MARGIN))
-                LineItem("Under $split") { Text(changeText(effect.shortLoss), style = type.bodyLarge) }
-                LineItem("$split or more") { Text(changeText(effect.longLoss), style = type.bodyLarge) }
-                Note(
-                    "Average change from one set to the next at the same weight.",
-                    Modifier.padding(start = MARGIN, end = MARGIN, top = 10.dp), type.bodySmall,
-                )
-            }
+private fun NextStep(ready: Ready?, plateau: Plateau?, similar: List<Exercise>, onUse: (Ready) -> Unit, onOpen: (String) -> Unit) {
+    val inset = Modifier.padding(horizontal = MARGIN)
+    SectionLabel("Next time")
+    if (ready != null) {
+        Text("Ready for ${readyText(ready)}", inset, style = type.headlineSmall)
+        Note("Your top set had reps to spare.", inset.padding(top = 4.dp), type.bodyLarge)
+        if (ready.setId != null && ready.template != null) {
+            BoxButton("Update ${ready.template.name}", inset.padding(top = 12.dp)) { onUse(ready) }
         }
+    } else if (plateau != null) {
+        Text(flatText(plateau), inset, style = type.headlineSmall, color = attention)
+        Note(
+            if (plateau.easy) "You usually stop with two or more left. Push for another rep or more weight before changing it."
+            else "You already go close to your limit. A similar exercise might get you going again.",
+            inset.padding(top = 4.dp, bottom = 8.dp), type.bodyLarge,
+        )
+        if (!plateau.easy) similar.forEach { LineItem(it.name, Modifier.clickable { onOpen(it.name) }) {} }
     }
 }
 
-private fun changeText(loss: Double): String {
-    val change = "%.1f".format(abs(loss))
-    return when {
-        change.all { !it.isDigit() || it == '0' } -> "No change"
-        loss > 0 -> "−$change reps"
-        else -> "+$change reps"
-    }
-}
+fun readyText(ready: Ready) =
+    if (ready.weightLb > 0) "${WatchProtocol.formatWeight(ready.weightLb)} lb × ${ready.reps}" else countText(ready.reps, "rep")
+
+fun flatText(plateau: Plateau) = "No progress in ${countText(plateau.weeks, "week")}"
 
 /** The one figure a screen is about. */
 @Composable

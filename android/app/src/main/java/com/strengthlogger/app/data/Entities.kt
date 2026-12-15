@@ -86,7 +86,12 @@ data class StravaUpload(
 
 /** An exercise the user added. Built-in ones are in [ExerciseLibrary]. */
 @Entity
-data class CustomExercise(@PrimaryKey val name: String, val muscle: String)
+data class CustomExercise(
+    @PrimaryKey val name: String,
+    val muscle: String,
+    /** A built-in exercise that works the same muscles and could take its place. */
+    val similarTo: String? = null,
+)
 
 /** What you weighed on [day], like "2026-12-14". */
 @Entity

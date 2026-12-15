@@ -19,14 +19,18 @@ import kotlinx.coroutines.flow.Flow
 
 @Database(
     entities = [Template::class, TemplateSet::class, Session::class, SessionSet::class, CustomExercise::class, StravaUpload::class, Bodyweight::class, MuscleGoal::class],
-    version = 5,
+    version = 6,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): WorkoutDao
 
     companion object {
         fun builder(context: Context, name: String) = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) = db.execSQL("ALTER TABLE CustomExercise ADD COLUMN similarTo TEXT")
+        }
 
         val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -119,6 +123,9 @@ interface WorkoutDao {
 
     @Upsert suspend fun upsert(template: Template)
     @Insert suspend fun insertTemplateSets(sets: List<TemplateSet>)
+
+    @Query("UPDATE TemplateSet SET weightLb = :weightLb, reps = :reps WHERE id = :id")
+    suspend fun setTemplateNumbers(id: String, weightLb: Double, reps: Int)
 
     @Query("DELETE FROM TemplateSet WHERE templateId = :templateId")
     suspend fun clearTemplateSets(templateId: String)

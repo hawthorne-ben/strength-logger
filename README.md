@@ -28,13 +28,13 @@ Select does whatever its icon shows: start the set, finish it, confirm the reps,
 | Reps left | Log the set | Answer: 0, 1, 2, 3 or 3+ | Hold Down to go back to the reps |
 | Cooling down | Hold to finish the workout | | |
 
-- The warm-up runs from starting the workout to starting the first set. The ring fills up to your usual warm-up, and two taps say you've reached it.
+- The warm-up runs from starting the workout to starting the first set. The ring fills up to your usual warm-up, and two buzzes say you've reached it.
 - The cooldown runs from finishing the last set to finishing the workout. It shows the weight lifted and the time from the first set to the last, for this workout and the last one from the same template. Adding a set turns it into a rest.
 - During a set, Select and Down have to be held for a second, while a disc over the icon unwinds. Letting go early does nothing.
 - Back does nothing during a workout, because a bent wrist presses it. Hold it to leave the app.
 - Reps left starts from a guess, so often Select is enough. It shows "?" for an exercise with no history, and there Select skips it. Warm-ups don't ask.
 - Weights change by 5 lb from 100 up, 2.5 lb from 25, and 1 lb below that. A weight that ends in .5 always changes by 2.5.
-- One short tap on the wrist means a new screen, and two mean the rest is up. Four mean the watch can't hold any more sets until the phone is back.
+- One short tap on the wrist means a new screen, and two longer buzzes mean the rest is up. Four mean the watch can't hold any more sets until the phone is back.
 - Finishing a set starts the rest at once, so time spent confirming doesn't count.
 - Finishing or discarding the workout on the phone closes the app, once the phone has every set.
 - The rest counts down to a suggested target, then turns red and counts on until the next set starts.
@@ -140,14 +140,15 @@ The feature set follows what Strong and Hevy have in common:
 - A record means beating every earlier workout, so the first time doing an exercise never counts. Only reps actually done count.
 
 The home screen opens with the hard sets of the last 7 days. History charts hard sets, time or volume in twelve bars of 7 days
-each, counted back from today. Warm-ups and body weight add nothing to the volume.
+each, counted back from today, and under it what each muscle got of that. Time and volume are divided over the muscles an exercise works,
+with half a share for those that help, so they add up to the whole. Time there is lifting and the rest after it. Warm-ups and body weight add nothing to the volume.
 
 **Hard sets** (`data/HardSets.kt`) are the ones with up to 3 reps left. Where that wasn't answered, every set counts except
 ramp-up sets: those before the best set of that exercise, with less than 70% of its estimated max. Lighter sets after it count,
 as you are tired by then. A finished workout shows the sets that don't count in grey.
 
 A set counts in full for the exercise's main muscle and half for those that help, as listed in `data/ExerciseLibrary.kt`. Your own
-exercises only have a main muscle. Each muscle can have a goal for 7 days: maintain (4 hard sets), size (10), strength (6, of which 4
+exercises take the helpers of the built-in one you say they are most like. Each muscle can have a goal for 7 days: maintain (4 hard sets), size (10), strength (6, of which 4
 heavy) or both (10, of which 4 heavy). A heavy set is 6 reps or fewer with at least 80% of that day's estimated max. A muscle
 that misses its goal in the last 7 days and in the 7 before turns ochre.
 
@@ -155,8 +156,16 @@ that misses its goal in the last 7 days and in the 7 before turns ochre.
 takes its weight off. That gives them an estimated max. Records compare at the body weight of the day, so gaining weight isn't one.
 Enter it under History, where it turns ochre after 30 days. Until then those exercises go by reps.
 
-After a workout you can mark it as **fatigued** or **limited**. For now that is only shown. It is there so that bad days can be left
-out when judging progress.
+After a workout you can mark it as **fatigued** or **limited**. Those are left out of what is usual for you, and of what counts as no progress.
+
+**Progress** (`data/Progress.kt`) goes by the top set of an exercise: the one with the highest estimated max, counting the reps left and
+without the cap at 12 reps. The other sets of a pyramid only lead up to it. The app never changes a number by itself:
+
+- **Ready for more:** the top set reached the planned weight and reps with 2 or more left, or with 1 left in two workouts running. The next step is about 2.5%, in steps of 5 lb (2.5 lb under 50), or twice that for a pair of dumbbells. One tap changes that set, in the workout or in the template.
+- **The next set:** lighter, if the last set had nothing left and a heavier one is planned. Heavier, if the last set left at least 2 more than last time at the same weight and reps.
+- **No progress:** the top set gained 1% or less in the last eight weeks, going by at least five workouts over five weeks. Anything shorter mostly picks up good and bad days. Only workouts where you said how many reps were left count. If that is usually 2 or more, it says to push harder, and otherwise it offers similar exercises you haven't done in six weeks. Those also come first when you swap an exercise.
+- **Stronger than usual:** a finished workout compared with the six weeks before it, where a workout counts half as much for every two weeks it is older. An exercise needs three earlier workouts, and the total needs two such exercises. A difference of 1% is called the same.
+- **Rest between sets:** the middle one of your rests for an exercise over the last 30 days, and over the 60 days before that.
 
 Warm-ups and cooldowns aren't stored, as they follow from the times of the workout and its sets. The usual warm-up is the middle one
 of the last ten workouts, leaving out any under a minute, and needs three of them. A cooldown counts for 30 minutes at most, and
@@ -167,11 +176,10 @@ The rest target after a set is `60 + 2.5 * sqrt(weight * reps)` seconds, rounded
 Warm-ups get half, and bodyweight reps count as 100 lb. It is a rule of thumb: the timer runs past it
 and the rest actually taken is what gets logged. After 30 minutes it no longer counts as a rest.
 
-Three stats are worked out in `data/Insights.kt`:
+Two more stats are worked out in `data/Insights.kt`:
 
 - **What to beat:** the nearest set that would count as a record, at the planned weight if up to two more reps would do it, and otherwise at a higher weight.
 - **Rep maxes:** the one-rep max turned back into weights for 3, 5, 8 and 10 reps, rounded to 5 lb (2.5 lb under 50).
-- **Rest between sets:** compares reps lost between back-to-back sets at the same weight after shorter and longer rests. If both sets say how many reps were left, those count too, so stopping early isn't mistaken for tiring. It needs 16 such pairs, 8 on each side, and only claims a difference of at least half a rep and twice the standard error.
 
 The watch's guess at the reps left turns that estimate around: the reps it says are possible at the set's weight, less the
 reps done. It goes by the last set of the exercise you rated today, since that one knows how tired you are, or else by your
@@ -187,6 +195,9 @@ The look is a training logbook, set up in `ui/Theme.kt`:
 - It follows the phone's light or dark setting.
 
 The watch uses the same palette and set squares with Pebble's own fonts, round layout and bouncing transitions.
+
+`LongTermTest` trains hundreds of made-up lifters, whose real progress is known, for half a year each, and checks how often the app is right about them.
+It also runs half a year through the database, over both clock changes and a restored backup.
 
 `SyncTest` runs the Strava and Drive code against a stand-in server, so it needs no keys.
 

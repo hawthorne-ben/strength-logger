@@ -15,7 +15,7 @@ import com.strengthlogger.app.data.*
 @Composable
 fun TemplateEditor(
     id: String, stats: Stats, exercises: List<Exercise>, repository: WorkoutRepository,
-    write: Writer, nav: Navigator, addCustom: (String, String) -> Unit,
+    write: Writer, nav: Navigator, addCustom: (CustomExercise) -> Unit,
 ) {
     val focus = LocalFocusManager.current
     var name by remember { mutableStateOf("") }
@@ -36,7 +36,9 @@ fun TemplateEditor(
 
     picking?.let { group ->
         BackHandler { picking = null }
-        ExerciseList(exercises, stats, if (group.isEmpty()) "Add exercise" else "Swap for", { picking = null }, addCustom) { picked ->
+        val swapped = sets.find { it.groupId == group }?.exercise
+        val similar = remember(swapped, stats, exercises) { swapped?.let { stats.alternatives(it, exercises) }.orEmpty() }
+        ExerciseList(exercises, stats, if (group.isEmpty()) "Add exercise" else "Swap for", { picking = null }, addCustom, similar) { picked ->
             val new = newExercise(picked, stats.last(picked))
             edit { if (group.isEmpty()) it + new else it.withExerciseSwapped(group, new) }
             picking = null

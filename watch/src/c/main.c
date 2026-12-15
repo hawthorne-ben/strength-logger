@@ -66,7 +66,7 @@ static uint64_t now_ms(void) {
   return (uint64_t)s * 1000 + ms;
 }
 
-// Vibrations are as short as can still be felt: one for a new screen, two for the end of a rest.
+// One short tap for a new screen, when a finger is on the button. The end of a rest has to be felt without looking.
 static void vibrate(const uint32_t *pattern, int count) {
   vibes_enqueue_custom_pattern((VibePattern) { .durations = pattern, .num_segments = count });
 }
@@ -76,8 +76,8 @@ static void tap_once(void) {
   vibrate(pattern, 1);
 }
 
-static void tap_twice(void) {
-  static const uint32_t pattern[] = { 45, 110, 45 };
+static void buzz_twice(void) {
+  static const uint32_t pattern[] = { 220, 130, 220 };
   vibrate(pattern, 3);
 }
 
@@ -114,7 +114,7 @@ static void schedule_tick(void) {
     if (left <= 0 && s_buzzed_for != workout_rest_start()) {
       s_buzzed_for = workout_rest_start();
       if (left > -10) {  // not for a rest that ran over while the app was closed
-        tap_twice();
+        buzz_twice();
         light_enable_interaction();
       }
     }
@@ -127,7 +127,7 @@ static void schedule_tick(void) {
     if (workout_usual_warmup() && over >= 0 && s_buzzed_for != workout_warmup_start()) {
       s_buzzed_for = workout_warmup_start();
       if (over < 10) {
-        tap_twice();
+        buzz_twice();
         light_enable_interaction();
       }
     }

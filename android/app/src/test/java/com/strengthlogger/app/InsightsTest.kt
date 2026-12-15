@@ -2,7 +2,6 @@ package com.strengthlogger.app
 
 import com.strengthlogger.app.data.*
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -53,41 +52,6 @@ class InsightsTest {
         assertEquals(RecordTarget(0.0, 22, true), pushups.target(listOf(set(0.0, 22, 5))))
     }
 
-    /** Workouts of three sets, [gap] seconds apart, losing [loss] reps each time. */
-    private fun rested(count: Int, gap: Int, loss: Int) =
-        List(count) { w -> List(3) { set(135.0, 10 - loss * it, 1000L + w % 2 + gap * it) } }
-
-    @Test fun restEffectComparesShortAndLong() {
-        val found = stats(*(rested(5, 90, 2) + rested(5, 200, 0)).toTypedArray()).restEffect("Bench") as RestEffect.Found
-        assertTrue(found.clear)
-        assertEquals(2.0, found.shortLoss, 0.0)
-        assertEquals(0.0, found.longLoss, 0.0)
-        assertEquals(150, found.splitSec)
-        val uneven = stats(*(rested(4, 105, 1) + rested(5, 190, 0)).toTypedArray()).restEffect("Bench")
-        assertEquals(RestEffect.Found(150, 1.0, 0.0, true), uneven)
-    }
-
-    @Test fun restEffectDoesNotOverclaim() {
-        assertNull(benched.restEffect("Bench"))
-        assertEquals(RestEffect.NotEnough(12), stats(*rested(2, 90, 1).toTypedArray()).restEffect("Bench"))
-        assertEquals(RestEffect.TooAlike(120), stats(*rested(10, 120, 1).toTypedArray()).restEffect("Bench"))
-        val noDifference = stats(*(rested(5, 90, 1) + rested(5, 200, 1)).toTypedArray()).restEffect("Bench") as RestEffect.Found
-        assertFalse(noDifference.clear)
-        // Wildly varying reps with a small difference between the averages.
-        val noisy = List(16) { i -> listOf(set(135.0, 10, 1000), set(135.0, if (i % 4 < 2) 10 else if (i % 2 == 0) 3 else 5, if (i % 2 == 0) 1090 else 1200)) }
-        assertFalse((stats(*noisy.toTypedArray()).restEffect("Bench") as RestEffect.Found).clear)
-    }
-
-    @Test fun restEffectIgnoresWhatCannotBeCompared() {
-        assertNull("no start times", stats(listOf(set(135.0, 8, 100), set(135.0, 8, 200).copy(startedAt = null))).restEffect("Bench"))
-        assertNull("different weight", stats(listOf(set(135.0, 8, 100), set(145.0, 8, 200))).restEffect("Bench"))
-        assertNull("warm-up", stats(listOf(set(135.0, 8, 100, warmup = true), set(135.0, 8, 200))).restEffect("Bench"))
-        assertNull(
-            "another exercise in between",
-            stats(listOf(set(135.0, 8, 100), set(50.0, 8, 150, name = "Row"), set(135.0, 8, 200))).restEffect("Bench"),
-        )
-    }
-
     @Test fun repsLeftCountTowardsTheEstimateButNotRecords() {
         val easy = set(165.0, 8, 1).copy(repsLeft = 3)
         assertEquals(set(165.0, 11, 1).oneRepMax(), easy.estimatedMax(), 0.001)
@@ -109,12 +73,5 @@ class InsightsTest {
         assertEquals("bodyweight goes by reps", 30.0, bestFor(set(0.0, 20), emptyList(), history)!!, 0.001)
         assertNull(bestFor(next, emptyList(), emptyList()))
         assertNull(bestFor(next.copy(warmup = true), emptyList(), history))
-    }
-
-    @Test fun stoppingEarlyIsNotLosingReps() {
-        // Short rests: 10, then 8 with nothing left. Long rests: 10, then 8 with two still left.
-        fun pair(gap: Int, left: Int) = listOf(set(135.0, 10, 1000L).copy(repsLeft = 0), set(135.0, 8, 1000L + gap).copy(repsLeft = left))
-        val effect = stats(*(List(8) { pair(60, 0) } + List(8) { pair(240, 2) }).toTypedArray()).restEffect("Bench") as RestEffect.Found
-        assertEquals(2.0 to 0.0, effect.shortLoss to effect.longLoss)
     }
 }

@@ -6,11 +6,7 @@ import androidx.room.testing.MigrationTestHelper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.strengthlogger.app.data.AppDatabase
-import com.strengthlogger.app.data.ExerciseLibrary
-import com.strengthlogger.app.data.WorkoutRepository
-import com.strengthlogger.app.data.credits
-import com.strengthlogger.app.data.total
+import com.strengthlogger.app.data.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -41,6 +37,7 @@ class MigrationTest {
         helper.runMigrationsAndValidate("m.db", 3, true, AppDatabase.MIGRATION_2_3).close()
         helper.runMigrationsAndValidate("m.db", 4, true, AppDatabase.MIGRATION_3_4).close()
         helper.runMigrationsAndValidate("m.db", 5, true, AppDatabase.MIGRATION_4_5).close()
+        helper.runMigrationsAndValidate("m.db", 6, true, AppDatabase.MIGRATION_5_6).close()
         val db = open("m.db")
         val repo = WorkoutRepository(db)
         val sets = repo.template("t")!!.sets
@@ -64,13 +61,14 @@ class MigrationTest {
             it.execSQL("INSERT INTO CustomExercise VALUES ('Sled Drag', 'Quads')")
         }
         helper.runMigrationsAndValidate("m4.db", 5, true, AppDatabase.MIGRATION_4_5).close()
+        helper.runMigrationsAndValidate("m4.db", 6, true, AppDatabase.MIGRATION_5_6).close()
         val db = open("m4.db")
         val repo = WorkoutRepository(db)
         val past = repo.stats.first().sessions.single()
         assertEquals("Tibialis Raise" to 1, past.sets.single().let { it.exercise to it.repsLeft })
         assertEquals(null, past.session.condition)
         assertEquals("Tibialis Raise", repo.template("t")!!.sets.single().exercise)
-        assertEquals(listOf("Sled Drag"), repo.customExercises.first().map { it.name })
+        assertEquals(listOf("Sled Drag" to null), repo.customExercises.first().map { it.name to it.similarTo })
         db.close()
     }
 
@@ -87,6 +85,18 @@ class MigrationTest {
             println("REAL ${past.session.name}: ${past.hardSets.size} hard of ${past.workingSets}, not " +
                 (past.sets.filter { it.done } - past.hardSets.toSet()).joinToString { "${it.exercise} ${it.weightLb}x${it.reps}" })
             println("REAL credits " + listOf(past).credits(ExerciseLibrary.builtIn).mapValues { it.value.total() })
+        }
+        val all = repo.stats.first()
+        val templates = repo.templates.first()
+        val now = all.sessions.first().session.startedAt
+        for (name in all.exercises) println("REAL next $name ${all.days(name).first().sets.map { "${it.weightLb}x${it.reps}/${it.repsLeft}" }} " +
+            "ready=${all.ready(name, templates, now)?.let { "${it.weightLb}x${it.reps} ${it.template?.name}" }} plateau=${all.plateau(name, now)} " +
+            "rest=${all.usualRest(name, now)} swaps=${all.alternatives(name, ExerciseLibrary.builtIn, now).map { it.name }}")
+        // What it would have said before each set, taking what was done as the plan.
+        for ((i, past) in all.sessions.withIndex()) for (sets in past.sets.filter { it.done }.groupBy { it.exercise }.values) for (n in 1 until sets.size) {
+            val before = Stats(all.sessions.drop(i + 1), all.body)
+            val group = sets.take(n) + sets.drop(n).map { it.copy(startedAt = null, completedAt = null, repsLeft = null) }
+            before.suggestion(group)?.let { println("REAL suggest ${sets[n].exercise} set ${n + 1}, did ${sets[n].weightLb}x${sets[n].reps}/${sets[n].repsLeft}: $it") }
         }
         db.close()
     }

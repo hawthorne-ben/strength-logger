@@ -54,7 +54,7 @@ private val TICK_INSET = 11.dp  // lines the square up with the margin, not its 
 @Composable
 fun ExerciseSets(
     group: List<SessionSet>, stats: Stats, next: String?, edit: EditSets, timings: Map<String, Timing>,
-    onSwap: () -> Unit, onDetails: (() -> Unit)?, onToggle: ((SessionSet) -> Unit)?,
+    onSwap: () -> Unit, onDetails: (() -> Unit)?, onToggle: ((SessionSet) -> Unit)?, advice: @Composable () -> Unit = {},
 ) {
     val id = group.first().groupId
     val name = group.first().exercise
@@ -78,6 +78,7 @@ fun ExerciseSets(
             val target = remember(stats, group) { stats.target(group) }
             if (target != null) TargetLine(target)
         }
+        advice()
         Row(Modifier.padding(start = MARGIN, end = MARGIN - TICK_INSET, bottom = 6.dp)) {
             ColumnLabel("Set", Modifier.width(LABEL_WIDTH), TextAlign.Start)
             ColumnLabel("Last time", Modifier.weight(1f), TextAlign.Start)

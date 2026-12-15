@@ -52,6 +52,44 @@ fun List<PastSession>.credits(exercises: List<Exercise>): Map<String, Map<String
     return credits
 }
 
+/**
+ * Divides what each exercise took, like time or pounds, over the muscles it works, and says for
+ * each muscle which exercise it came from. A muscle that helps gets half of what the main one
+ * gets, and together they get all of it, so it adds up.
+ */
+fun Map<String, Double>.byMuscle(exercises: List<Exercise>): Map<String, Map<String, Double>> {
+    val known = exercises.associateBy { it.name.lowercase() }
+    val shares = HashMap<String, HashMap<String, Double>>()
+    for ((name, amount) in filterValues { it > 0 }) {
+        val exercise = known[name.lowercase()]
+        val parts = exercise?.helpers.orEmpty().associateWith { 0.5 }.toMutableMap()
+        // "Full body" says less than the muscles themselves, if those are known.
+        val main = exercise?.muscle ?: "Other"
+        if (parts.isEmpty() || main in ExerciseLibrary.countedMuscles) parts[main] = 1.0
+        for ((muscle, part) in parts) {
+            shares.getOrPut(muscle) { HashMap() }.merge(exercise?.name ?: name, amount * part / parts.values.sum(), Double::plus)
+        }
+    }
+    return shares
+}
+
+fun List<PastSession>.volumeByExercise(): Map<String, Double> =
+    flatMap { it.sets.working() }.groupBy { it.exercise }.mapValues { (_, sets) -> sets.volumeLb() }
+
+/** Seconds of lifting and of the rest after it. Leaves out the warm-up and the cooldown. */
+fun List<PastSession>.timeByExercise(): Map<String, Double> {
+    val totals = HashMap<String, Double>()
+    for (past in this) {
+        val done = past.sets.filter { it.done }.sortedBy { it.completedAt }
+        val timings = done.timings()
+        done.forEachIndexed { i, set ->
+            val sec = (timings[set.id]?.liftSec ?: 0) + (done.getOrNull(i + 1)?.let { timings[it.id]?.restSec } ?: 0)
+            totals.merge(set.exercise, sec.toDouble(), Double::plus)
+        }
+    }
+    return totals
+}
+
 fun Map<String, Credit>?.total() = this?.values?.fold(Credit(), Credit::plus) ?: Credit()
 
 /** Sets to aim for in seven days. Stored by name. */

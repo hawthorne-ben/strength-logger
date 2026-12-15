@@ -1,10 +1,7 @@
 package com.strengthlogger.app.data
 
-import kotlin.math.abs
 import kotlin.math.floor
-import kotlin.math.roundToInt
 import kotlin.math.roundToLong
-import kotlin.math.sqrt
 
 /** The smallest jump worth suggesting: 5 lb, or 2.5 lb for light weights. */
 private fun step(lb: Double) = if (lb < 50) 2.5 else 5.0
@@ -74,49 +71,3 @@ fun bestFor(set: SessionSet, today: List<SessionSet>, history: List<SessionSet>,
     val load = set.load(bodyLb)
     return if (load > 0) best * set.weightLb / load else null
 }
-
-/** How many reps are lost from one set to the next, after shorter and longer rests. */
-sealed interface RestEffect {
-    data class NotEnough(val setsToGo: Int) : RestEffect
-    data class TooAlike(val typicalSec: Int) : RestEffect
-
-    /** [clear] is false when the difference is small enough to be chance. */
-    data class Found(val splitSec: Int, val shortLoss: Double, val longLoss: Double, val clear: Boolean) : RestEffect
-}
-
-private const val ENOUGH = 8  // sets on each side
-
-/** Compares back-to-back sets at the same weight, where both the rest and the reps are known. Null if there are none. */
-fun Stats.restEffect(exercise: String): RestEffect? {
-    val pairs = sessions.flatMap { past ->
-        val timings = past.sets.timings()
-        past.sets.filter { it.done }.sortedBy { it.completedAt }.zipWithNext().mapNotNull { (a, b) ->
-            val rest = timings[b.id]?.restSec?.toInt()
-            val comparable = a.exercise == exercise && b.exercise == exercise && !a.warmup && !b.warmup &&
-                a.weightLb == b.weightLb && a.reps > 0
-            // Stopping early isn't losing reps, so count what was left if both sets say.
-            val counted = listOf(a, b).all { it.repsLeft != null && it.repsLeft <= MAX_REPS_LEFT }
-            val lost = if (counted) a.reps + a.repsLeft!! - b.reps - b.repsLeft!! else a.reps - b.reps
-            if (comparable && rest != null) rest to lost.toDouble() else null
-        }
-    }
-    if (pairs.isEmpty()) return null
-    if (pairs.size < 2 * ENOUGH) return RestEffect.NotEnough(2 * ENOUGH - pairs.size)
-
-    // Rests tend to bunch up at a few lengths, so split wherever divides the sets most evenly,
-    // in the middle of the gap if several places do.
-    val splits = (15..MAX_REST_SEC.toInt() step 15).groupBy { s -> minOf(pairs.count { it.first < s }, pairs.count { it.first >= s }) }
-    val split = splits.maxBy { it.key }.value.let { it[it.size / 2] }
-    val (short, long) = pairs.partition { it.first < split }
-    if (short.size < ENOUGH || long.size < ENOUGH ||
-        long.map { it.first }.average() - short.map { it.first }.average() < 30
-    ) return RestEffect.TooAlike((pairs.map { it.first }.average() / 15).roundToInt() * 15)
-
-    val a = short.map { it.second }
-    val b = long.map { it.second }
-    val difference = abs(a.average() - b.average())
-    val error = sqrt(a.variance() / a.size + b.variance() / b.size)
-    return RestEffect.Found(split, a.average(), b.average(), clear = difference >= 0.5 && difference >= 2 * error)
-}
-
-private fun List<Double>.variance(): Double = average().let { mean -> sumOf { (it - mean) * (it - mean) } / (size - 1) }

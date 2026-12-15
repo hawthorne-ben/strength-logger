@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
@@ -118,12 +119,15 @@ fun BarChart(
     val pick by rememberUpdatedState(onPick)
     val step = niceStep(values.max())
     val high = maxOf(ceil(values.max() / step) * step, step)
+    // Just wide enough for the labels.
+    val labels = generateSequence(0.0) { it + step }.takeWhile { it <= high + step / 2 }.toList()
+    val margin = with(LocalDensity.current) { labels.maxOf { measurer.measure(axis(it), label).size.width } + 8.dp.toPx() }
 
     Canvas(
         Modifier.padding(horizontal = MARGIN).fillMaxWidth().height(160.dp).padding(top = 8.dp)
             .semantics { contentDescription = "$description: " + values.joinToString(", ", transform = axis) }
-            .pointerInput(values.size) {
-                val left = 40.dp.toPx()
+            .pointerInput(values.size, margin) {
+                val left = margin
                 fun at(x: Float) = pick(((x - left) / (size.width - left) * values.size).toInt().coerceIn(values.indices))
                 awaitEachGesture {
                     val down = awaitFirstDown()
@@ -132,17 +136,15 @@ fun BarChart(
                 }
             },
     ) {
-        val left = 40.dp.toPx()
+        val left = margin
         val top = 8.dp.toPx()
         val bottom = size.height - 24.dp.toPx()
         fun y(v: Double) = bottom - (v / high).toFloat() * (bottom - top)
 
-        var v = 0.0
-        while (v <= high + step / 2) {
+        labels.forEach { v ->
             drawLine(grid, Offset(left, y(v)), Offset(size.width, y(v)), 1.dp.toPx())
             val text = measurer.measure(axis(v), label)
             drawText(text, topLeft = Offset(left - text.size.width - 8.dp.toPx(), y(v) - text.size.height / 2))
-            v += step
         }
         val slot = (size.width - left) / values.size
         val bar = minOf(slot * 0.6f, 16.dp.toPx())
