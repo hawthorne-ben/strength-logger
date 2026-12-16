@@ -7,7 +7,12 @@ import com.strengthlogger.app.data.ClimbEffort
 import java.time.ZoneId
 import java.time.LocalDate
 import com.strengthlogger.app.ui.WeekScreen
-import com.strengthlogger.app.data.Activity
+import com.strengthlogger.app.data.*
+import com.strengthlogger.app.ui.TodayScreen
+import com.strengthlogger.app.ui.GoalsScreen
+import com.strengthlogger.app.ui.SportScreen
+import com.strengthlogger.app.ui.LoadScreen
+import com.strengthlogger.app.ui.LogCardioScreen
 import com.strengthlogger.app.ui.BoxButton
 import com.strengthlogger.app.ui.LineField
 import com.strengthlogger.app.ui.SearchPage
@@ -274,7 +279,7 @@ class ScreenTest {
         var busy by mutableStateOf(false)
         ui.setContent {
             view = LocalView.current
-            StrengthTheme { Surface { WeekScreen(stats, ExerciseLibrary.builtIn, emptyMap(), Navigator(remember { mutableStateListOf() }), activities, busy, null) { asked++; busy = true } } }
+            StrengthTheme { Surface { WeekScreen(stats, ExerciseLibrary.builtIn, emptyMap(), Navigator(remember { mutableStateListOf() }), activities, busy, null, onRefresh = { asked++; busy = true }) } }
         }
         picture("${look}_21_week")
         ui.onNodeWithText("Climb").assertIsDisplayed()
@@ -292,6 +297,91 @@ class ScreenTest {
         picture("${look}_21c_week")
         busy = false
         ui.waitForIdle()
+    }
+
+    @Test fun otherSportsInLight() = otherSports("light")
+    @Config(qualifiers = "+night") @Test fun otherSportsInDark() = otherSports("dark")
+
+    private fun otherSports(look: String) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = WorkoutRepository(Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build())
+        fun noon(daysAgo: Int) = LocalDate.now().minusDays(daysAgo.toLong()).atTime(12, 0).atZone(ZoneId.systemDefault()).toEpochSecond()
+        fun lift(daysAgo: Int, name: String, vararg exercises: String) = PastSession(Session("$name$daysAgo", name, noon(daysAgo), noon(daysAgo) + 3000, name),
+            exercises.flatMap { e -> List(3) { SessionSet(groupId = e, exercise = e, reps = 8, weightLb = 155.0, repsLeft = 1, completedAt = noon(daysAgo) + 300 * it + 60) } })
+        val stats = Stats((1..30 step 3).flatMap { listOf(lift(it + 1, "Upper", "Bench Press", "Barbell Row")) } + lift(5, "Legs", "Leg Press", "Lying Leg Curl"))
+        fun ride(id: Long, daysAgo: Int, mi: Double, ft: Double, min: Int, kj: Double? = null, name: String = "Morning Ride") = Activity(id, "Ride", name, noon(daysAgo) - 14_400, min * 60, mi * 1609.344, ft * 0.3048, kj)
+        val strava = listOf(ride(1, 1, 38.2, 3150.0, 171, 1420.0), ride(2, 2, 3.1, 60.0, 16), ride(3, 4, 14.0, 900.0, 62, 560.0)) + (8L..30L step 4).map { ride(it, it.toInt(), 22.0, 1200.0, 95, 760.0) }
+        runBlocking {
+            repo.setSportGoal(Kind.Ride, usualGoal(Kind.Ride)); repo.setSportGoal(Kind.Climb, usualGoal(Kind.Climb))
+            repo.saveTemplate("Upper", "Upper", newExercise("Bench Press", emptyList()) + newExercise("Barbell Row", emptyList()))
+            repo.saveTemplate("Legs", "Functional Legs", newExercise("Leg Press", emptyList()) + newExercise("Lying Leg Curl", emptyList()))
+            repo.saveTemplate("Arms", "Arms", newExercise("Barbell Curl", emptyList()) + newExercise("Triceps Pushdown", emptyList()) + newExercise("Lateral Raise", emptyList()))
+            repo.saveTemplate("B", "Bouldering", newExercise("Bouldering", emptyList()))
+        }
+        val writer = Writer(CoroutineScope(Dispatchers.Default))
+        var shown by mutableStateOf("today")
+        var gone = 0L..0L
+        val stack = androidx.compose.runtime.mutableStateListOf<String>()
+        val nav = Navigator(stack)
+        ui.setContent {
+            view = LocalView.current
+            val sports by repo.sports.collectAsState(Sports())
+            val templates by repo.templates.collectAsState(emptyList())
+            val all = strava.filter { it.id !in gone }.withOwn(sports)
+            StrengthTheme { Surface { key(shown) { when (shown) {
+                "today" -> TodayScreen(templates, stats, ExerciseLibrary.builtIn, emptyMap(), false, {}, nav, repo, writer, all, sports)
+                "week" -> WeekScreen(stats, ExerciseLibrary.builtIn, emptyMap(), nav, all, sports = sports, onCommute = { ride, commute -> writer { repo.setCommute(ride.id, commute) } }, onDelete = { writer { repo.deleteCardio(it.id) } })
+                "sport" -> SportScreen(Kind.Ride, sports, nav, { writer { repo.setSportGoal(Kind.Ride, it) } }) { writer { repo.setFtp(it) } }
+                "load" -> LoadScreen(stats, all, ExerciseLibrary.builtIn, sports, nav)
+                "goals" -> GoalsScreen(stats, ExerciseLibrary.builtIn, emptyMap(), sports, nav)
+                "log" -> LogCardioScreen(null, sports, true, nav) { writer { repo.addCardio(it) } }
+            } } } }
+        }
+        ui.waitUntilAtLeastOneExists(hasText("Functional Legs"), 5000)
+        ui.onAllNodesWithText("Your legs might be tired from yesterday's ride", substring = true).onFirst().assertExists()
+        picture("${look}_30_today")
+
+        shown = "week"
+        picture("${look}_31_week")
+        val list = ui.onNode(hasScrollToNodeAction())
+        list.performScrollToNode(hasText("Count as training"))
+        picture("${look}_31b_week")
+        ui.onNodeWithText("Count as training").performClick()
+        ui.waitUntilDoesNotExist(hasText("Commute"), 5000)
+        assertEquals(mapOf(2L to false), runBlocking { repo.sports.first().commutes })
+
+        shown = "load"; picture("${look}_32_load")
+        shown = "goals"; picture("${look}_33_goals")
+        ui.onNodeWithText("4 hours, every 4 days").performClick()
+        assertEquals("sport/Ride", stack.last())
+        shown = "sport"
+        ui.onNodeWithContentDescription("Hours in 7 days, more").performClick()
+        ui.waitUntilExactlyOneExists(hasText("4.5"), 5000)
+        ui.onNodeWithContentDescription("Most days between, less").performClick()
+        ui.onNode(hasSetTextAction()).performTextInput("265")
+        ui.onNodeWithText("Save").performClick()
+        ui.waitForIdle()
+        picture("${look}_34_sport")
+        ui.waitUntil(5000) { runBlocking { repo.sports.first().let { it.ftp == 265 && it.goals[Kind.Ride] == SportGoal(Kind.Ride, 4.5, 3) } } }
+
+        shown = "log"
+        ui.waitForIdle()
+        ui.onNodeWithText("Save").assertDoesNotExist()
+        ui.onNode(hasSetTextAction()).performTextInput("45")
+        ui.onNodeWithText("Hard").performClick()
+        picture("${look}_35_log")
+        ui.onNodeWithText("Save").performClick()
+        ui.waitUntil(5000) { runBlocking { repo.sports.first().cardio.isNotEmpty() } }
+        runBlocking { repo.sports.first().cardio.single() }.let { assertEquals(listOf(Kind.Ride, true, 45, Effort.Hard, true), listOf(it.kind, it.indoor, it.minutes, it.effort, it.toStrava)) }
+        shown = "today"
+        picture("${look}_36_after")
+
+        // Without yesterday's ride, the one before that was too long ago.
+        runBlocking { repo.deleteCardio(repo.sports.first().cardio.single().id) }
+        gone = 1L..2L
+        shown = "week"; ui.waitForIdle(); shown = "today"
+        ui.waitUntilAtLeastOneExists(hasText("4 days ago", substring = true), 5000)
+        picture("${look}_37_due")
     }
 
     @Test fun climbsCanBePlanned() {
@@ -503,7 +593,7 @@ class ScreenTest {
         }
         ui.waitUntilExactlyOneExists(hasText("Pull day"), 5000)
         ui.waitUntilExactlyOneExists(hasText("Push day"), 5000)
-        ui.onNodeWithText("Hard sets in 7 days: Lats\u00a00, Glutes\u00a00, Lower\u00a0back\u00a00", substring = true).assertExists()  // so it comes first
+        ui.onNodeWithText("Targets muscles", substring = true).assertExists()
         picture("${look}_1_home")
         ui.onAllNodesWithText("Start").onLast().performClick()
         ui.waitUntilExactlyOneExists(hasText("0/5 sets", substring = true), 5000)
@@ -621,9 +711,9 @@ class ScreenTest {
         picture("${look}_5_history")
         ui.onNodeWithText("Body weight").assertDoesNotExist()
         ui.onNodeWithText("Show more").performScrollTo().performClick()
-        ui.waitUntilExactlyOneExists(hasText("Set goals by muscle"), 5000)
+        ui.waitUntilExactlyOneExists(hasText("Set goals"), 5000)
         ui.onNodeWithText("Body weight").assertExists()
-        ui.onNodeWithText("Set goals by muscle").performScrollTo().performClick()
+        ui.onNodeWithText("Set goals").performScrollTo().performClick()
         ui.waitUntilExactlyOneExists(hasText("Hard sets in the last 7 days", substring = true), 5000)
         ui.onNodeWithText("Chest").performClick()
         ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Size and strength"))

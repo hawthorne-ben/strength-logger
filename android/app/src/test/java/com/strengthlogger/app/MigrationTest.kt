@@ -167,6 +167,16 @@ class MigrationTest {
         db.close()
     }
 
+    @Test fun version10GetsOtherSports() = runBlocking {
+        helper.createDatabase("m10.db", 10).use { it.execSQL("INSERT INTO Session (id, name, startedAt, finishedAt) VALUES ('s', 'Push', 1000, 2000)") }
+        helper.runMigrationsAndValidate("m10.db", 11, true, AppDatabase.MIGRATION_10_11).close()
+        val db = open("m10.db")
+        val repo = WorkoutRepository(db)
+        assertEquals(listOf(SportGoal(Kind.Ride, 4.0, 4), SportGoal(Kind.Climb, 1.0, 7)), repo.sports.first().goals.values.toList())
+        assertEquals(1, repo.stats.first().sessions.size)
+        db.close()
+    }
+
     /** Give it a copy of a real database: REAL_DB=/path/to/strength.db */
     @Test fun realDatabase() = runBlocking {
         val source = System.getenv("REAL_DB")?.let(::File)
@@ -191,6 +201,10 @@ class MigrationTest {
         val last = java.time.Instant.ofEpochSecond(now).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
         for (days in 0L..3L) println("REAL today +$days: " + all.nextUp(templates, ExerciseLibrary.builtIn, emptyMap(), last.plusDays(days))
             .joinToString { "${it.template.template.name} (need %.1f, ${it.gaps.joinToString { g -> "${g.muscle} ${g.done}" }}${if (it.tired) ", tired" else ""})".format(it.need) })
+        val sports = repo.sports.first()
+        println("REAL sports $sports load ${all.load(emptyList(), ExerciseLibrary.builtIn, null, last)}")
+        for (days in 0L..3L) println("REAL plan +$days: " + all.todayPlan(templates, ExerciseLibrary.builtIn, repo.goals.first(), emptyList(), sports, last.plusDays(days)).let { plan ->
+            listOf(plan.first, plan.second).joinToString(" or ") { if (it is Proposal.Lift) it.next.template.template.name else "$it" } + ", then " + plan.others.map { it.template.template.name } })
         for (name in all.exercises) println("REAL course $name ${all.course(name)?.let { c -> "${c.gauge} " + c.points.map { "${it.set.weightLb}x${it.set.reps} %.0f".format(it.value) } }}")
         for (name in all.exercises) println("REAL next $name ${all.days(name).first().sets.map { "${it.weightLb}x${it.reps}/${it.repsLeft}" }} " +
             "ready=${all.ready(name, templates, now)?.let { "${it.weightLb}x${it.reps} ${it.template?.name}" }} plateau=${all.plateau(name, now)} " +

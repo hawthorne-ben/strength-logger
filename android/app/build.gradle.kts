@@ -22,8 +22,8 @@ android {
         applicationId = "com.strengthlogger.app"
         minSdk = 30  // for SQLite's VACUUM INTO
         targetSdk = 36
-        versionCode = 16
-        versionName = "0.10.0"
+        versionCode = 17
+        versionName = "0.11.0"
         for ((field, key) in listOf("STRAVA_CLIENT_ID" to "strava.clientId", "STRAVA_CLIENT_SECRET" to "strava.clientSecret")) {
             buildConfigField("String", field, "\"${local.getProperty(key, "").trim()}\"")
         }

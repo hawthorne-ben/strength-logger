@@ -115,6 +115,23 @@ class WorkoutRepository(
     suspend fun setGoal(muscle: String, goal: Goal?) =
         if (goal == null) dao.clearGoal(muscle) else dao.upsert(MuscleGoal(muscle, goal))
 
+    // ---- Other sports ----
+
+    val sports: Flow<Sports> = combine(dao.sportGoals(), dao.cardio(), dao.ownCommutes(), dao.settings()) { goals, cardio, commutes, settings ->
+        Sports(goals.associateBy { it.sport }, cardio, commutes.associate { it.activityId to it.commute }, settings.find { it.name == FTP }?.number)
+    }.distinctUntilChanged()
+
+    /** Null for no goal. */
+    suspend fun setSportGoal(sport: Kind, goal: SportGoal?) = if (goal == null) dao.clearSportGoal(sport) else dao.upsert(goal)
+
+    suspend fun setCommute(activityId: Long, commute: Boolean) = dao.upsert(OwnCommute(activityId, commute))
+    suspend fun setFtp(watts: Int?) = if (watts == null) dao.clearSetting(FTP) else dao.upsert(Setting(FTP, watts))
+
+    suspend fun addCardio(cardio: Cardio) = dao.insert(cardio)
+    suspend fun saveCardio(cardio: Cardio) = dao.update(cardio)
+    suspend fun deleteCardio(id: String) = dao.deleteCardio(id)
+    suspend fun waitingCardio() = dao.waitingCardio()
+
     // ---- Session ----
 
     /** Starts a workout, unless one is already in progress. */
@@ -248,7 +265,10 @@ class WorkoutRepository(
     suspend fun past(sessionId: String): PastSession? = dao.finishedNow(sessionId)?.past()
     suspend fun upload(sessionId: String) = dao.upload(sessionId)
     suspend fun waitingUploads() = dao.waitingUploads()
-    suspend fun clearWaitingUploads() = dao.clearWaitingUploads()
+    suspend fun clearWaitingUploads() {
+        dao.clearWaitingUploads()
+        dao.clearWaitingCardio()
+    }
     suspend fun saveUpload(upload: StravaUpload) = dao.update(upload)
 
     /** Carries on from where it failed, if it did. Does nothing if it is on its way or has arrived. */
@@ -286,6 +306,10 @@ class WorkoutRepository(
             val goals = old.allGoals()
             val shares = old.allShares()
             val sides = old.ownSidesNow()
+            val sportGoals = old.allSportGoals()
+            val cardio = old.allCardio()
+            val commutes = old.allCommutes()
+            val settings = old.allSettings()
             db.withTransaction {
                 templates.forEach {
                     dao.template(it.template.id)?.takeIf(replaceable)?.let { mine -> dao.deleteTemplate(mine.template.id) }
@@ -298,6 +322,11 @@ class WorkoutRepository(
                 goals.forEach { dao.insertNew(it) }
                 shares.forEach { dao.insertNew(it) }
                 sides.forEach { dao.insertNew(it) }
+                sportGoals.forEach { dao.insertNew(it) }
+                // It may have been sent since the backup was made.
+                cardio.forEach { dao.insertNew(it.copy(toStrava = false)) }
+                commutes.forEach { dao.insertNew(it) }
+                settings.forEach { dao.insertNew(it) }
                 // What was just added goes by the settings on the phone.
                 dao.ownSidesNow().forEach { setEachSide(it.exercise, it.eachSide) }
             }

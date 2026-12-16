@@ -88,6 +88,7 @@ What they do:
   Strava lets apps keep its data for [seven days](https://www.strava.com/legal/api_policy), so they are read again each time, go after a week without a connection, and are not in the Drive backup.
 - A workout with only climbs goes to Strava as rock climbing, with the grades in the description. One that has lifts too goes as weight training.
 - Strava only takes exercises it has a name for, listed in `sync/StravaWorkout.kt`. Your own exercises go in the description.
+- Your goals, what you typed in and what you said is a commute are your own, so those are in the backup.
 - The backup is one SQLite file, `Strength Logger/strength.db`, updated after changes. You can open it with DuckDB or Python.
 - Connecting on a new phone offers to restore that file. Restoring only adds what is missing.
 - Without a network, both wait and try again.
@@ -156,9 +157,20 @@ The feature set follows what Strong and Hevy have in common:
 
 The app has three tabs, one for each thing you open it for:
 
-- **Today:** the workout to do next, why, and what is different this time. That is the template that does the most for the muscles furthest from their goals. Variations that train the same muscles take turns, and those that are mostly for muscles trained today or yesterday come last (`data/Next.kt`). Your other templates are below it, mostly by how long ago you did them. During a workout, the app opens to that instead.
-- **Week:** whether you are doing enough. What each muscle got, next to your goals, and that week's workouts, with the rides, hikes and runs from Strava between them and a searchable list of all of them behind it.
+- **Today:** the workout to do next, why, and what is different this time. That is the template that does the most for the muscles furthest from their goals. Variations that train the same muscles take turns, and those that are mostly for muscles trained today or yesterday come last (`data/Next.kt`). Other sports with a goal are weighed against it (see below). Your other templates are below it, mostly by how long ago you did them. During a workout, the app opens to that instead.
+- **Week:** whether you are doing enough. How much you did of each sport and what each muscle got, next to your goals, and that week's workouts, with the rides, hikes and runs from Strava between them and a searchable list of all of them behind it.
 - **Lifts:** whether it is working. Every exercise you have done with its trend, where those ready for more weight or without progress come first.
+
+### Other sports
+
+Goals for riding, climbing, running and hiking are behind "Show more" and "All muscles and goals" on Week: so much in 7 days, and at most so many days between.
+
+- Lifting leads on Today, with another sport next to it. The sport comes first once its days are up, or when everything you lift is still tired (`data/Plan.kt`).
+- A ride over 800 kJ or 1,500 ft leaves the legs tired for that day, and one over 1,400 kJ or 3,000 ft for the next day too. Long and flat doesn't count. Runs of 45 minutes and hikes of 1,500 ft or two hours do (`data/Sports.kt`). They never count as hard sets.
+- A ride under 10 miles, 45 minutes, 1,000 ft and 400 kJ is a commute, unless you or Strava say otherwise. Commutes count for your hours, but not as a ride you are due, and they don't tire the legs.
+- Load is one number for everything you did, where 100 is about the most for a day (`data/Load.kt`). The last three days are compared to the four weeks before, once there are two weeks of workouts. After a heavy three days Today offers an easy ride or a rest day.
+- With an FTP set, a ride's load comes from its average watts, and after a hard one the next is an easy one.
+- What nothing recorded, like an indoor ride, can be typed in, and sent to Strava the same quiet way as workouts. If something recorded it after all, it isn't counted twice.
 
 Every page is built from the same few parts (`ui/Page.kt`). A top bar keeps Back, the title and what finishes the page. Section names stick
 only in lists long enough to lose track of them. The footer is the live workout if there is one, then the page's main button, then the tabs.

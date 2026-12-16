@@ -95,9 +95,11 @@ private fun GradeStepper(grade: String, scale: GradeScale, spoken: String, onPic
 }
 
 @Composable
-private fun Choices(names: List<String>, chosen: Int, spoken: String, onPick: (Int) -> Unit) {
+fun Choices(
+    names: List<String>, chosen: Int, spoken: String, modifier: Modifier = Modifier.padding(start = MARGIN + LABEL_WIDTH, end = MARGIN, bottom = 8.dp), onPick: (Int) -> Unit,
+) {
     Row(
-        Modifier.padding(start = MARGIN + LABEL_WIDTH, end = MARGIN, bottom = 8.dp).fillMaxWidth().selectableGroup().semantics { contentDescription = spoken },
+        modifier.fillMaxWidth().selectableGroup().semantics { contentDescription = spoken },
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         names.forEachIndexed { i, name ->

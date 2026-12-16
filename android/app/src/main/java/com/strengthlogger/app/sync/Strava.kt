@@ -97,11 +97,12 @@ class Strava(
     }
 
     /** An activity typed in by hand, without the individual sets. */
-    suspend fun create(sport: String, name: String, description: String, startLocal: String, elapsedSec: Long): Long = call(
+    suspend fun create(sport: String, name: String, description: String, startLocal: String, elapsedSec: Long, indoor: Boolean = false): Long = call(
         "POST", "/activities",
         Body.form(
             "name" to name, "sport_type" to sport, "start_date_local" to startLocal, "elapsed_time" to elapsedSec,
             "description" to description, "visibility" to VISIBILITY,
+            *(if (indoor) arrayOf<Pair<String, Any>>("trainer" to 1) else emptyArray()),
         ),
     ).json().getLong("id")
 
@@ -129,6 +130,8 @@ class Strava(
                 meters = row.optDouble("distance", 0.0), climbMeters = row.optDouble("total_elevation_gain", 0.0),
                 kilojoules = row.optDouble("kilojoules").takeIf { !it.isNaN() && row.optBoolean("device_watts") },
                 externalId = if (row.isNull("external_id")) null else row.getString("external_id"),
+                watts = row.optInt("weighted_average_watts").takeIf { it > 0 && row.optBoolean("device_watts") },
+                indoor = row.optBoolean("trainer") || row.getString("sport_type") == "VirtualRide", commute = row.optBoolean("commute"),
             )
         }
         return all.values.toList()

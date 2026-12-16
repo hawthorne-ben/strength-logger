@@ -29,12 +29,15 @@ import java.util.Locale
 fun TodayScreen(
     templates: List<TemplateWithSets>, stats: Stats, exercises: List<Exercise>, goals: Map<String, Goal>, busy: Boolean,
     onStart: (String?) -> Unit, nav: Navigator, repository: WorkoutRepository, write: Writer,
+    activities: List<Activity> = emptyList(), sports: Sports = Sports(),
 ) {
     var deleting by remember { mutableStateOf<Template?>(null) }
     val today = LocalDate.now()
-    val ranked = remember(stats, templates, exercises, goals, today) { stats.nextUp(templates, exercises, goals, today) }
+    val plan = remember(stats, templates, exercises, goals, activities, sports, today) { stats.todayPlan(templates, exercises, goals, activities, sports, today) }
     val doneToday = remember(stats, today) { stats.sessions.filter { it.date() == today } }
-    val next = ranked.firstOrNull()
+    val loggedToday = remember(activities, today) { activities.filter { it.logged != null && it.date() == today } }
+    val nothingYet = doneToday.isEmpty() && loggedToday.isEmpty()
+    val tired = plan.strain?.let(::strainText)
     @Composable
     fun options(t: Template) = ActionMenu(
         "Options for ${t.name}",
@@ -42,13 +45,16 @@ fun TodayScreen(
         "Delete" to { deleting = t },
     )
 
-    Page("Today", moves = false, large = { Days(stats, today) }) {
+    Page("Today", moves = false, large = { Days(stats, activities, today) }) {
         items(doneToday, key = { it.session.id }) { past ->
             LineItem(past.session.name, Modifier.clickable { nav.open("past", past.session.id) }, note = timeText(past.session.startedAt)) {
                 Note(countText(past.hardSets.size, "hard set"))
             }
         }
-        if (next == null) {
+        items(loggedToday, key = { it.key }) { one ->
+            LineItem(one.label, note = timeText(one.startedAt)) { Note(one.figures().joinToString("  ·  ")) }
+        }
+        if (templates.isEmpty()) {
             item {
                 Text("No templates yet", Modifier.padding(horizontal = MARGIN, vertical = 12.dp), style = type.headlineLarge)
                 Note(
@@ -57,50 +63,79 @@ fun TodayScreen(
                     Modifier.padding(start = MARGIN, end = MARGIN, bottom = 28.dp), type.bodyLarge,
                 )
             }
-        } else {
-            item(key = "next") {
-                val t = next.template
-                Column(Modifier.padding(top = if (doneToday.isEmpty()) 12.dp else 28.dp, bottom = 12.dp)) {
-                    if (doneToday.isNotEmpty()) Note("Next", Modifier.padding(horizontal = MARGIN))
-                    Row(Modifier.padding(start = MARGIN, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            t.template.name, Modifier.weight(1f).clickable { nav.open("template", t.template.id) },
-                            style = type.displaySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        )
-                        options(t.template)
+        }
+        val first = plan.first
+        if (first != null) item(key = "next") {
+            Column(Modifier.padding(top = if (nothingYet) 12.dp else 28.dp, bottom = 12.dp)) {
+                if (!nothingYet) Note("Next", Modifier.padding(horizontal = MARGIN))
+                val below = Modifier.padding(start = MARGIN, end = MARGIN, top = 8.dp)
+                val wide = Modifier.fillMaxWidth().padding(start = MARGIN, end = MARGIN, top = 20.dp)
+                val t = first.template
+                Row(Modifier.padding(start = MARGIN, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        first.title, Modifier.weight(1f).then(if (t == null) Modifier else Modifier.clickable { nav.open("template", t.template.id) }),
+                        style = type.displaySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                    if (t != null) options(t.template)
+                }
+                when (first) {
+                    is Proposal.Lift -> {
+                        val next = first.next
+                        Text(next.reason(tired), below, style = type.bodyLarge)
+                        BoxButton("Start", wide, solid = true, enabled = !busy, height = 56.dp) { onStart(next.template.template.id) }
                     }
-                    Column(Modifier.padding(start = MARGIN, end = MARGIN, top = 8.dp)) {
-                        if (next.tired) Text("You've just trained most of these muscles, so a day off is fine too.", style = type.bodyLarge)
-                        else if (next.gaps.isNotEmpty()) Text("Hard sets in 7 days: ${next.gaps.joinToString(", ") { gapText(it).replace(' ', '\u00a0') }}", style = type.bodyLarge)
-                        Note(lastDone(next.lastUsed), style = type.bodyLarge)
+                    is Proposal.Sport -> {
+                        Text(first.up.reason(plan.strain), below, style = type.bodyLarge)
+                        if (first.up.goal.sport == Kind.Climb) BoxButton("Start", wide, solid = true, enabled = !busy, height = 56.dp) { onStart(t?.template?.id) }
+                        else BoxButton("Log it", wide, height = 56.dp) { nav.open("cardio", "${first.up.goal.sport}") }
                     }
-                    Note(t.sets.groups().joinToString(", ") { it.first().exercise }, Modifier.padding(start = MARGIN, end = MARGIN, top = 8.dp))
-                    BoxButton(
-                        "Start", Modifier.fillMaxWidth().padding(start = MARGIN, end = MARGIN, top = 20.dp), solid = true, enabled = !busy, height = 56.dp,
-                    ) { onStart(t.template.id) }
+                    is Proposal.Rest -> Column(below) { Text(first.reason(), style = type.bodyLarge) }
                 }
             }
-            item(key = "changes") { Changes(next.template, stats, templates, nav) { set, ready -> write { repository.setTemplateNumbers(set.id, ready.weightLb, ready.reps) } } }
-            if (ranked.size > 1) item { SectionLabel("Or") }
-            items(ranked.drop(1), key = { it.template.template.id }) { (t, lastUsed, tired, gaps) ->
-                Column(Modifier.clickable { nav.open("template", t.template.id) }) {
-                    Rule(Modifier.padding(horizontal = MARGIN))
-                    Row(Modifier.padding(start = MARGIN, end = 8.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(t.template.name, style = type.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Note(lastDone(lastUsed))
-                            if (tired) Note("Mostly muscles you've just trained")
-                            else if (gaps.isNotEmpty()) Note(gaps.joinToString(", ", transform = ::gapText))
+        }
+        if (first is Proposal.Lift) item(key = "changes") {
+            Changes(first.next.template, stats, templates, nav) { set, ready -> write { repository.setTemplateNumbers(set.id, ready.weightLb, ready.reps) } }
+        }
+        val second = plan.second
+        if (second != null || plan.others.isNotEmpty()) item { SectionLabel("Or") }
+        if (second != null) item(key = "second") {
+            Column {
+                Rule(Modifier.padding(horizontal = MARGIN))
+                Row(Modifier.padding(start = MARGIN, end = if (second.template == null) MARGIN else 8.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(second.title, style = type.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        when (second) {
+                            is Proposal.Sport -> Note(second.up.reason(plan.strain))
+                            is Proposal.Rest -> Note(second.reason())
+                            is Proposal.Lift -> {}
                         }
-                        BoxButton("Start", Modifier.padding(start = 12.dp), enabled = !busy) { onStart(t.template.id) }
-                        options(t.template)
                     }
+                    if (second is Proposal.Sport) {
+                        val sport = second.up.goal.sport
+                        if (sport == Kind.Climb) BoxButton("Start", Modifier.padding(start = 12.dp), enabled = !busy) { onStart(second.template?.template?.id) }
+                        else BoxButton("Log it", Modifier.padding(start = 12.dp)) { nav.open("cardio", "$sport") }
+                    }
+                    second.template?.let { options(it.template) }
+                }
+            }
+        }
+        items(plan.others, key = { it.template.template.id }) { one ->
+            val t = one.template
+            Column(Modifier.clickable { nav.open("template", t.template.id) }) {
+                Rule(Modifier.padding(horizontal = MARGIN))
+                Row(Modifier.padding(start = MARGIN, end = 8.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(t.template.name, style = type.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Note(if (one.strained && tired != null) tired else if (one.tired) "Mostly muscles you've just trained" else lastDone(one.lastUsed))
+                    }
+                    BoxButton("Start", Modifier.padding(start = 12.dp), enabled = !busy) { onStart(t.template.id) }
+                    options(t.template)
                 }
             }
         }
         item {
-            if (ranked.size == 1) Spacer(Modifier.height(28.dp))
-            Rule(Modifier.padding(horizontal = MARGIN))
+            if (first != null && second == null && plan.others.isEmpty()) Spacer(Modifier.height(28.dp))
+            LogCardioRow(nav)
             if (!busy) {
                 ActionRow("Start an empty workout") { onStart(null) }
                 Rule(Modifier.padding(horizontal = MARGIN))
@@ -117,10 +152,49 @@ fun TodayScreen(
     }
 }
 
-private fun lastDone(at: Long?) = if (at == null) "Not done yet" else "Last done ${dayText(at).replace("Today", "today").replace("Yesterday", "yesterday")}"
+private val Proposal.template get() = when (this) {
+    is Proposal.Lift -> next.template
+    is Proposal.Sport -> up.template?.template
+    is Proposal.Rest -> null
+}
 
-/** "Back 2 of 10", or just "Back 2" if it has no goal. */
-private fun gapText(gap: Gap) = "${gap.muscle} ${setCount(gap.done)}" + (gap.goal?.let { " of $it" } ?: "")
+private val Proposal.title get() = when (this) {
+    is Proposal.Lift -> next.template.template.name
+    is Proposal.Sport -> template?.template?.name ?: if (up.easy != null) "Easy ride" else up.goal.sport.name
+    is Proposal.Rest -> if (ride) "Easy ride or rest" else "Rest day"
+}
+
+private fun Proposal.Rest.reason() = if (heavy) "The last 3 days were heavy" else "What you train is still tired"
+
+private fun easyText(why: EasyBecause, strain: Activity?) = when (why) {
+    EasyBecause.Load -> "The last 3 days were heavy"
+    EasyBecause.Legs -> strain?.let(::strainText) ?: "Your legs might be tired"
+    EasyBecause.LastRide -> "Your last ride was hard"
+    EasyBecause.LastRides -> "None of your last 3 rides were easy"
+}
+
+/** "Your legs might be tired from yesterday's ride" */
+private fun strainText(one: Activity) = "Your legs might be tired from ${if (one.date() == LocalDate.now()) "today" else "yesterday"}'s ${one.kind.name.lowercase()}"
+
+/** Why this one, in a line. [legs] is what may have tired them, which is also why it isn't a leg day. */
+private fun NextUp.reason(legs: String?): String {
+    val off = "so a day off is fine too"
+    if (strained && legs != null) return "$legs, $off"
+    if (tired) return "You've just trained most of these muscles, $off"
+    val why = when {
+        gaps.any { it.goal != null } -> "Targets muscles short of their goals"
+        gaps.isNotEmpty() -> "Targets muscles you've trained least this week"
+        else -> lastDone(lastUsed)
+    }
+    return if (legs == null) why else "$why. $legs."
+}
+
+/** Why it should be easy, else how long it has been if it is due, else how much there was this week. */
+private fun SportUp.reason(strain: Activity?): String = easy?.let { easyText(it, strain) }
+    ?: days?.takeIf { due }?.let { "Last ${goal.sport.name.lowercase()} " + if (it == 1L) "yesterday" else "$it days ago" }
+    ?: "${setCount(done)} of ${goal.amountText()} in 7 days"
+
+private fun lastDone(at: Long?) = if (at == null) "Not done yet" else "Last done ${dayText(at).replace("Today", "today").replace("Yesterday", "yesterday")}"
 
 /** The exercises in it that are ready for more weight, or that have been standing still. */
 @Composable
@@ -158,8 +232,10 @@ fun PastSession.date(): LocalDate = Instant.ofEpochSecond(session.startedAt).atZ
 
 /** The date, and a square for each of the last seven days, filled in if you trained. */
 @Composable
-private fun Days(stats: Stats, today: LocalDate) {
-    val trained = remember(stats, today) { stats.weeks(1, today).single().sessions.map { it.date() }.toSet() }
+private fun Days(stats: Stats, activities: List<Activity>, today: LocalDate) {
+    val trained = remember(stats, activities, today) {
+        (stats.weeks(1, today).single().sessions.map { it.date() } + activities.filter { it.isTraining }.map { it.date() }).toSet()
+    }
     Row(
         Modifier.fillMaxWidth().padding(start = MARGIN, end = MARGIN, top = 28.dp, bottom = 16.dp),
         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,

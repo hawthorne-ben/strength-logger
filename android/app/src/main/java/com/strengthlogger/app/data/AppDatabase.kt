@@ -18,15 +18,30 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Database(
-    entities = [Template::class, TemplateSet::class, Session::class, SessionSet::class, CustomExercise::class, StravaUpload::class, Bodyweight::class, MuscleGoal::class, OwnShares::class, OwnSide::class],
-    version = 10,
+    entities = [Template::class, TemplateSet::class, Session::class, SessionSet::class, CustomExercise::class, StravaUpload::class, Bodyweight::class, MuscleGoal::class, OwnShares::class, OwnSide::class,
+        SportGoal::class, Cardio::class, OwnCommute::class, Setting::class],
+    version = 11,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): WorkoutDao
 
     companion object {
         fun builder(context: Context, name: String) = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
+
+        /** Other sports. Their first goals are here rather than in the app, so a new install starts without. */
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE SportGoal (sport TEXT NOT NULL, amount REAL NOT NULL, maxGapDays INTEGER NOT NULL, PRIMARY KEY(sport))")
+                db.execSQL("INSERT INTO SportGoal VALUES ('Ride', 4.0, 4), ('Climb', 1.0, 7)")
+                db.execSQL(
+                    "CREATE TABLE Cardio (id TEXT NOT NULL, kind TEXT NOT NULL, indoor INTEGER NOT NULL, startedAt INTEGER NOT NULL, minutes INTEGER NOT NULL, " +
+                        "effort TEXT NOT NULL, toStrava INTEGER NOT NULL, activityId INTEGER, error TEXT, PRIMARY KEY(id))"
+                )
+                db.execSQL("CREATE TABLE OwnCommute (activityId INTEGER NOT NULL, `commute` INTEGER NOT NULL, PRIMARY KEY(activityId))")
+                db.execSQL("CREATE TABLE Setting (name TEXT NOT NULL, number INTEGER NOT NULL, PRIMARY KEY(name))")
+            }
+        }
 
         /** Climbs. */
         val MIGRATION_9_10 = object : Migration(9, 10) {
@@ -320,6 +335,27 @@ interface WorkoutDao {
     @Query("UPDATE SessionSet SET startedAt = NULL, completedAt = NULL WHERE id = :setId")
     suspend fun uncomplete(setId: String)
 
+    // ---- Other sports ----
+
+    @Query("SELECT * FROM SportGoal") fun sportGoals(): Flow<List<SportGoal>>
+    @Upsert suspend fun upsert(goal: SportGoal)
+    @Query("DELETE FROM SportGoal WHERE sport = :sport") suspend fun clearSportGoal(sport: Kind)
+
+    @Query("SELECT * FROM Cardio ORDER BY startedAt DESC") fun cardio(): Flow<List<Cardio>>
+    @Query("SELECT * FROM Cardio WHERE toStrava") suspend fun waitingCardio(): List<Cardio>
+    @Query("UPDATE Cardio SET toStrava = 0 WHERE toStrava") suspend fun clearWaitingCardio()
+    @Insert suspend fun insert(cardio: Cardio)
+    /** Does nothing if it has been deleted meanwhile. */
+    @Update suspend fun update(cardio: Cardio)
+    @Query("DELETE FROM Cardio WHERE id = :id") suspend fun deleteCardio(id: String)
+
+    @Query("SELECT * FROM OwnCommute") fun ownCommutes(): Flow<List<OwnCommute>>
+    @Upsert suspend fun upsert(commute: OwnCommute)
+
+    @Query("SELECT * FROM Setting") fun settings(): Flow<List<Setting>>
+    @Upsert suspend fun upsert(setting: Setting)
+    @Query("DELETE FROM Setting WHERE name = :name") suspend fun clearSetting(name: String)
+
     // ---- Strava ----
 
     @Query("SELECT * FROM StravaUpload") fun uploads(): Flow<List<StravaUpload>>
@@ -351,6 +387,15 @@ interface WorkoutDao {
     @Query("SELECT * FROM OwnShares") suspend fun allShares(): List<OwnShares>
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertNew(shares: OwnShares): Long
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertNew(side: OwnSide): Long
+
+    @Query("SELECT * FROM SportGoal") suspend fun allSportGoals(): List<SportGoal>
+    @Query("SELECT * FROM Cardio") suspend fun allCardio(): List<Cardio>
+    @Query("SELECT * FROM OwnCommute") suspend fun allCommutes(): List<OwnCommute>
+    @Query("SELECT * FROM Setting") suspend fun allSettings(): List<Setting>
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertNew(goal: SportGoal): Long
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertNew(cardio: Cardio): Long
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertNew(commute: OwnCommute): Long
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertNew(setting: Setting): Long
 
     @Query("DELETE FROM Session WHERE id = :id")
     suspend fun deleteSession(id: String)

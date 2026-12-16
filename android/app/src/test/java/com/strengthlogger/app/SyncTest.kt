@@ -384,6 +384,43 @@ class SyncTest {
         assertNotNull(drive { it.problem != null })
     }
 
+    @Test fun whatYouTypeInGoesToStravaOnce() = runBlocking {
+        connect()
+        val spin = Cardio(kind = Kind.Ride, indoor = true, startedAt = now, minutes = 45, effort = Effort.Easy, toStrava = true)
+        repo.addCardio(spin)
+        repo.addCardio(Cardio(kind = Kind.Hike, indoor = false, startedAt = now - 90_000, minutes = 60, effort = Effort.Hard))
+        sites.answer("PUT /api/v3/activities/9000000002", 503)
+        assertFalse(sync.run())
+        assertTrue(sync.run()); assertTrue(sync.run())
+        val form = sites.made("POST /api/v3/activities").single().form
+        assertEquals(listOf("Ride", "Indoor ride", "2700", "1", "followers_only"), listOf("sport_type", "name", "elapsed_time", "trainer", "visibility").map(form::get))
+        assertEquals(spin.copy(toStrava = false, activityId = 9000000002), repo.sports.first().cardio.first())
+
+        repo.addCardio(spin.copy(id = "x"))
+        sites.answer("POST /api/v3/activities", 400, """{"message":"Bad"}""")
+        assertTrue(sync.run())
+        val refused = repo.sports.first().cardio.first { it.id == "x" }
+        assertTrue(!refused.toStrava && refused.error != null && refused.activityId == null)
+
+        repo.addCardio(spin.copy(id = "y"))
+        sync.disconnectStrava().join()
+        assertEquals("not sent when you connect again", 0, repo.waitingCardio().size)
+    }
+
+    @Test fun otherSportsAreInTheBackup() = runBlocking {
+        repo.setSportGoal(Kind.Ride, SportGoal(Kind.Ride, 5.0, 3)); repo.setCommute(12, true); repo.setFtp(250)
+        repo.addCardio(Cardio("c", Kind.Run, false, now, 30, Effort.Hard, toStrava = true))
+        val file = File(context.cacheDir, "copy.db")
+        repo.copyTo(file)
+        val before = repo.sports.first()
+        repo.setSportGoal(Kind.Ride, null); repo.deleteCardio("c"); repo.setFtp(null); repo.setCommute(12, false)
+        repo.restore(context, file.readBytes())
+        val after = repo.sports.first()
+        assertEquals(before.goals to before.ftp, after.goals to after.ftp)
+        assertEquals("the phone wins", mapOf(12L to false), after.commutes)
+        assertEquals("not sent again", listOf(before.cardio.single().copy(toStrava = false)), after.cardio)
+    }
+
     private fun ride(id: Long, start: String, type: String = "Ride", more: String = "") =
         """{"id":$id,"name":"Headlands","sport_type":"$type","start_date":"$start","moving_time":9060,"elapsed_time":9900,"distance":61477.0,"total_elevation_gain":746.8,"external_id":null$more}"""
 
@@ -396,7 +433,7 @@ class SyncTest {
         activities.refresh()
         assertEquals("not connected", 0, sites.made(path).size)
         connect()
-        sites.answer(path, 200, "[${ride(1, "2026-12-12T17:00:00Z", more = ""","kilojoules":1120.4,"device_watts":true""")},${ride(2, "2026-12-13T17:00:00Z", "GravelRide", ""","kilojoules":900.0,"device_watts":false""")}]")
+        sites.answer(path, 200, "[${ride(1, "2026-12-12T17:00:00Z", more = ""","kilojoules":1120.4,"device_watts":true,"weighted_average_watts":190,"trainer":true,"commute":true""")},${ride(2, "2026-12-13T17:00:00Z", "GravelRide", ""","kilojoules":900.0,"device_watts":false""")}]")
         sites.answer(path, 200, "[${ride(3, "2026-12-14T17:00:00Z", "Hike")}]")
         activities.refresh()
         assertTrue("after=${now - 90 * 86_400}&" in sites.made(path).first().query)
@@ -404,6 +441,7 @@ class SyncTest {
         val (hike, gravel, road) = activities.state.value.all
         assertEquals(listOf("38.2 mi", "2,450 ft", "2h 31m", "1,120 kJ"), road.figures())
         assertEquals("not measured", null, gravel.kilojoules)
+        assertEquals(Triple(190, true, true), Triple(road.watts, road.indoor, road.commute))
         assertEquals(listOf("Gravel ride", "Hike"), listOf(gravel.label, hike.label))
         assertEquals(listOf(Kind.Hike, Kind.Ride, Kind.Ride), listOf(hike.kind, gravel.kind, road.kind))
 

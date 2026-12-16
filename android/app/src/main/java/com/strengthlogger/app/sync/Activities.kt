@@ -109,6 +109,7 @@ class Activities(private val strava: Strava, private val file: File, private val
         val rows = all.map {
             JSONObject().put("id", it.id).put("sport", it.sport).put("name", it.name).put("at", it.startedAt).put("sec", it.movingSec)
                 .put("m", it.meters).put("up", it.climbMeters).putOpt("kj", it.kilojoules).putOpt("from", it.externalId)
+                .putOpt("w", it.watts).put("in", it.indoor).put("commute", it.commute)
         }
         val new = File("${file.path}.new")
         new.writeText(JSONObject().put("at", at).put("all", JSONArray(rows)).toString())
@@ -118,6 +119,7 @@ class Activities(private val strava: Strava, private val file: File, private val
     private fun read(row: JSONObject) = Activity(
         row.getLong("id"), row.getString("sport"), row.getString("name"), row.getLong("at"), row.getInt("sec"), row.getDouble("m"), row.getDouble("up"),
         row.optDouble("kj").takeIf { !it.isNaN() }, row.optString("from").ifEmpty { null },
+        row.optInt("w").takeIf { it > 0 }, row.optBoolean("in"), row.optBoolean("commute"),
     )
 }
 

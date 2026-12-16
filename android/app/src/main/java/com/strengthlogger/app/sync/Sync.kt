@@ -14,9 +14,11 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.strengthlogger.app.App
+import com.strengthlogger.app.data.Cardio
 import com.strengthlogger.app.data.StravaUpload
 import com.strengthlogger.app.data.TemplateWithSets
 import com.strengthlogger.app.data.WorkoutRepository
+import com.strengthlogger.app.data.label
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
@@ -33,6 +35,9 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 
 data class StravaState(
@@ -160,6 +165,30 @@ class Sync(
                 repository.upload(waiting.sessionId)?.let {
                     repository.saveUpload(it.copy(finished = true, error = "Strava said no: ${e.message}"))
                 }
+            } catch (e: IOException) {
+                return false
+            }
+        }
+        return sendCardio()
+    }
+
+    private suspend fun sendCardio(): Boolean {
+        for (waiting in repository.waitingCardio()) {
+            var one = waiting
+            suspend fun step(next: suspend () -> Cardio) = withContext(NonCancellable) { one = next().also { repository.saveCardio(it) } }
+            try {
+                if (one.activityId == null) {
+                    val start = DateTimeFormatter.ISO_LOCAL_DATE_TIME.format(Instant.ofEpochSecond(one.startedAt).atZone(ZoneId.systemDefault()).toLocalDateTime()) + "Z"
+                    step { one.copy(activityId = strava.create(one.kind.name, one.label, one.effort.name, start, one.minutes * 60L, one.indoor)) }
+                }
+                val problem = mute(one.activityId!!)
+                step { one.copy(toStrava = false, error = problem?.let { "It's on Strava, but couldn't be kept out of feeds: $it" }) }
+            } catch (e: SignInNeeded) {
+                stravaState.value = StravaState(strava.configured, strava.connected, e.message)
+                return true
+            } catch (e: ApiError) {
+                if (e.temporary) return false
+                step { one.copy(toStrava = false, error = "Strava said no: ${e.message}") }
             } catch (e: IOException) {
                 return false
             }

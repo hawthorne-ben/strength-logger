@@ -36,7 +36,11 @@ data class NextUp(
     val gaps: List<Gap>,
     /** How much it does for what is lacking. */
     val need: Double,
+    /** It is [tired] only because of something other than lifting or climbing here. */
+    val strained: Boolean = false,
 )
+
+val TemplateWithSets.isClimbing get() = rows.isNotEmpty() && rows.all { it.grade != null }
 
 /**
  * Your templates, the one to do next first. That is the one that does the most for the muscles
@@ -45,16 +49,19 @@ data class NextUp(
  *
  * Each exercise counts for the muscles it does the most for, with the planned sets that would count as hard, and no
  * more of them than are still missing. Muscles trained today or yesterday are left to rest, and workouts that are mostly for
- * those come last.
+ * those come last. [strained] are muscles that something else has tired, like a ride. Templates with only
+ * climbs come after those with lifts, as they do nothing for muscle goals as planned.
  */
 fun Stats.nextUp(
     templates: List<TemplateWithSets>, exercises: List<Exercise>, goals: Map<String, Goal>,
     today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault(),
+    strained: Set<String> = emptySet(),
 ): List<NextUp> {
     fun date(at: Long) = Instant.ofEpochSecond(at).atZone(zone).toLocalDate()
     val week = sessions.filter { date(it.session.startedAt) > today.minusDays(7) }
     val done = week.credits(exercises).mapValues { it.value.total().hard }
-    val resting = week.filter { date(it.session.startedAt) >= today.minusDays(1) }.credits(exercises).filterValues { it.total().hard >= JUST_TRAINED }.keys
+    val trained = justTrained(exercises, today, zone)
+    val resting = trained + strained
     fun aim(muscle: String) = goals[muscle]?.hard?.first ?: if (goals.isEmpty()) AIM_WITHOUT_ANY else AIM_WITHOUT
 
     val known = exercises.associateBy { it.name.lowercase() }
@@ -65,21 +72,32 @@ fun Stats.nextUp(
             val missing = maxOf(0.0, aim(muscle) - (done[muscle] ?: 0.0))
             minOf(sets, missing) * missing / aim(muscle)
         }.filterValues { it > 0 }
+        fun mostly(muscles: Set<String>) = plan.filterKeys { it in muscles }.values.sum() > plan.values.sum() / 2
+        val tired = if (t.isClimbing) CLIMBING_MUSCLES.any { it in trained } else mostly(resting)
         NextUp(
-            t, lastUsed(t.template.id), tired = plan.filterKeys { it in resting }.values.sum() > plan.values.sum() / 2,
+            t, lastUsed(t.template.id), tired, strained = tired && !t.isClimbing && !mostly(trained),
             gaps = fills.entries.sortedByDescending { it.value }.take(3).map { (muscle, _) -> Gap(muscle, done[muscle] ?: 0.0, goals[muscle]?.hard?.first) },
             need = fills.values.sum(),
         )
     }
-    val pool = all.filter { !it.tired }.ifEmpty { all }
+    val pool = all.filter { !it.tired && !it.template.isClimbing }.ifEmpty { all.filter { !it.tired } }.ifEmpty { all }
     val most = pool.maxOfOrNull { it.need } ?: return emptyList()
     val best = pool.maxBy { it.need }
     fun plan(one: NextUp) = one.template.hardSetsByMuscle(known, body.latest?.weightLb)
     val first = pool.filter { it.need >= AS_GOOD * most || it.need >= VARIATION * most && alike(plan(it), plan(best)) >= ALIKE }
         .minWith(compareBy({ it.lastUsed ?: 0L }, { -it.need }))
     fun age(one: NextUp) = minOf(one.lastUsed?.let { ChronoUnit.DAYS.between(date(it), today) / LONG_AGO } ?: 1.0, 1.0)
-    return listOf(first) + (all - first).sortedWith(compareBy({ it.tired }, { -(0.65 * age(it) + 0.35 * if (most > 0) it.need / most else 0.0) }))
+    return listOf(first) + (all - first).sortedWith(compareBy({ it.tired }, { it.template.isClimbing }, { -(0.65 * age(it) + 0.35 * if (most > 0) it.need / most else 0.0) }))
 }
+
+/** What climbing needs rested. */
+internal val CLIMBING_MUSCLES = setOf("Forearms", "Lats")
+
+/** Muscles that got enough hard sets today or yesterday to leave them alone. */
+internal fun Stats.justTrained(exercises: List<Exercise>, today: LocalDate, zone: ZoneId): Set<String> =
+    sessions.filter { it.session.day(zone) in today.minusDays(1)..today }.credits(exercises).filterValues { it.total().hard >= JUST_TRAINED }.keys
+
+internal fun Session.day(zone: ZoneId): LocalDate = Instant.ofEpochSecond(startedAt).atZone(zone).toLocalDate()
 
 /** The planned sets that would count as hard, for the muscles each exercise does the most for. */
 private fun TemplateWithSets.hardSetsByMuscle(exercises: Map<String, Exercise>, bodyLb: Double?): Map<String, Double> {

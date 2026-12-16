@@ -28,11 +28,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.strengthlogger.app.Writer
 import java.time.LocalDate
@@ -58,8 +60,10 @@ const val WEEKS = 12
 fun WeekScreen(
     stats: Stats, exercises: List<Exercise>, goals: Map<String, Goal>, nav: Navigator,
     activities: List<Activity> = emptyList(), busy: Boolean = false, problem: String? = null, onRefresh: (() -> Unit)? = null,
+    sports: Sports = Sports(), onCommute: (Activity, Boolean) -> Unit = { _, _ -> }, onDelete: (Cardio) -> Unit = {},
 ) {
-    if (onRefresh == null) return WeekPage(stats, exercises, goals, nav, activities, null)
+    val page = @Composable { trouble: String? -> WeekPage(stats, exercises, goals, nav, activities, trouble, sports, onCommute, onDelete) }
+    if (onRefresh == null) return page(null)
     val pull = rememberPullToRefreshState()
     // Only for a pull: what is read on opening the app needs no announcement.
     var asked by remember { mutableStateOf(false) }
@@ -67,7 +71,7 @@ fun WeekScreen(
     PullToRefreshBox(
         busy && asked, { asked = true; onRefresh() }, state = pull,
         indicator = { PullLine({ pull.distanceFraction }, busy && asked) },
-    ) { WeekPage(stats, exercises, goals, nav, activities, problem) }
+    ) { page(problem) }
 }
 
 /** Grows over the width of the page as you pull, and stays until it is done. */
@@ -82,7 +86,10 @@ private fun BoxScope.PullLine(pulled: () -> Float, busy: Boolean) {
 }
 
 @Composable
-private fun WeekPage(stats: Stats, exercises: List<Exercise>, goals: Map<String, Goal>, nav: Navigator, activities: List<Activity>, problem: String?) {
+private fun WeekPage(
+    stats: Stats, exercises: List<Exercise>, goals: Map<String, Goal>, nav: Navigator, activities: List<Activity>, problem: String?,
+    sports: Sports, onCommute: (Activity, Boolean) -> Unit, onDelete: (Cardio) -> Unit,
+) {
     val today = LocalDate.now()
     val weeks = remember(stats, today) { stats.weeks(WEEKS, today) }
     var picked by rememberSaveable(weeks) { mutableIntStateOf(weeks.lastIndex) }
@@ -92,12 +99,18 @@ private fun WeekPage(stats: Stats, exercises: List<Exercise>, goals: Map<String,
         if (problem != null) item { Text(problem, Modifier.padding(start = MARGIN, end = MARGIN, bottom = 16.dp), style = type.bodyLarge) }
         if (stats.sessions.isEmpty() && activities.isEmpty()) {
             item { Note("Finished workouts show up here.", Modifier.padding(horizontal = MARGIN), type.bodyLarge) }
+            item { LogCardioRow(nav) }
             return@Page
         }
         val others = activities.filter { it.date() in week.start..week.start.plusDays(6) }
         item(key = "days") {
-            Note(if (picked == weeks.lastIndex) "Last 7 days" else week.text(), Modifier.padding(horizontal = MARGIN))
-            if (activities.isNotEmpty()) DayStrip(week, others)
+            val kinds = remember(week, others) { week.kinds(others) }
+            Row(Modifier.padding(horizontal = MARGIN), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Note(if (picked == weeks.lastIndex) "Last 7 days" else week.text())
+                if (activities.isNotEmpty()) Legend(kinds.values.flatten().distinct().sorted(), Modifier.weight(1f))
+            }
+            if (activities.isNotEmpty()) DayStrip(week, kinds)
+            SportRows(week, stats, activities, exercises, sports, showLoad = picked == weeks.lastIndex, nav)
         }
         if (stats.sessions.isNotEmpty()) {
             item(key = "stats") { WeeklyStats(weeks, picked, measure, { measure = it }) { picked = it } }
@@ -108,14 +121,14 @@ private fun WeekPage(stats: Stats, exercises: List<Exercise>, goals: Map<String,
             item { Note("None in these 7 days.", Modifier.padding(start = MARGIN, end = MARGIN, bottom = 16.dp), type.bodyLarge) }
         }
         val rows = week.sessions.map { it.session.startedAt to it } + others.map { it.startedAt to it }
-        items(rows.sortedByDescending { it.first }.map { it.second }, key = { if (it is PastSession) it.session.id else "strava-${(it as Activity).id}" }) { one ->
+        items(rows.sortedByDescending { it.first }.map { it.second }, key = { if (it is PastSession) it.session.id else (it as Activity).key }) { one ->
             if (one is PastSession) {
                 val records = remember(stats) { stats.records(one.session.id).size }
                 PastRow(one, records) { nav.open("past", one.session.id) }
-            } else ActivityRow(one as Activity)
+            } else ActivityRow(one as Activity, onCommute, onDelete)
         }
         item {
-            Rule(Modifier.padding(horizontal = MARGIN))
+            LogCardioRow(nav)
             if (stats.sessions.isEmpty()) return@item
             ActionRow(if (stats.sessions.size == 1) "All workouts" else "All ${stats.sessions.size} workouts") { nav.open("log") }
             Rule(Modifier.padding(horizontal = MARGIN))
@@ -192,26 +205,39 @@ fun Week.text() = "${start.format(shortDay)} – ${start.plusDays(6).format(shor
 private val thisYear = DateTimeFormatter.ofPattern("MMMM")
 private val otherYears = DateTimeFormatter.ofPattern("MMMM yyyy")
 
-/** What was done on each of the seven days, as a mark and a word. The list below has the rest. */
+/** What was done on each day. */
+private fun Week.kinds(others: List<Activity>): Map<LocalDate, List<Kind>> {
+    val here = sessions.flatMap { past -> past.sets.filter { it.done }.map { past.date() to if (it.isClimb) Kind.Climb else Kind.Lift } }
+    return (here + others.map { it.date() to it.kind }).groupBy({ it.first }, { it.second }).mapValues { it.value.distinct().sorted() }
+}
+
+/** What the marks below it mean, at the end of the line. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DayStrip(week: Week, others: List<Activity>) {
-    val here = week.sessions.groupBy({ it.date() }) { it.sets.filter { set -> set.done } }.mapValues { it.value.flatten() }
-    val done = others.groupBy({ it.date() }, { it.kind })
-    Row(Modifier.fillMaxWidth().padding(start = MARGIN, end = MARGIN, top = 12.dp, bottom = 16.dp)) {
+private fun Legend(kinds: List<Kind>, modifier: Modifier) = FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
+    kinds.forEach { kind ->
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Mark(kind, 9.dp)
+            Note(kind.name, style = type.bodyMedium)
+        }
+    }
+}
+
+/** A mark for everything that was done on each of the seven days, from margin to margin. The list below has the rest. */
+@Composable
+private fun DayStrip(week: Week, kinds: Map<LocalDate, List<Kind>>) {
+    Row(Modifier.fillMaxWidth().padding(start = MARGIN, end = MARGIN, top = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         for (day in (0L..6L).map { week.start.plusDays(it) }) {
-            val kinds = (listOfNotNull(Kind.Lift.takeIf { here[day]?.any { !it.isClimb } == true }, Kind.Climb.takeIf { here[day]?.any { it.isClimb } == true }) + done[day].orEmpty()).distinct().sorted()
+            val done = kinds[day].orEmpty()
+            val spoken = day.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault()) + ": " + done.joinToString(", ") { it.name }.ifEmpty { "nothing" }
             Column(
-                Modifier.weight(1f).semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
+                Modifier.width(14.dp).clearAndSetSemantics { contentDescription = spoken },
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 val today = day == LocalDate.now()
                 Text(day.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault()), style = type.labelSmall, color = if (today) colors.onSurface else colors.onSurfaceVariant)
-                if (kinds.isEmpty()) Box(Modifier.height(12.dp), contentAlignment = Alignment.Center) { Box(Modifier.size(4.dp, 1.dp).background(colors.outlineVariant)) }
-                kinds.forEach { kind ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Mark(kind)
-                        Text(kind.name, Modifier.padding(top = 2.dp), style = type.labelSmall, maxLines = 1)
-                    }
-                }
+                if (done.isEmpty()) Box(Modifier.height(14.dp), contentAlignment = Alignment.Center) { Box(Modifier.size(4.dp, 1.dp).background(colors.outlineVariant)) }
+                done.forEach { Mark(it, 14.dp) }
             }
         }
     }
@@ -219,9 +245,9 @@ private fun DayStrip(week: Week, others: List<Activity>) {
 
 /** A square for what was done here, like on Today, and an outline for the rest. */
 @Composable
-private fun Mark(kind: Kind) {
+private fun Mark(kind: Kind, side: Dp) {
     val ink = colors.primary
-    Canvas(Modifier.size(12.dp)) {
+    Canvas(Modifier.size(side)) {
         val line = Stroke(1.5.dp.toPx())
         val inset = line.width / 2
         fun shape(vararg at: Pair<Float, Float>) = Path().apply {
@@ -242,26 +268,38 @@ private fun Mark(kind: Kind) {
     }
 }
 
-/** Something from Strava, which also has the rest of it. */
+/** Something from Strava, which also has the rest of it, or something you typed in. */
 @Composable
-private fun ActivityRow(activity: Activity) {
+private fun ActivityRow(activity: Activity, onCommute: (Activity, Boolean) -> Unit, onDelete: (Cardio) -> Unit) {
     val context = LocalContext.current
-    DayRow(activity.date(), Modifier.clickable {
+    val mine = activity.logged
+    val open = Modifier.clickable {
         try {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.strava.com/activities/${activity.id}")))
         } catch (_: ActivityNotFoundException) {
             // No browser and no Strava app.
         }
-    }) {
+    }
+    DayRow(activity.date(), if (mine == null) open else Modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(activity.label, Modifier.weight(1f), style = type.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (activity.isCommute) "Commute" else activity.label, Modifier.weight(1f), style = type.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             // Worded and underlined as Strava asks for.
-            Text("View on Strava", Modifier.padding(start = 12.dp), style = type.bodySmall.copy(textDecoration = TextDecoration.Underline), color = colors.onSurfaceVariant)
+            if (mine == null) Text("View on Strava", Modifier.padding(start = 12.dp), style = type.bodySmall.copy(textDecoration = TextDecoration.Underline), color = colors.onSurfaceVariant)
+            else ActionMenu("Options for ${activity.label}", "Delete" to { onDelete(mine) })
         }
         activity.title?.let { Note(it) }
         Note(activity.figures().joinToString("  ·  "))
+        mine?.error?.let { Note(it) }
+        if (activity.isCommute || activity.canBeCommute && activity.meters < COMMUTE_MAYBE) Text(
+            if (activity.isCommute) "Count as training" else "Count as a commute",
+            Modifier.clickable(role = Role.Button) { onCommute(activity, !activity.isCommute) }.padding(top = 8.dp, bottom = 4.dp),
+            style = type.labelLarge.copy(textDecoration = TextDecoration.Underline),
+        )
     }
 }
+
+/** Nobody commutes further than this, in meters. */
+private const val COMMUTE_MAYBE = 32_000
 
 /** With [found], the sets that were searched for, it shows those instead of everything that was done. */
 @Composable

@@ -32,7 +32,7 @@ import kotlin.math.roundToInt
 private const val TOP = 3
 
 /** "11.5", or "11" if it is whole. */
-fun setCount(count: Double): String = if (count % 1 == 0.0) "${count.toInt()}" else "%.1f".format(count)
+fun setCount(count: Double): String = "%.1f".format(count).removeSuffix(".0")
 
 private fun IntRange.text() = "$first–$last"
 
@@ -88,7 +88,7 @@ fun MuscleLedger(week: Week, measure: Measure, stats: Stats, exercises: List<Exe
         Spacer(Modifier.height(8.dp))
         Rule(Modifier.padding(horizontal = MARGIN))
         if (unfolded) {
-            ActionRow(if (goals.isEmpty()) "Set goals by muscle" else "All muscles and goals") { nav.open("goals") }
+            ActionRow(if (goals.isEmpty()) "Set goals" else "All muscles and goals") { nav.open("goals") }
             Rule(Modifier.padding(horizontal = MARGIN))
             BodyweightRow(stats.body) { nav.open("bodyweight") }
         }
@@ -112,7 +112,7 @@ private const val MOST_SETS = 20.0
 
 /** Filled up to [filled], where 1 is all of it, on a line that is thicker where the [goal] is. */
 @Composable
-private fun BarLine(filled: Double, modifier: Modifier, goal: ClosedFloatingPointRange<Double>? = null) {
+fun BarLine(filled: Double, modifier: Modifier, goal: ClosedFloatingPointRange<Double>? = null) {
     val ink = colors.primary
     val rule = colors.outlineVariant
     Canvas(modifier.height(14.dp).padding(horizontal = 4.dp)) {
@@ -129,15 +129,13 @@ private fun BarLine(filled: Double, modifier: Modifier, goal: ClosedFloatingPoin
 }
 
 @Composable
-fun GoalsScreen(stats: Stats, exercises: List<Exercise>, goals: Map<String, Goal>, nav: Navigator) {
+fun GoalsScreen(stats: Stats, exercises: List<Exercise>, goals: Map<String, Goal>, sports: Sports, nav: Navigator) {
     val credits = remember(stats, exercises) { stats.weeks(1).single().sessions.credits(exercises) }
-    Page("Muscles", nav::back) {
-        item {
-            Note(
-                "Hard sets in the last 7 days",
-                Modifier.padding(start = MARGIN, end = MARGIN, bottom = 16.dp), type.bodyLarge,
-            )
+    Page("Goals", nav::back) {
+        items(SPORTS.entries.toList(), key = { it.key }) { (sport, name) ->
+            LineItem(name, Modifier.clickable { nav.open("sport", "$sport") }) { Note(sports.goals[sport]?.text() ?: "No goal", style = type.bodyLarge) }
         }
+        item { SectionLabel("Hard sets in the last 7 days") }
         items(ExerciseLibrary.countedMuscles) { muscle ->
             LineItem(muscle, Modifier.clickable { nav.open("muscle", muscle) }) {
                 Note(goals[muscle]?.label ?: "No goal", style = type.bodyLarge)

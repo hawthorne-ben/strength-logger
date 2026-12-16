@@ -23,7 +23,18 @@ data class Activity(
     val kilojoules: Double? = null,
     /** What the app that sent it calls it. */
     val externalId: String? = null,
+    /** Averaged so that hard parts count for more. Null unless measured, like [kilojoules]. */
+    val watts: Int? = null,
+    val indoor: Boolean = false,
+    /** Marked as a commute on Strava. */
+    val commute: Boolean = false,
+    /** What you said yourself, which wins. */
+    val ownCommute: Boolean? = null,
+    /** What you typed in, if that is where it is from: it has no distance then. */
+    val logged: Cardio? = null,
 ) {
+    val key get() = logged?.id ?: "strava-$id"
+
     val kind get() = when {
         sport.endsWith("Ride") -> Kind.Ride
         sport.endsWith("Run") -> Kind.Run
@@ -35,7 +46,7 @@ data class Activity(
     }
 
     /** "Gravel ride" */
-    val label get() = sport.replace(Regex("^E(?=[A-Z])"), "E-").replace(Regex("(?<=[a-z])(?=[A-Z])"), " ").lowercase().replaceFirstChar { it.uppercase() }
+    val label get() = if (indoor && sport == "Ride") "Indoor ride" else sport.replace(Regex("^E(?=[A-Z])"), "E-").replace(Regex("(?<=[a-z])(?=[A-Z])"), " ").lowercase().replaceFirstChar { it.uppercase() }
 
     /** What you called it, unless that is Strava's "Afternoon Ride" or no more than the sport. */
     val title get() = name.trim().takeUnless { it.isEmpty() || it.equals(label, ignoreCase = true) || it.matches(automatic) }
@@ -48,6 +59,7 @@ data class Activity(
         (climbMeters / 0.3048).roundToInt().takeIf { it > 0 && meters > 0 }?.let { "%,d ft".format(it) },
         minutesText(movingSec / 60),
         kilojoules?.roundToInt()?.takeIf { it > 0 }?.let { "%,d kJ".format(it) },
+        logged?.effort?.name?.lowercase(),
     )
 }
 

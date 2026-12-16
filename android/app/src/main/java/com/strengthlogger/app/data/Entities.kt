@@ -134,6 +134,45 @@ data class OwnShares(@PrimaryKey val exercise: String, val shares: String) {
 @Entity
 data class OwnSide(@PrimaryKey val exercise: String, val eachSide: Boolean)
 
+/** How much of a sport you want in seven days, and how many days may go by without it. */
+@Entity
+data class SportGoal(
+    @PrimaryKey val sport: Kind,
+    /** Hours, or times for climbing. */
+    val amount: Double,
+    val maxGapDays: Int,
+)
+
+/** A ride, hike or run you typed in, because nothing recorded it. */
+@Entity
+data class Cardio(
+    @PrimaryKey val id: String = newId(),
+    val kind: Kind,
+    val indoor: Boolean,
+    val startedAt: Long,
+    val minutes: Int,
+    val effort: Effort,
+    /** Still has to go to Strava. */
+    val toStrava: Boolean = false,
+    /** What it is on Strava, once it is there. */
+    val activityId: Long? = null,
+    val error: String? = null,
+)
+
+/** How hard a ride, hike or run was. Stored by name. */
+enum class Effort { Easy, Moderate, Hard }
+
+/** Whether a ride on Strava was a commute, where you said so yourself. */
+@Entity
+data class OwnCommute(@PrimaryKey val activityId: Long, val commute: Boolean)
+
+/** A number you can set, like [FTP]. */
+@Entity
+data class Setting(@PrimaryKey val name: String, val number: Int)
+
+/** The most watts you can keep up for an hour. */
+const val FTP = "ftp"
+
 /** Guesses beyond this are noise, so there is one answer for anything more. */
 const val MAX_REPS_LEFT = 3
 const val MORE_REPS_LEFT = MAX_REPS_LEFT + 1
