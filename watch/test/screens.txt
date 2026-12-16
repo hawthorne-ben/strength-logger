@@ -1,0 +1,75 @@
+smoke_1_ready: black | Set 1 of 2 | Bench Press | 135 lb | x | 8
+smoke_2_lifting: white | Set 1 of 2 | 0:01 | Bench Press | 135 lb | x | 8
+smoke_3_check: black, ring 94% | Rest 0:57 | Bench Press | [7] | reps | 135 lb, goal 8 | Hold - to undo
+smoke_4_repeated: black, ring 91% | Rest 0:55 | Bench Press | [11] | reps | 135 lb, goal 8 | Hold - to undo
+smoke_5_left: black, ring 83% | Rest 0:50 | Bench Press | [3+] | left | 135 lb x 10 | Hold - to undo
+smoke_6_rest: black, ring 79% | Rest | 0:48 | Bench Press | 135 lb | x | 8 | 1 to sync
+1_ready: black | Set 3 of 4 | Bench Press | 135 lb | x | 8
+2_lifting: white | Set 3 of 4 | 0:01 | Bench Press | 135 lb | x | 8
+2b_check: black, ring 100% | Rest 1:30 | Bench Press | [8] | reps | 135 lb | Hold - to undo
+2c_resumed: white | Set 3 of 4 | 0:28 | Bench Press | 135 lb | x | 8
+2d_missed: black, ring 93% | Rest 1:24 | Bench Press | [6] | reps | 135 lb, goal 8 | Hold - to undo
+2e_left: black, ring 85% | Rest 1:17 | Bench Press | [?] | left | 135 lb x 7 | Hold - to undo
+2f_left_3: black, ring 78% | Rest 1:11 | Bench Press | [3] | left | 135 lb x 7 | Hold - to undo
+2g_back_to_reps: black, ring 75% | Rest 1:08 | Bench Press | [7] | reps | 135 lb, goal 8 | Hold - to undo
+3_rest: black, ring 62% | Rest | 0:56 | Bench Press | 135 lb | x | 8 | 1 to sync
+4_edited: black, ring 53% | Rest | 0:48 | Bench Press | 145 lb | x | 6
+5_cancelled: black, ring 42% | Rest | 0:38 | Bench Press | 145 lb | x | 6
+6_overtime: red | Rest | 0:07 | Romanian Deadlift | 185 lb | x | 10 | 1 to sync
+7_unanswered: black, ring 89% | Rest | 0:54 | Pull-up | 8 | reps | 3 to sync
+23_still_lifting: white | Set 1 of 2 | 0:06 | Bench Press | 135 lb | x | 8
+23_held_on: black, ring 100% | Rest 1:00 | Bench Press | [8] | reps | 135 lb | Hold - to undo
+8b_check_after_restart: black, ring 89% | Rest 0:54 | Pull-up | [7] | reps | Goal 8 | Hold - to undo
+8_over: black | Workout done | 12,480 lb
+9_late_rest_from_phone: red | Rest | 0:54 | Squat | 225 lb | x | 5
+10_long_ago: black | Set 2 of 2 | Squat | 225 lb | x | 5
+11_edit_weight: black | Set 1 of 3 | Overhead Press | [95 lb] | x | 10
+12_edit_reps: black | Set 1 of 3 | Overhead Press | 105 lb | x | [10]
+13_after_older_push: black | Set 1 of 3 | Overhead Press | 105 lb | x | [9]
+14_edited: black | Set 1 of 3 | Overhead Press | 105 lb | x | 9
+16_next_set: black, ring 93% | Rest | 1:24 | Overhead Press | 95 lb | x | 10
+16b_edit_resting: black, ring 88% | Rest 1:20 | Overhead Press | [95 lb] | x | 10
+17_bodyweight: black | Set 1 of 1 | Dip | 8 | reps
+19_bodyweight_weight: black | Set 1 of 1 | Dip | [0 lb] | x | 8
+20_wide: black | Set 1 of 3 | Romanian Deadlift | 122.5 lb | x | 10
+20b_wide_edit: black | Set 1 of 3 | Romanian Deadlift | [122.5 lb] | x | 10
+22_guess_145_8_193: black, ring 93% | Rest 0:56 | Row | [2] | left | 145 lb x 8 | Hold - to undo
+22_guess_165_10_209: black, ring 93% | Rest 0:56 | Row | [0] | left | 165 lb x 10 | Hold - to undo
+22_guess_165_3_209: black, ring 94% | Rest 0:57 | Row | [3+] | left | 165 lb x 3 | Hold - to undo
+22_guess_165_8_220: black, ring 94% | Rest 0:57 | Row | [2] | left | 165 lb x 8 | Hold - to undo
+22_guess_165_8_0: black, ring 94% | Rest 0:57 | Row | [?] | left | 165 lb x 8 | Hold - to undo
+22_guess_0_18_20: black, ring 94% | Rest 0:57 | Row | [2] | left | 18 reps | Hold - to undo
+21_widest: black | Set 10 of 10 | Single Arm Cable Row Wid | 1002.5 lb | x | 12
+21b_widest_check: black, ring 96% | Rest 1:27 | Single Arm Cable Row Wid | [11] | reps | 1002.5 lb, goal 12 | Hold - to undo
+30_warmup: black, ring 62% | Warm-up | 5:00 | Bench Press | 135 lb | x | 8 | Usually 8:00
+31_past_usual: black, ring 100% | Warm-up | 11:41 | Bench Press | 135 lb | x | 8 | Usually 8:00
+32_no_usual: black | Warm-up | 5:02 | Bench Press | 135 lb | x | 8
+33_wide: black, ring 25% | Warm-up | 5:03 | Single Arm Cable Row Wid | 102.5 lb | x | 12 | Usually 20:00
+34_edit: black | Set 1 of 2 | Bench Press | [135 lb] | x | 8
+35_lifting: white | Set 1 of 2 | 0:01 | Bench Press | 135 lb | x | 8
+36_warmup_again: black, ring 66% | Warm-up | 5:20 | Bench Press | 135 lb | x | 8 | Usually 8:00
+37_waiting: black | Waiting for phone | 1 to sync
+38_cooldown: black | Cooldown | 0:08 | 12,480 lb, 52m | last 11,860 lb, 49m
+39_finishing: black | Cooldown | 0:24 | 12,480 lb, 52m | last 11,860 lb, 49m | Finishing
+40_set_added: black, ring 16% | Rest | 0:15 | Bench Press | 135 lb | x | 8
+41_widest_cooldown: black | Cooldown | 10:00 | 112,480 lb, 1h 52m | last 111,860 lb, 1h 49m
+42_first_time: black | Cooldown | 10:00 | 12,480 lb, 52m
+50_climb: black | Climb 1 | Bouldering | V4
+51_grade: black | Climb 1 | Bouldering | [V4]
+52_climbing: white | Climb 1 | 0:00 | Bouldering | V5
+53_hard: black, ring 100% | Rest 3:00 | Bouldering | [Hard] | V5 | Hold down to undo
+54_fell_high: black, ring 98% | Rest 2:57 | Bouldering | [Fell 85%] | V5 | Hold down to undo
+55_fell_midway: black, ring 96% | Rest 2:54 | Bouldering | [Fell 50%] | V5 | Hold down to undo
+56_next: black, ring 93% | Rest | 2:48 | Bouldering | V5 | 1 to sync
+57_easy: black, ring 98% | Rest 2:57 | Bouldering | [Easy] | V5 | 1 to sync
+58_step_back: black, ring 96% | Rest 2:54 | Bouldering | [V5] | 1 to sync
+59_still_climbing: white | Climb 3 | 0:08 | Bouldering | V4 | 1 to sync
+60_lift: black | Set 1 of 2 | Pull-Up | 8 | reps
+61_highest: black | Climb 1 | Lead Climbing | 5.14d
+62_lowest: black | Climb 1 | Top Rope | 5.5
+63_rope_grade: black | Climb 1 | Top Rope | [5.11d]
+70_no_phone: black | Set 1 of 8 | Squat | 225 lb | x | 5 | No phone
+71_four_to_sync: black | Waiting for phone | 4 to sync
+72_full: white | Climb 6 | 0:05 | Bouldering | V2 | 5 to sync
+73_late: red | Rest | 5:05 | Squat | 225 lb | x | 5
+74_notification: white | Set 3 of 3 | 0:04 | Squat | 225 lb | x | 5
