@@ -212,9 +212,11 @@ static int draw_words(GContext *ctx, const char *const parts[3], int edited, con
   return total;
 }
 
-// Like "V4" or "5.11b".
+// Like "V4" or "5.11b", or "45 min" of yoga.
 static void grade_text(Climb climb, int rank, char *out, size_t size) {
-  if (climb == CLIMB_BOULDER) {
+  if (climb == YOGA) {
+    snprintf(out, size, "%d min", rank);
+  } else if (climb == CLIMB_BOULDER) {
     if (rank == 0) snprintf(out, size, "VB");
     else snprintf(out, size, "V%d", (rank - 1) % 100);
   } else if (rank < 5) {
@@ -412,12 +414,15 @@ static void draw_view(GContext *ctx, GRect bounds, const View *view) {
   } else if (view->kind == VIEW_LEFT && set->climb) {
     // In the order of Effort.
     static const char *const EFFORTS[] = { "Easy", "Hard", "Fell 85%", "Fell 50%" };
+    static const char *const YOGA_EFFORTS[] = { "Easy", "Moderate", "Hard" };
+    bool yoga = set->climb == YOGA;
     draw_rest_label(ctx, view);
     draw_name(ctx, set->name, 64, 152);
-    const char *answer = EFFORTS[view->left < EFFORT_COUNT ? view->left : EFFORT_HARD];
-    draw_words(ctx, (const char *const[3]) { answer }, 0, view->left >= EFFORT_FELL_HIGH ? &TARGET_MAIN : &TARGET_CHECK);
+    const char *answer = yoga ? YOGA_EFFORTS[view->left < YOGA_COUNT ? view->left : YOGA_MODERATE] : EFFORTS[view->left < EFFORT_COUNT ? view->left : EFFORT_HARD];
+    draw_words(ctx, (const char *const[3]) { answer }, 0, yoga || view->left >= EFFORT_FELL_HIGH ? &TARGET_MAIN : &TARGET_CHECK);
     char grade[8];
-    grade_text(set->climb, set->reps, grade, sizeof(grade));
+    if (yoga) grade[0] = '\0';  // what was planned says nothing about how long it was
+    else grade_text(set->climb, set->reps, grade, sizeof(grade));
     draw_line(ctx, grade, FONT_KEY_GOTHIC_24, s_dim, 162, 30, 150);
   } else if (view->kind == VIEW_LEFT) {
     draw_rest_label(ctx, view);
@@ -673,14 +678,14 @@ static void adjust(int direction) {
     workout_set_reps_left(workout_reps_left() == LEFT_UNKNOWN ? 2 : workout_reps_left() + by);
   } else if (workout_finished_at()) workout_set_finished_reps(workout_finished_reps() + direction);
   else if (s_edit == EDIT_WEIGHT) s_draft.weight = clamp(s_draft.weight + direction * weight_step(direction), 999900);
-  else if (s_edit == EDIT_REPS) s_draft.reps = clamp(s_draft.reps + direction, workout_most_reps(&s_draft));
+  else if (s_edit == EDIT_REPS) s_draft.reps = clamp(s_draft.reps + (s_draft.climb == YOGA ? 5 * direction : direction), workout_most_reps(&s_draft));
   refresh();
 }
 
 static void up_clicked(ClickRecognizerRef recognizer, void *context) {
   if (workout_active() && s_edit == EDIT_NONE && !workout_set_start()) {
     s_draft = *workout_active();
-    s_edit = s_draft.climb ? EDIT_REPS : EDIT_WEIGHT;  // of a climb, that is the grade
+    s_edit = s_draft.climb ? EDIT_REPS : EDIT_WEIGHT;  // of a climb, that is the grade, and of yoga the minutes
     tap_once();
     refresh();
   } else {

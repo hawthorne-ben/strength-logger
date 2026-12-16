@@ -43,6 +43,8 @@ fun SessionScreen(
     val sets = workout.sets
     val timings = remember(sets) { sets.timings() }
     val edit: EditSets = { change -> write { repository.edit(change) } }
+    // Yoga that is still going is what you finished, and it would be lost otherwise.
+    val practice = sets.find { it.isYoga && !it.done && it.startedAt != null }
 
     picking?.let { group ->
         BackHandler { picking = null }
@@ -76,7 +78,7 @@ fun SessionScreen(
                     listOfNotNull(
                         clock(rememberNow() - workout.session.startedAt),
                         sets.lifting().takeIf { it.isNotEmpty() || sets.isEmpty() }?.let { lifts -> "${lifts.count { it.done }}/${lifts.size} sets  ·  " + WatchProtocol.formatVolume(lifts.volumeLb()) },
-                        sets.climbText(),
+                        sets.climbText(), sets.yogaText(),
                     ).joinToString("  ·  "),
                     Modifier.padding(start = MARGIN, end = MARGIN, top = 4.dp),
                 )
@@ -113,7 +115,7 @@ fun SessionScreen(
     }
 
     if (ending) {
-        val done = sets.count { it.done }
+        val done = sets.count { it.done || it == practice }
         val left = sets.planned().size - done
         if (done == 0) {
             Confirm("Discard workout?", "No sets are ticked off, so there is nothing to save.", "Discard", { ending = false }) {
@@ -123,10 +125,13 @@ fun SessionScreen(
         } else {
             Confirm(
                 "Finish workout?",
-                if (left > 0) "${countText(left, "set")} not ticked off will be left out." else if (sets.none { !it.isClimb }) "${countText(done, "climb")} logged." else "Every set is done.",
+                if (left > 0) "${countText(left, "set")} not ticked off will be left out." else if (sets.all { it.isYoga }) "The practice will be logged." else if (sets.none { !it.isClimb }) "${countText(done, "climb")} logged." else "Every set is done.",
                 "Finish", { ending = false },
             ) {
-                write { repository.finish() }
+                write {
+                    practice?.let { repository.complete(it.id) }
+                    repository.finish()
+                }
                 nav.replace("done", workout.session.id)
             }
         }

@@ -32,6 +32,11 @@ import com.strengthlogger.app.data.besides
 import com.strengthlogger.app.data.withOwn
 import com.strengthlogger.app.data.climbText
 import com.strengthlogger.app.data.isClimb
+import com.strengthlogger.app.data.isLift
+import com.strengthlogger.app.data.isYoga
+import com.strengthlogger.app.data.yogaText
+import com.strengthlogger.app.data.SleepLog
+import com.strengthlogger.app.sync.HealthSleep
 import com.strengthlogger.app.data.planned
 import com.strengthlogger.app.data.phase
 import com.strengthlogger.app.data.Stats
@@ -39,6 +44,7 @@ import com.strengthlogger.app.data.TemplateFile
 import com.strengthlogger.app.data.WorkoutRepository
 import com.strengthlogger.app.sync.Sync
 import com.strengthlogger.app.watch.WatchLink
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 
@@ -76,7 +82,7 @@ class Navigator(private val stack: SnapshotStateList<String>) {
 }
 
 @Composable
-fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, sync: Sync) {
+fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, sync: Sync, health: HealthSleep? = null) {
     StrengthTheme {
         Surface(Modifier.fillMaxSize()) {
             val active by repository.active.collectAsStateWithLifecycle(null)
@@ -89,6 +95,9 @@ fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, 
             val connections by sync.state.collectAsStateWithLifecycle()
             val strava by sync.activitiesState.collectAsStateWithLifecycle()
             val sports by repository.sports.collectAsStateWithLifecycle(Sports())
+            val resting = health?.state?.collectAsStateWithLifecycle()?.value
+            val scope = rememberCoroutineScope()
+            val sleep by repository.sleep.collectAsStateWithLifecycle(SleepLog())
             val activities = remember(strava.all, stats, connections.uploads, sports) { strava.all.besides(stats.sessions, connections.uploads.values).withOwn(sports) }
             val exercises = remember(custom, stats, ownShares, ownSides) { ExerciseLibrary.all(custom, stats.exercises, ownShares, ownSides) }
 
@@ -134,8 +143,8 @@ fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, 
                     Box(Modifier.weight(1f)) { when (place.kind) {
                         "session" -> SessionScreen(active, stats, exercises, repository, watch, write, nav, templates, addCustom)
                         "template" -> TemplateEditor(arg, stats, exercises, repository, write, nav, addCustom)
-                        "done" -> WorkoutDetail(arg, true, stats, templates, connections, sync, repository, write, nav)
-                        "past" -> WorkoutDetail(arg, false, stats, templates, connections, sync, repository, write, nav)
+                        "done" -> WorkoutDetail(arg, true, stats, templates, connections, sync, repository, write, nav, sleep)
+                        "past" -> WorkoutDetail(arg, false, stats, templates, connections, sync, repository, write, nav, sleep)
                         "exercise" -> ExerciseDetail(arg, stats, exercises, templates, active, nav, repository, write)
                         "exercises" -> ExerciseList(exercises, stats, "Exercises", nav::back, addCustom) { nav.open("exercise", it) }
                         "shares" -> SharesScreen(exercises.find { it.name == arg }, changed = arg in ownShares, nav, { write { repository.setEachSide(arg, it) } }) {
@@ -144,6 +153,7 @@ fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, 
                         "log" -> LogScreen(stats, nav)
                         "goals" -> GoalsScreen(stats, exercises, goals, sports, nav)
                         "sport" -> Kind.valueOf(arg).let { sport -> SportScreen(sport, sports, nav, { write { repository.setSportGoal(sport, it) } }) { write { repository.setFtp(it) } } }
+                        "sleep" -> SleepScreen(sleep, nav)
                         "load" -> LoadScreen(stats, activities, exercises, sports, nav)
                         "cardio" -> LogCardioScreen(Kind.entries.find { it.name == arg }, sports, connections.strava.connected, nav) { write { repository.addCardio(it) } }
                         "muscle" -> {
@@ -155,7 +165,7 @@ fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, 
                             }
                         }
                         "bodyweight" -> BodyweightScreen(stats.body, nav, repository, write)
-                        "connections" -> ConnectionsScreen(connections, sync, { TemplateFile.write(templates, custom) }, nav)
+                        "connections" -> ConnectionsScreen(connections, sync, health, { TemplateFile.write(templates, custom) }, nav)
                         else -> {
                             val each = rememberSaveableStateHolder()
                             AnimatedContent(
@@ -163,8 +173,9 @@ fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, 
                             ) { shown ->
                                 each.SaveableStateProvider(shown.name) { Box(Modifier.fillMaxSize().background(colors.surface)) {
                                     when (shown) {
-                                        Tab.Today -> TodayScreen(templates, stats, exercises, goals, active != null, start, nav, repository, write, activities, sports)
-                                        Tab.Week -> WeekScreen(stats, exercises, goals, nav, activities, strava.busy, strava.problem, if (connections.strava.connected) ({ sync.refreshNow(); Unit }) else null, sports,
+                                        Tab.Today -> TodayScreen(templates, stats, exercises, goals, active != null, start, nav, repository, write, activities, sports, sleep,
+                                            strava.busy, strava.problem, if (connections.strava.connected || resting?.connected == true) ({ sync.refreshNow(); scope.launch { health?.refresh() }; Unit }) else null)
+                                        Tab.Week -> WeekScreen(stats, exercises, goals, nav, activities, strava.busy, strava.problem, if (connections.strava.connected) ({ sync.refreshNow(); Unit }) else null, sports, sleep,
                                             { ride, commute -> write { repository.setCommute(ride.id, commute) } }) { write { repository.deleteCardio(it.id) } }
                                         Tab.Lifts -> LiftsScreen(stats, exercises, templates, nav)
                                     }
@@ -229,15 +240,15 @@ fun ActiveBar(workout: ActiveWorkout, onOpen: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text(workout.session.name, style = type.titleMedium, color = ink, maxLines = 1)
             val doing = when (phase) {
-                is Phase.Lifting -> if (phase.set.isClimb) ", climbing" else ", lifting"
+                is Phase.Lifting -> if (phase.set.isYoga) "" else if (phase.set.isClimb) ", climbing" else ", lifting"
                 is Phase.Resting -> ", resting"
                 is Phase.WarmingUp -> ", warming up"
                 is Phase.CoolingDown -> ", cooling down"
                 else -> ""
             }
             Text(
-                (if (workout.sets.any { !it.isClimb }) "${workout.sets.count { it.done }} of ${countText(workout.sets.planned().size, "set")}"
-                else workout.sets.climbText() ?: "No climbs yet") + doing, style = type.bodySmall, color = ink)
+                (if (workout.sets.any { it.isLift }) "${workout.sets.count { it.done }} of ${countText(workout.sets.planned().size, "set")}"
+                else workout.sets.climbText() ?: workout.sets.yogaText() ?: if (workout.sets.any { it.isClimb }) "No climbs yet" else "In progress") + doing, style = type.bodySmall, color = ink)
         }
         Text(phase.clockText(now) ?: clock(now - workout.session.startedAt), style = type.headlineMedium, color = ink)
     }

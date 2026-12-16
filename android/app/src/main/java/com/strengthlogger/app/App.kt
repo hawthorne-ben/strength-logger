@@ -9,6 +9,7 @@ import com.strengthlogger.app.data.WorkoutRepository
 import com.strengthlogger.app.sync.ActivitiesWorker
 import com.strengthlogger.app.sync.Drive
 import com.strengthlogger.app.sync.GoogleAuth
+import com.strengthlogger.app.sync.HealthSleep
 import com.strengthlogger.app.sync.Strava
 import com.strengthlogger.app.sync.Sync
 import com.strengthlogger.app.sync.SyncWorker
@@ -60,6 +61,7 @@ class App : Application() {
     lateinit var repository: WorkoutRepository private set
     lateinit var watchLink: WatchLink private set
     lateinit var sync: Sync private set
+    lateinit var health: HealthSleep private set
 
     override fun onCreate() {
         super.onCreate()
@@ -79,13 +81,14 @@ class App : Application() {
         // If a sync is what started the app, that one will do: another would start it again, and so on.
         scope.launch {
             var starting = true
-            combine(repository.stats, repository.templates, repository.customExercises, repository.goals, combine(repository.ownShares, repository.ownSides, repository.sports) { _, _, _ -> }) { _, _, _, _, _ -> }.collectLatest {
+            combine(repository.stats, repository.templates, repository.customExercises, repository.goals, combine(repository.ownShares, repository.ownSides, repository.sports, repository.sleep) { _, _, _, _ -> }) { _, _, _, _, _ -> }.collectLatest {
                 delay(2000)
                 if (!starting || !sync.hasRun) sync.enqueue()
                 starting = false
             }
         }
         scope.launch { sync.state.map { it.strava.connected }.distinctUntilChanged().collect { ActivitiesWorker.schedule(this@App, it) } }
+        health = HealthSleep(this, repository, getSharedPreferences("health", MODE_PRIVATE))
         watchLink = WatchLink(
             DefaultPebbleSender(this), repository, getSharedPreferences("watch", MODE_PRIVATE), scope,
         )

@@ -17,11 +17,11 @@ enum class Equipment { Barbell, Dumbbell, Cable, Machine, Body, Kettlebell }
 object ExerciseLibrary {
     val muscles = listOf(
         "Chest", "Lats", "Upper back", "Lower back", "Front delts", "Side delts", "Rear delts", "Biceps", "Triceps", "Forearms",
-        "Quads", "Hamstrings", "Glutes", "Adductors", "Abductors", "Calves", "Tibialis", "Core", "Full body", "Climbing", "Other",
+        "Quads", "Hamstrings", "Glutes", "Adductors", "Abductors", "Calves", "Tibialis", "Core", "Full body", "Climbing", Yoga.NAME, "Other",
     )
 
     /** The ones to count sets and set goals for. */
-    val countedMuscles = muscles - setOf("Full body", "Climbing", "Other")
+    val countedMuscles = muscles - setOf("Full body", "Climbing", Yoga.NAME, "Other")
 
     /**
      * What a set counts for, by kind of movement. Exercises that aren't here only count for the
@@ -176,6 +176,10 @@ object ExerciseLibrary {
         "Russian Twist, Cable Woodchop, Pallof Press",
     ).map { it.split(", ") }
 
+    /** What the legs get sore from after a long time without, by what to call it. */
+    val legMoves: Map<String, Set<String>> = listOf("squats" to listOf("Back Squat", "Split Squat"), "hinges" to listOf("Deadlift", "Romanian Deadlift"))
+        .associate { (move, typical) -> move to families.filter { family -> typical.any { it in family } }.flatten().toSet() }
+
     /** The other exercises that could stand in for [exercise], those with other equipment first. */
     fun similar(exercise: Exercise, all: List<Exercise>): List<Exercise> {
         val family = families.find { exercise.similarTo in it } ?: return emptyList()
@@ -269,6 +273,7 @@ object ExerciseLibrary {
             "Russian Twist, Ab Wheel Rollout, Pallof Press, Cable Woodchop, Dragon Flag",
         "Full body" to "Trap Bar Deadlift, Power Clean, Clean and Jerk, Snatch, Thruster, Kettlebell Swing, Burpee",
         "Climbing" to Climbing.exercises.joinToString(", "),
+        Yoga.NAME to Yoga.NAME,
     ).flatMap { (muscle, names) -> names.split(", ").map { Exercise(it, muscle, shares = shares[it] ?: alone(muscle), similarTo = it, eachSide = it in oneSided) } }
 
     private fun alone(muscle: String) = if (muscle in countedMuscles) mapOf(muscle to 1.0) else emptyMap()

@@ -35,12 +35,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val app = application as App
-        setContent { StrengthApp(app.repository, app.watchLink, app.writer, app.sync) }
+        setContent { StrengthApp(app.repository, app.watchLink, app.writer, app.sync, app.health) }
         if (savedInstanceState == null) backFromStrava(intent)
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 app.scope.launch { app.sync.refreshActivities() }
+                app.scope.launch { app.health.refresh() }
                 app.repository.active.map { it != null }.distinctUntilChanged().collect { active ->
                     if (!active) return@collect
                     if (Build.VERSION.SDK_INT >= 33) {

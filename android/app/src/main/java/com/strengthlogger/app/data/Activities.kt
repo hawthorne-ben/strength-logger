@@ -7,7 +7,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** What something on Strava is, as far as it matters here. */
-enum class Kind { Lift, Ride, Run, Hike, Walk, Climb, Other }
+enum class Kind { Lift, Ride, Run, Hike, Walk, Climb, Yoga, Other }
 
 /** Something done outside this app, as Strava has it. Only kept for a while: see [com.strengthlogger.app.sync.Activities]. */
 data class Activity(
@@ -41,6 +41,7 @@ data class Activity(
         sport == "Hike" -> Kind.Hike
         sport == "Walk" -> Kind.Walk
         sport == "RockClimbing" -> Kind.Climb
+        sport == "Yoga" -> Kind.Yoga
         sport == "WeightTraining" -> Kind.Lift
         else -> Kind.Other
     }
@@ -70,8 +71,8 @@ private val ours = Regex("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(\\.json)?")
 fun List<Activity>.besides(sessions: List<PastSession>, uploads: Collection<StravaUpload>): List<Activity> {
     val sent = uploads.mapNotNullTo(HashSet()) { it.activityId }
     return filter { one ->
-        val lifting = one.kind == Kind.Lift || one.kind == Kind.Climb
+        val here = one.kind == Kind.Lift || one.kind == Kind.Climb || one.kind == Kind.Yoga
         one.id !in sent && !(one.kind == Kind.Lift && one.externalId?.matches(ours) == true) &&
-            !(lifting && sessions.any { abs(it.session.startedAt - one.startedAt) <= 600 })
+            !(here && sessions.any { abs(it.session.startedAt - one.startedAt) <= 600 })
     }
 }

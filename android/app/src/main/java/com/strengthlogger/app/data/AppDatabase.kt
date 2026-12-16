@@ -19,15 +19,26 @@ import kotlinx.coroutines.flow.Flow
 
 @Database(
     entities = [Template::class, TemplateSet::class, Session::class, SessionSet::class, CustomExercise::class, StravaUpload::class, Bodyweight::class, MuscleGoal::class, OwnShares::class, OwnSide::class,
-        SportGoal::class, Cardio::class, OwnCommute::class, Setting::class],
-    version = 11,
+        SportGoal::class, Cardio::class, OwnCommute::class, Setting::class, SleepNight::class],
+    version = 12,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): WorkoutDao
 
     companion object {
         fun builder(context: Context, name: String) = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
+
+        /** Yoga, and sleep. */
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE SessionSet ADD COLUMN effort TEXT")
+                db.execSQL(
+                    "CREATE TABLE SleepNight (day TEXT NOT NULL, bedAt INTEGER, wokeAt INTEGER, minutes INTEGER, napMinutes INTEGER NOT NULL, " +
+                        "stillMinutes INTEGER, offsetSec INTEGER NOT NULL, source TEXT NOT NULL, PRIMARY KEY(day))"
+                )
+            }
+        }
 
         /** Other sports. Their first goals are here rather than in the app, so a new install starts without. */
         val MIGRATION_10_11 = object : Migration(10, 11) {
@@ -355,6 +366,13 @@ interface WorkoutDao {
     @Query("SELECT * FROM Setting") fun settings(): Flow<List<Setting>>
     @Upsert suspend fun upsert(setting: Setting)
     @Query("DELETE FROM Setting WHERE name = :name") suspend fun clearSetting(name: String)
+
+    // ---- Sleep ----
+
+    @Query("SELECT * FROM SleepNight ORDER BY day") fun nights(): Flow<List<SleepNight>>
+    @Query("SELECT * FROM SleepNight") suspend fun allNights(): List<SleepNight>
+    @Upsert suspend fun upsertNights(nights: List<SleepNight>)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertNewNights(nights: List<SleepNight>)
 
     // ---- Strava ----
 

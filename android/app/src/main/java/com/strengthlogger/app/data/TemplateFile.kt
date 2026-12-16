@@ -20,6 +20,7 @@ object TemplateFile {
 
     private val set = Regex("""(?:(\d+) sets? of )?(?:(\d+(?:\.\d+)?) ?(?:lb )?[x×] ?)?(\d+)( warm-up)?""", RegexOption.IGNORE_CASE)
     private val climb = Regex("""(?:(\d+) sets? of )?(\S+)""", RegexOption.IGNORE_CASE)
+    private val minutes = Regex("""(\d+)(?: ?min(?:utes)?)?""", RegexOption.IGNORE_CASE)
     private val exercise = Regex("""(.+?)(?: *\[(.+)])?""")
 
     /** Throws an [IllegalArgumentException] naming the line it can't read. */
@@ -54,6 +55,11 @@ object TemplateFile {
                 val times = if (count.isEmpty()) 1 else count.toIntOrNull() ?: 0
                 check(grade != null && times in 1..50, "“${part.trim()}” isn't a grade from ${Climbing.scale(name).grades.first()} to ${Climbing.scale(name).grades.last()}")
                 List(times) { SessionSet(groupId = group, exercise = name, reps = 1, weightLb = 0.0, grade = grade) }
+            } else if (name == Yoga.NAME) {
+                val typedMinutes = line.substringAfterLast(':').trim()
+                val long = minutes.matchEntire(typedMinutes)?.groupValues?.get(1)?.toIntOrNull()
+                check(long != null && long in 1..Yoga.MOST_MINUTES, "can't read “$typedMinutes” as minutes, like “45 min”")
+                listOf(Yoga.set(long!!, group))
             } else line.substringAfterLast(':').split(',').flatMap { part ->
                 val match = set.matchEntire(part.trim())
                 check(match != null, "can't read “${part.trim()}” as a set")
@@ -94,6 +100,7 @@ object TemplateFile {
 
     private fun text(set: SessionSet): String {
         set.grade?.let { return it }
+        if (set.isYoga) return set.minutesLabel
         val weight = if (set.weightLb % 1 == 0.0) "${set.weightLb.toLong()}" else "${set.weightLb}"
         return (if (set.weightLb > 0) "$weight x " else "") + set.reps + if (set.warmup) " warm-up" else ""
     }

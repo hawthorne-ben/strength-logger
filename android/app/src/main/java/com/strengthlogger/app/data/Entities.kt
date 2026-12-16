@@ -84,6 +84,8 @@ data class SessionSet(
     val climbEffort: ClimbEffort? = null,
     /** How far up it was, if that was a fall. */
     val climbProgressPct: Int? = null,
+    /** How hard it was, for [Yoga] once it is done: [reps] are its minutes. */
+    val effort: Effort? = null,
 ) {
     val done get() = completedAt != null
     /** Of both sides together. */
@@ -138,12 +140,12 @@ data class OwnSide(@PrimaryKey val exercise: String, val eachSide: Boolean)
 @Entity
 data class SportGoal(
     @PrimaryKey val sport: Kind,
-    /** Hours, or times for climbing. */
+    /** Hours, or times where [byTimes] says so. */
     val amount: Double,
     val maxGapDays: Int,
 )
 
-/** A ride, hike or run you typed in, because nothing recorded it. */
+/** A ride, hike, run or yoga you typed in, because nothing recorded it. */
 @Entity
 data class Cardio(
     @PrimaryKey val id: String = newId(),
@@ -159,8 +161,26 @@ data class Cardio(
     val error: String? = null,
 )
 
-/** How hard a ride, hike or run was. Stored by name. */
+/** How hard a ride, hike, run or yoga was. Stored by name. */
 enum class Effort { Easy, Moderate, Hard }
+
+/** How you slept before waking up on [day], like "2026-12-14". See [nights]. */
+@Entity
+data class SleepNight(
+    @PrimaryKey val day: String,
+    /** Epoch seconds. Null, like [wokeAt] and [minutes], if only naps are known of that day. */
+    val bedAt: Long?,
+    val wokeAt: Long?,
+    /** Asleep, which is less than the time in between. */
+    val minutes: Int?,
+    val napMinutes: Int,
+    /** Of those without moving, which is all that a watch can tell about how deep it was. Not used yet. */
+    val stillMinutes: Int?,
+    /** East of UTC, where you woke up. */
+    val offsetSec: Int,
+    /** The app that recorded it. */
+    val source: String,
+)
 
 /** Whether a ride on Strava was a commute, where you said so yourself. */
 @Entity

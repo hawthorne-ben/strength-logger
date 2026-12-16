@@ -294,7 +294,7 @@ class SyncTest {
     }
 
     @Test fun everyBuiltInExerciseHasAStravaName() =
-        assertEquals("climbs go as a description", (ExerciseLibrary.builtIn.map { it.name } - Climbing.exercises).toSet(), STRAVA_EXERCISES.keys)
+        assertEquals("climbs and yoga go as a description", (ExerciseLibrary.builtIn.map { it.name } - Climbing.exercises - Yoga.NAME).toSet(), STRAVA_EXERCISES.keys)
 
     @Test fun aWorkoutLeftRunningEndsSoonAfterItsLastSet() = runBlocking {
         connect()
@@ -410,13 +410,18 @@ class SyncTest {
     @Test fun otherSportsAreInTheBackup() = runBlocking {
         repo.setSportGoal(Kind.Ride, SportGoal(Kind.Ride, 5.0, 3)); repo.setCommute(12, true); repo.setFtp(250)
         repo.addCardio(Cardio("c", Kind.Run, false, now, 30, Effort.Hard, toStrava = true))
+        val night = SleepNight("2026-12-15", now - 30_000, now - 3000, 440, 20, 80, 0, "pebble")
+        repo.saveNights(listOf(night, night.copy(day = "2026-12-14", minutes = 430)))
         val file = File(context.cacheDir, "copy.db")
         repo.copyTo(file)
+        repo.saveNights(listOf(night.copy(minutes = 1)))
+        db.openHelper.writableDatabase.execSQL("DELETE FROM SleepNight WHERE day = '2026-12-14'")
         val before = repo.sports.first()
         repo.setSportGoal(Kind.Ride, null); repo.deleteCardio("c"); repo.setFtp(null); repo.setCommute(12, false)
         repo.restore(context, file.readBytes())
         val after = repo.sports.first()
         assertEquals(before.goals to before.ftp, after.goals to after.ftp)
+        assertEquals("and so does sleep, where the phone wins too", listOf(430, 1), repo.sleep.first().nights.map { it.minutes })
         assertEquals("the phone wins", mapOf(12L to false), after.commutes)
         assertEquals("not sent again", listOf(before.cardio.single().copy(toStrava = false)), after.cardio)
     }

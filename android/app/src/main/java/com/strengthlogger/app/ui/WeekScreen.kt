@@ -14,10 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -55,44 +52,27 @@ const val WEEKS = 12
  * Whether you are doing enough: the last twelve weeks, what each muscle got, and what you did that
  * week, here and on Strava. Pulling down runs [onRefresh], if there is something to ask.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WeekScreen(
     stats: Stats, exercises: List<Exercise>, goals: Map<String, Goal>, nav: Navigator,
     activities: List<Activity> = emptyList(), busy: Boolean = false, problem: String? = null, onRefresh: (() -> Unit)? = null,
-    sports: Sports = Sports(), onCommute: (Activity, Boolean) -> Unit = { _, _ -> }, onDelete: (Cardio) -> Unit = {},
+    sports: Sports = Sports(), sleep: SleepLog = SleepLog(), onCommute: (Activity, Boolean) -> Unit = { _, _ -> }, onDelete: (Cardio) -> Unit = {},
 ) {
-    val page = @Composable { trouble: String? -> WeekPage(stats, exercises, goals, nav, activities, trouble, sports, onCommute, onDelete) }
-    if (onRefresh == null) return page(null)
-    val pull = rememberPullToRefreshState()
-    // Only for a pull: what is read on opening the app needs no announcement.
-    var asked by remember { mutableStateOf(false) }
-    LaunchedEffect(busy) { if (!busy) asked = false }
-    PullToRefreshBox(
-        busy && asked, { asked = true; onRefresh() }, state = pull,
-        indicator = { PullLine({ pull.distanceFraction }, busy && asked) },
-    ) { page(problem) }
-}
-
-/** Grows over the width of the page as you pull, and stays until it is done. */
-@Composable
-private fun BoxScope.PullLine(pulled: () -> Float, busy: Boolean) {
-    val ink = colors.primary
-    val shown by animateFloatAsState(if (busy) 1f else 0f, tween(Motion.COLOR), label = "busy")
-    Canvas(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(2.dp)) {
-        val share = pulled().coerceIn(0f, 1f)
-        if (shown > 0) drawRect(ink, alpha = shown) else drawRect(ink, size = Size(size.width * share, size.height))
-    }
+    val page = @Composable { trouble: String? -> WeekPage(stats, exercises, goals, nav, activities, trouble, sports, sleep, onCommute, onDelete) }
+    Refreshable(busy, onRefresh) { page(problem.takeIf { onRefresh != null }) }
 }
 
 @Composable
 private fun WeekPage(
     stats: Stats, exercises: List<Exercise>, goals: Map<String, Goal>, nav: Navigator, activities: List<Activity>, problem: String?,
-    sports: Sports, onCommute: (Activity, Boolean) -> Unit, onDelete: (Cardio) -> Unit,
+    sports: Sports, sleep: SleepLog, onCommute: (Activity, Boolean) -> Unit, onDelete: (Cardio) -> Unit,
 ) {
     val today = LocalDate.now()
-    val weeks = remember(stats, today) { stats.weeks(WEEKS, today) }
-    var picked by rememberSaveable(weeks) { mutableIntStateOf(weeks.lastIndex) }
+    val weeks = remember(stats, activities, exercises, sports.ftp, today) {
+        val loads = stats.loadByDay(activities, exercises, sports.ftp)
+        stats.weeks(WEEKS, today).map { week -> week.copy(load = (0L..6L).sumOf { loads[week.start.plusDays(it)] ?: 0.0 }) }
+    }
+    var picked by rememberSaveable(stats, today) { mutableIntStateOf(weeks.lastIndex) }
     var measure by rememberSaveable { mutableStateOf(Measure.Sets) }
     val week = weeks[picked]
     Page("Week") {
@@ -111,10 +91,11 @@ private fun WeekPage(
             }
             if (activities.isNotEmpty()) DayStrip(week, kinds)
             SportRows(week, stats, activities, exercises, sports, showLoad = picked == weeks.lastIndex, nav)
+            SleepRows(week, sleep, picked == weeks.lastIndex, nav)
         }
         if (stats.sessions.isNotEmpty()) {
             item(key = "stats") { WeeklyStats(weeks, picked, measure, { measure = it }) { picked = it } }
-            item(key = "muscles") { MuscleLedger(week, measure, stats, exercises, goals, nav) }
+            item(key = "muscles") { if (measure == Measure.Load) SportLedger(week, others, exercises, sports, nav) else MuscleLedger(week, measure, stats, exercises, goals, nav) }
         }
         item { SectionLabel(if (activities.isEmpty()) "Workouts" else "Activities") }
         if (week.sessions.isEmpty() && others.isEmpty()) {
@@ -166,26 +147,27 @@ enum class Measure(val label: String, val of: (Week) -> Double, val text: (Doubl
     Sets("Hard sets", { it.hardSets.toDouble() }, { "${it.toInt()}" }, { "${it.toInt()}" }),
     Hours("Time", { it.minutes / 60.0 }, { minutesText((it * 60).roundToInt()) }, { "${"%.1f".format(it).shorter()}h" }),
     Volume("Volume", { it.volumeLb }, WatchProtocol::formatVolume, { if (it < 1000) "${it.toInt()}" else "%.1f".format(it / 1000).shorter() + "k" }),
+    Load("Load", { it.load }, { "${it.roundToInt()}" }, { "${it.roundToInt()}" }),
 }
 
 private fun String.shorter() = if ('.' in this) trimEnd('0').trimEnd('.') else this
 
 /** "205 × 8", "12" without weight, or "V4". */
-private fun shortSet(set: SessionSet) = if (set.isClimb) listOfNotNull(set.grade, set.effortText()).joinToString(" ") else if (set.weightLb > 0) "${WatchProtocol.formatWeight(set.weightLb)} × ${set.reps}" else "${set.reps}"
+private fun shortSet(set: SessionSet) = if (set.isYoga) listOf(set).yogaText() ?: set.minutesLabel else if (set.isClimb) listOfNotNull(set.grade, set.effortText()).joinToString(" ") else if (set.weightLb > 0) "${WatchProtocol.formatWeight(set.weightLb)} × ${set.reps}" else "${set.reps}"
 
 /** Twelve times seven days in bars, up to today. Touch one to read it, and a figure to chart it instead. */
 @Composable
 private fun WeeklyStats(weeks: List<Week>, picked: Int, measure: Measure, onMeasure: (Measure) -> Unit, onPick: (Int) -> Unit) {
     val week = weeks[picked]
     Column {
-        Row(Modifier.padding(horizontal = MARGIN).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = MARGIN).selectableGroup(), horizontalArrangement = Arrangement.SpaceBetween) {
             Measure.entries.forEach { m ->
                 val chosen = m == measure
                 val ink = if (chosen) colors.onSurface else colors.onSurfaceVariant
                 Column(
                     Modifier.selectable(chosen, role = Role.Tab) { onMeasure(m) }.padding(vertical = 8.dp).width(IntrinsicSize.Max),
                 ) {
-                    Text(m.text(m.of(week)), style = type.headlineMedium, color = ink, maxLines = 1)
+                    Text(m.text(m.of(week)), style = type.headlineSmall, color = ink, maxLines = 1)
                     Text(m.label, Modifier.padding(bottom = 4.dp), style = type.bodySmall, color = ink)
                     Box(Modifier.fillMaxWidth().height(2.dp).background(if (chosen) colors.primary else Color.Transparent))
                 }
@@ -207,7 +189,7 @@ private val otherYears = DateTimeFormatter.ofPattern("MMMM yyyy")
 
 /** What was done on each day. */
 private fun Week.kinds(others: List<Activity>): Map<LocalDate, List<Kind>> {
-    val here = sessions.flatMap { past -> past.sets.filter { it.done }.map { past.date() to if (it.isClimb) Kind.Climb else Kind.Lift } }
+    val here = sessions.flatMap { past -> past.sets.filter { it.done }.map { past.date() to if (it.isYoga) Kind.Yoga else if (it.isClimb) Kind.Climb else Kind.Lift } }
     return (here + others.map { it.date() to it.kind }).groupBy({ it.first }, { it.second }).mapValues { it.value.distinct().sorted() }
 }
 
@@ -263,6 +245,7 @@ private fun Mark(kind: Kind, side: Dp) {
             Kind.Run -> drawCircle(ink)
             Kind.Hike, Kind.Walk -> drawPath(shape(0.5f to 0.05f, 1f to 0.95f, 0f to 0.95f), ink, style = line)
             Kind.Climb -> drawPath(shape(0.5f to 0f, 1f to 0.5f, 0.5f to 1f, 0f to 0.5f), ink, style = line)
+            Kind.Yoga -> drawPath(shape(0f to 0f, 1f to 0f, 0.5f to 0.95f), ink, style = line)
             Kind.Other -> drawPath(shape(0f to 0f, 1f to 0f, 1f to 1f, 0f to 1f), ink, style = line)
         }
     }
@@ -316,13 +299,15 @@ private fun PastRow(past: PastSession, records: Int, found: List<SessionSet> = e
         }
         if (found.isEmpty()) Note(
             listOfNotNull(
-                past.sets.climbText(), countText(past.hardSets.size, "hard set"), minutesText(past.minutes),
-                    if (past.volumeLb > 0 || past.sets.none { it.isClimb }) WatchProtocol.formatVolume(past.volumeLb) else null,
+                past.sets.climbText(), past.sets.yogaText(), if (past.onlyYoga) null else countText(past.hardSets.size, "hard set"),
+                minutesText(past.minutes).takeIf { !past.onlyYoga }, if (past.volumeLb > 0 || past.sets.none { !it.isLift }) WatchProtocol.formatVolume(past.volumeLb) else null,
                 past.session.condition?.name?.lowercase(),
             ).joinToString("  ·  "),
         )
     }
 }
+
+private val PastSession.onlyYoga get() = isYoga && sets.none { it.done && !it.isYoga }
 
 /** A row of the log: the day, and next to it what was done. */
 @Composable
@@ -363,12 +348,12 @@ private fun ConditionPicker(condition: Condition?, onPick: (Condition?) -> Unit)
 @Composable
 fun WorkoutDetail(
     id: String, justFinished: Boolean, stats: Stats, templates: List<TemplateWithSets>,
-    connections: ConnectionsState, sync: Sync, repository: WorkoutRepository, write: Writer, nav: Navigator,
+    connections: ConnectionsState, sync: Sync, repository: WorkoutRepository, write: Writer, nav: Navigator, sleep: SleepLog = SleepLog(),
 ) {
     val past = stats.sessions.find { it.session.id == id } ?: return
     val records = remember(stats, id) { stats.records(id) }
     val timings = remember(past) { past.sets.timings() }
-    val easy = remember(past) { past.sets.filter { it.done }.map { it.id }.toSet() - past.hardSets.map { it.id }.toSet() - past.sets.filter { it.climbCredit > 0 }.map { it.id }.toSet() }
+    val easy = remember(past) { past.sets.filter { it.done }.map { it.id }.toSet() - past.hardSets.map { it.id }.toSet() - past.sets.filter { it.climbCredit > 0 || it.isYoga }.map { it.id }.toSet() }
     val form = remember(stats, id) { stats.form(past) }
     val next = remember(stats, templates, id) {
         past.sets.filter { it.done }.map { it.exercise }.distinct().filter { stats.days(it).first().session.id == id }
@@ -388,16 +373,20 @@ fun WorkoutDetail(
     ) {
         item {
             if (!justFinished) Note(dayText(past.session.startedAt), Modifier.padding(start = MARGIN, bottom = 20.dp))
-            Figures(
+            if (past.onlyYoga) Figures("Time" to minutesText(past.minutes), "Effort" to (past.sets.yoga().mapNotNull { it.effort }.maxOrNull() ?: Yoga.usual).name)
+            else Figures(
                 "Time" to minutesText(past.minutes), (if (past.hardSets.size == 1) "Hard set" else "Hard sets") to "${past.hardSets.size}",
-                if (past.volumeLb > 0 || past.sets.none { it.isClimb }) "Volume" to WatchProtocol.formatVolume(past.volumeLb)
+                if (past.volumeLb > 0 || past.sets.none { it.isClimb && it.done }) "Volume" to WatchProtocol.formatVolume(past.volumeLb)
                 else countText(past.sets.count { it.isClimb && it.done }, "climb").split(" ").let { (count, noun) -> noun.replaceFirstChar { it.uppercase() } to count },
             )
+            remember(sleep, past) { sleep.on(past.date()) }?.line()?.let { Text(it, Modifier.padding(start = MARGIN, end = MARGIN, top = 12.dp), style = type.bodyLarge) }
             form.text()?.let { Text(it, Modifier.padding(start = MARGIN, end = MARGIN, top = 12.dp), style = type.bodyLarge) }
-            val lifted = timings.values.sumOf { it.liftSec ?: 0 }
-            if (lifted > 0) {
+            fun took(some: List<SessionSet>) = some.sumOf { timings[it.id]?.liftSec ?: 0 }.takeIf { it > 0 }
+            val stretched = took(past.sets.yoga())
+            val lifted = took(past.sets.filter { !it.isYoga })
+            if (lifted != null) {
                 val parts = listOf(
-                    "warm-up" to past.warmupSec, (if (past.sets.any { !it.isClimb && it.done }) "lifting" else "climbing") to lifted, "resting" to timings.values.sumOf { it.restSec ?: 0 },
+                    "warm-up" to past.warmupSec, (if (past.sets.any { it.isLift && it.done }) "lifting" else "climbing") to lifted, "yoga" to stretched, "resting" to timings.values.sumOf { it.restSec ?: 0 },
                     "cooldown" to past.cooldownSec,
                 )
                 Note(
@@ -455,7 +444,7 @@ fun WorkoutDetail(
                     }
                 }
                 val below = Modifier.padding(bottom = 16.dp)
-                if (group.any { timings[it.id]?.liftSec != null }) TimedSetLines(group, timings, below, easy) else SetLines(group, below, easy)
+                if (!group.first().isYoga && group.any { timings[it.id]?.liftSec != null }) TimedSetLines(group, timings, below, easy) else SetLines(group, below, easy)
             }
         }
     }
@@ -474,7 +463,7 @@ private fun TemplateOffer(
 ) {
     val done = past.sets.filter { it.done }
     val template = templates.find { it.template.id == past.session.templateId }
-    fun plan(sets: List<SessionSet>) = sets.lifting().map { listOf(it.exercise, it.reps, it.weightLb, it.warmup) } to sets.climbing().map { it.exercise }.distinct()
+    fun plan(sets: List<SessionSet>) = sets.lifting().map { listOf(it.exercise, it.reps, it.weightLb, it.warmup) } to (sets.climbing() + sets.yoga()).map { it.exercise }.distinct()
     var message by remember { mutableStateOf<String?>(null) }
     var name by remember { mutableStateOf("") }
     val differs = template != null && justFinished && plan(past.sets) != plan(template.sets)

@@ -8,6 +8,11 @@
 
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.health.READ_SLEEP" />
+
+    <queries>
+        <package android:name="com.google.android.apps.healthdata" />  <!-- Health Connect, before Android 14 -->
+    </queries>
 
     <application
         android:name=".App"
@@ -35,6 +40,23 @@
                 <data android:scheme="strengthlogger" android:host="localhost" android:path="/strava" />
             </intent-filter>
         </activity>
+
+        <!-- Health Connect asks for a page that says why, up to Android 13 and from 14 on. -->
+        <activity android:name=".PrivacyActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+            </intent-filter>
+        </activity>
+        <activity-alias
+            android:name=".HealthPermissionUsage"
+            android:exported="true"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE"
+            android:targetActivity=".PrivacyActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- Bound by the Pebble app; PebbleKit rejects any other caller. -->
         <service

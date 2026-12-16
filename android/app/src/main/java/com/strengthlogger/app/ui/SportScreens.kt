@@ -60,10 +60,27 @@ private fun BarRow(name: String, filled: Double, usual: ClosedFloatingPointRange
     Row(Modifier.width(84.dp), horizontalArrangement = Arrangement.End, content = end)
 }
 
+/** What each sport added to the load that week, most first. */
+@Composable
+fun SportLedger(week: Week, others: List<Activity>, exercises: List<Exercise>, sports: Sports, nav: Navigator) {
+    val amounts = remember(week, others, exercises, sports.ftp) {
+        val known = exercises.associateBy { it.name.lowercase() }
+        (week.sessions.flatMap { it.loadByKind(known).toList() } + others.map { it.kind to it.load(sports.ftp) })
+            .groupBy({ it.first }, { it.second }).mapValues { it.value.sum() }.toList().sortedByDescending { it.second }
+    }
+    if (amounts.isEmpty()) return
+    Column(Modifier.padding(bottom = 8.dp)) {
+        SectionLabel("Load by sport")
+        amounts.forEach { (kind, amount) ->
+            BarRow(kind.name, amount / amounts.first().second, null, { nav.open("load") }) { Text("${amount.roundToInt()}", style = type.titleMedium) }
+        }
+    }
+}
+
 @Composable
 fun LogCardioRow(nav: Navigator) {
     Rule(Modifier.padding(horizontal = MARGIN))
-    ActionRow("Log a ride, hike or run") { nav.open("cardio") }
+    ActionRow("Log a ride, hike, run or yoga") { nav.open("cardio") }
     Rule(Modifier.padding(horizontal = MARGIN))
 }
 
@@ -122,8 +139,9 @@ private fun FtpField(ftp: Int?, onFtp: (Int?) -> Unit) {
 }
 
 private val weekday = DateTimeFormatter.ofPattern("EEEE")
+private val monthDay = DateTimeFormatter.ofPattern("MMM d")
 
-/** What the load is made of, day by day. */
+/** How the last three days compare to what is usual, how that has been going, and what it is made of, day by day. */
 @Composable
 fun LoadScreen(stats: Stats, activities: List<Activity>, exercises: List<Exercise>, sports: Sports, nav: Navigator) {
     val load = remember(stats, activities, exercises, sports) { stats.load(activities, exercises, sports.ftp) }
@@ -135,13 +153,30 @@ fun LoadScreen(stats: Stats, activities: List<Activity>, exercises: List<Exercis
                 activities.filter { it.date() == day }.map { (if (it.isCommute) "Commute" else it.label) to it.load(sports.ftp) }
         }.filter { it.second.isNotEmpty() }
     }
+    val history = remember(stats, activities, exercises, sports, today) { loadDays(stats.loadByDay(activities, exercises, sports.ftp), today) }
+    val lifting = remember(stats) { stats.sessions.lastOrNull()?.date() }
     Page("Load", nav::back) {
         item {
-            BigFigure("${load.recent.roundToInt()}", if (load.to == today) "in the last 3 days" else "in the 3 days up to yesterday")
-            Note(
-                load.usual?.let { "Usually ${it.start.roundToInt()} to ${it.endInclusive.roundToInt()}" } ?: "What is usual for you shows after two weeks of workouts.",
-                Modifier.padding(horizontal = MARGIN), type.bodyLarge,
+            val period = if (load.to == today) "in the last 3 days" else "in the 3 days up to yesterday"
+            val usual = load.usual
+            if (load.state != null) BigFigure(load.state.name, "${load.recent.roundToInt()} $period") else BigFigure("${load.recent.roundToInt()}", period)
+            when {
+                usual != null -> "Usually ${usual.start.roundToInt()} to ${usual.endInclusive.roundToInt()}"
+                load.knownFrom != null -> "What is usual shows from ${load.knownFrom.format(monthDay)}"
+                else -> null
+            }?.let { Note(it, Modifier.padding(horizontal = MARGIN), type.bodyLarge) }
+            // Heavy for another reason than the total.
+            if (load.state == LoadState.Heavy && (usual == null || load.recent <= usual.endInclusive)) Note(
+                load.huge?.let { "${it.roundToInt()} of it in one day" } ?: "Two big days in a row", Modifier.padding(horizontal = MARGIN), type.bodyLarge,
             )
+            val average = load.average
+            if (usual != null && average != null) BarLine(
+                load.recent / (2 * average), Modifier.fillMaxWidth().padding(start = MARGIN - 4.dp, end = MARGIN - 4.dp, top = 16.dp), usual.start / (2 * average)..usual.endInclusive / (2 * average),
+            )
+        }
+        if (history.any { it.average != null }) item(key = "trend") {
+            SectionLabel("7-day average")
+            LoadChart(history, lifting)
         }
         days.forEach { (day, rows) ->
             item(key = "$day") { SectionLabel(when (day) { today -> "Today"; today.minusDays(1) -> "Yesterday"; else -> day.format(weekday) }) }
@@ -151,7 +186,7 @@ fun LoadScreen(stats: Stats, activities: List<Activity>, exercises: List<Exercis
     }
 }
 
-private val LOGGED = listOf(Kind.Ride to "Indoor ride", Kind.Hike to "Hike", Kind.Run to "Run")
+private val LOGGED = listOf(Kind.Ride to "Indoor ride", Kind.Hike to "Hike", Kind.Run to "Run", Kind.Yoga to "Yoga")
 
 /** Something that wasn't recorded, right after doing it or the day after. */
 @Composable

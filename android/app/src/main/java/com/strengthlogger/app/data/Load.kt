@@ -2,21 +2,29 @@ package com.strengthlogger.app.data
 
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlin.math.sqrt
 
 /*
  * How much everything together took out of you, in one unit: 100 is about the most you would do in a
  * day, like three hours in the hills. The numbers are estimates, to compare your days with each other.
  */
 
-private val LOWER = setOf("Quads", "Hamstrings", "Glutes", "Adductors", "Lower back")
+/** Roughly how big each muscle is on one side, in 100 cm³. */
+private val SIZES = mapOf(
+    "Quads" to 19.0, "Adductors" to 10.0, "Glutes" to 8.5, "Hamstrings" to 8.5, "Calves" to 8.5, "Abductors" to 4.0, "Tibialis" to 1.5,
+    "Lower back" to 5.0, "Upper back" to 5.0, "Core" to 5.0, "Triceps" to 4.0, "Chest" to 3.0, "Lats" to 3.0, "Biceps" to 3.0, "Forearms" to 3.0,
+    "Front delts" to 1.3, "Side delts" to 1.3, "Rear delts" to 1.3, "Full body" to 30.0,
+)
 
-/** For one hard set: most for what works the legs and back together, least for a single muscle. */
-private fun Exercise.loadPerSet(weightLb: Double): Double = when {
-    ExerciseLibrary.bodyShare(name) == 1.0 && weightLb > 0 && !ExerciseLibrary.isAssisted(name) -> 5.5
-    shares.values.sum() < 1.75 -> 1.5
-    shares.filterKeys { it in LOWER }.values.sum() >= 1 -> 5.5
-    else -> 3.0
-}
+/** Of an exercise that isn't known. */
+private const val SMALL = 2.0
+
+/**
+ * For one hard set, by how much muscle it works: 5.9 for a leg press, 2.4 for a bench press, 1.2 for a tibialis
+ * raise. It is the root of the size, as twice the muscle takes more out of you but not twice as much.
+ */
+internal fun Exercise?.loadPerSet(): Double =
+    sqrt(this?.shares?.entries?.sumOf { (muscle, share) -> share * (SIZES[muscle] ?: SMALL) }?.takeIf { it > 0 } ?: SMALL)
 
 private fun SessionSet.climbLoad(): Double {
     val (hard, easy) = when (exercise) {
@@ -27,8 +35,14 @@ private fun SessionSet.climbLoad(): Double {
     return if (climbCredit > 0) climbCredit * hard else easy
 }
 
-fun PastSession.load(exercises: Map<String, Exercise>): Double =
-    hardSets.lifting().sumOf { exercises[it.exercise.lowercase()]?.loadPerSet(it.weightLb) ?: 1.5 } + sets.climbing().filter { it.done }.sumOf { it.climbLoad() }
+fun PastSession.load(exercises: Map<String, Exercise>): Double = loadByKind(exercises).values.sum()
+
+/** Without what there was none of. */
+fun PastSession.loadByKind(exercises: Map<String, Exercise>): Map<Kind, Double> = mapOf(
+    Kind.Lift to hardSets.lifting().sumOf { exercises[it.exercise.lowercase()].loadPerSet() },
+    Kind.Climb to sets.climbing().filter { it.done }.sumOf { it.climbLoad() },
+    Kind.Yoga to sets.yoga().filter { it.done }.sumOf { it.reps * yogaLoad(it.effort) },
+).filterValues { it > 0 }
 
 /** By power if it was measured, else by how hard you said it was, else by time and climbing. */
 fun Activity.load(ftp: Int? = null): Double {
@@ -47,11 +61,16 @@ fun Activity.load(ftp: Int? = null): Double {
         Kind.Hike, Kind.Walk -> if (logged != null) by(0.25, 0.4, 0.6) else 0.25 * min + up
         Kind.Lift -> 0.65 * min
         Kind.Climb -> 0.4 * min
+        Kind.Yoga -> yogaLoad(logged?.effort) * min
         Kind.Other -> 0.3 * min
     }
 }
 
 enum class LoadState { Light, Usual, Heavy }
+
+/** What makes a day, or two in a row, heavy whatever is usual. */
+private const val HUGE_DAY = 120.0
+private const val BIG_DAY = 80.0
 
 private const val DAYS = 3L
 private const val LIGHT = 0.7
@@ -62,6 +81,10 @@ data class Load(
     val recent: Double, val from: LocalDate, val to: LocalDate,
     /** Three days of an average one in the four weeks before that. Null with less than two weeks to go by. */
     val average: Double?, val state: LoadState?,
+    /** The most in one of the last two days, if that alone makes it [LoadState.Heavy]. */
+    val huge: Double? = null,
+    /** From when [average] is known for sure. Null if there is nothing yet. */
+    val knownFrom: LocalDate? = null,
 ) {
     val usual get() = average?.let { LIGHT * it..HEAVY * it }
 }
@@ -91,12 +114,25 @@ fun Stats.load(
         val days = from.toEpochDay() - start.toEpochDay()
         (1..days).sumOf { on(from.minusDays(it)) } / days * DAYS
     }?.takeIf { it > 0 }
+    val huge = (0L..1L).maxOf { on(to.minusDays(it)) }.takeIf { it >= HUGE_DAY }
     val state = when {
-        (0L..1L).any { on(to.minusDays(it)) >= 120 } || on(to) >= 80 && on(to.minusDays(1)) >= 80 -> LoadState.Heavy
+        huge != null || on(to) >= BIG_DAY && on(to.minusDays(1)) >= BIG_DAY -> LoadState.Heavy
         average == null -> null
         recent < LIGHT * average -> LoadState.Light
         recent > HEAVY * average -> LoadState.Heavy
         else -> LoadState.Usual
     }
-    return Load(recent, from, to, average, state)
+    return Load(recent, from, to, average, state, huge, first?.plusDays(14))
+}
+
+/** One day's load, and the average of the seven days up to it. Null for the first six there are. */
+data class LoadDay(val date: LocalDate, val amount: Double, val average: Double?)
+
+/** Up to [days] days, the oldest first, ending today or yesterday as [Stats.load] does. */
+fun loadDays(byDay: Map<LocalDate, Double>, today: LocalDate, days: Int = 84): List<LoadDay> {
+    val first = byDay.filterValues { it > 0 }.keys.minOrNull() ?: return emptyList()
+    val to = if ((byDay[today] ?: 0.0) > 0) today else today.minusDays(1)
+    return (days - 1L downTo 0).map { to.minusDays(it) }.filter { it >= first }.map { day ->
+        LoadDay(day, byDay[day] ?: 0.0, if (day.minusDays(6) < first) null else (0L..6L).sumOf { byDay[day.minusDays(it)] ?: 0.0 } / 7)
+    }
 }

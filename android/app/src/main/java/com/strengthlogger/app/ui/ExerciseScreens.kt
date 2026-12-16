@@ -80,7 +80,7 @@ fun ExerciseList(
                 )
             }
             if (chosen == null) {
-                items(ExerciseLibrary.muscles - "Climbing") { m ->
+                items(ExerciseLibrary.muscles - "Climbing" - Yoga.NAME) { m ->
                     LineItem(m, Modifier.clickable {
                         val kinds = ExerciseLibrary.kinds(m)
                         if (kinds.size > 1) muscleOfNew = m else create(m, kinds.firstOrNull())
@@ -139,6 +139,8 @@ fun ExerciseDetail(
     Page(name, nav::back) {
         if (climb && days.isNotEmpty()) {
             item { ClimbProgress(name, stats) }
+        } else if (name == Yoga.NAME) {
+            item { YogaProgress(stats) }
         } else if (working.isEmpty()) {
             ExerciseLibrary.about(name)?.let { item { Text(it, Modifier.padding(start = MARGIN, end = MARGIN, bottom = 12.dp), style = type.bodyLarge) } }
             item {
@@ -210,7 +212,7 @@ fun ExerciseDetail(
                 }
             }
         }
-        exercises.find { it.name == name }?.let { exercise ->
+        exercises.find { it.name == name && name != Yoga.NAME }?.let { exercise ->
             item {
                 SectionLabel("Muscles")
                 Text(
@@ -325,6 +327,6 @@ fun SetLines(sets: List<SessionSet>, modifier: Modifier = Modifier, grey: Set<St
 
 private fun List<SessionSet>.runs(grey: Set<String>): List<List<SessionSet>> = fold(emptyList()) { runs, set ->
     val last = runs.lastOrNull()
-    val same = last != null && last.first().let { it.reps == set.reps && it.weightLb == set.weightLb && it.warmup == set.warmup && it.repsLeft == set.repsLeft && it.grade == set.grade && it.effortText() == set.effortText() && (it.id in grey) == (set.id in grey) }
+    val same = last != null && last.first().let { it.reps == set.reps && it.weightLb == set.weightLb && it.warmup == set.warmup && it.repsLeft == set.repsLeft && it.grade == set.grade && it.effortText() == set.effortText() && it.effort == set.effort && (it.id in grey) == (set.id in grey) }
     if (same) runs.dropLast(1) + listOf(last!! + set) else runs + listOf(listOf(set))
 }

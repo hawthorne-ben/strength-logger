@@ -321,6 +321,8 @@ class ScreenTest {
         val writer = Writer(CoroutineScope(Dispatchers.Default))
         var shown by mutableStateOf("today")
         var gone = 0L..0L
+        var new by mutableStateOf(false)
+        var asked = 0
         val stack = androidx.compose.runtime.mutableStateListOf<String>()
         val nav = Navigator(stack)
         ui.setContent {
@@ -329,10 +331,10 @@ class ScreenTest {
             val templates by repo.templates.collectAsState(emptyList())
             val all = strava.filter { it.id !in gone }.withOwn(sports)
             StrengthTheme { Surface { key(shown) { when (shown) {
-                "today" -> TodayScreen(templates, stats, ExerciseLibrary.builtIn, emptyMap(), false, {}, nav, repo, writer, all, sports)
+                "today" -> TodayScreen(templates, stats, ExerciseLibrary.builtIn, emptyMap(), false, {}, nav, repo, writer, all, sports, onRefresh = { asked++ })
                 "week" -> WeekScreen(stats, ExerciseLibrary.builtIn, emptyMap(), nav, all, sports = sports, onCommute = { ride, commute -> writer { repo.setCommute(ride.id, commute) } }, onDelete = { writer { repo.deleteCardio(it.id) } })
                 "sport" -> SportScreen(Kind.Ride, sports, nav, { writer { repo.setSportGoal(Kind.Ride, it) } }) { writer { repo.setFtp(it) } }
-                "load" -> LoadScreen(stats, all, ExerciseLibrary.builtIn, sports, nav)
+                "load" -> LoadScreen(if (new) Stats(stats.sessions.take(1)) else stats, all, ExerciseLibrary.builtIn, sports, nav)
                 "goals" -> GoalsScreen(stats, ExerciseLibrary.builtIn, emptyMap(), sports, nav)
                 "log" -> LogCardioScreen(null, sports, true, nav) { writer { repo.addCardio(it) } }
             } } } }
@@ -350,7 +352,25 @@ class ScreenTest {
         ui.waitUntilDoesNotExist(hasText("Commute"), 5000)
         assertEquals(mapOf(2L to false), runBlocking { repo.sports.first().commutes })
 
+        list.performScrollToIndex(0)
+        ui.onNode(hasText("Load") and isSelectable()).performScrollTo().performClick()
+        ui.waitUntilExactlyOneExists(hasText("Load by sport"), 5000)
+        picture("${look}_31c_week")
+
         shown = "load"; picture("${look}_32_load")
+        ui.onNodeWithText("Usually", substring = true).assertExists()
+        ui.onNodeWithContentDescription("7-day average load", substring = true).performTouchInput { click(Offset(width * 0.6f, height * 0.5f)) }
+        ui.onNodeWithText("·  average", substring = true).assertExists()
+        picture("${look}_32b_load")
+        new = true  // three workouts, after months of rides
+        ui.waitUntilExactlyOneExists(hasText("What is usual shows from", substring = true), 5000)
+        picture("${look}_32c_load")
+
+        shown = "today"
+        ui.waitForIdle()
+        ui.onNode(hasScrollToNodeAction()).performTouchInput { swipeDown(height * 0.2f, height * 0.8f, 400) }
+        ui.waitForIdle()
+        assertEquals(1, asked)
         shown = "goals"; picture("${look}_33_goals")
         ui.onNodeWithText("4 hours, every 4 days").performClick()
         assertEquals("sport/Ride", stack.last())
@@ -826,8 +846,8 @@ class ScreenTest {
         picture("${look}_7_template")
 
         ui.onNodeWithContentDescription("Back").performClick()
-        ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Backup and Strava"))
-        ui.onNodeWithText("Backup and Strava").performClick()
+        ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Connections"))
+        ui.onNodeWithText("Connections").performClick()
         ui.waitUntilExactlyOneExists(hasText("streak", substring = true), 5000)
         picture("${look}_10_connections")
         sites.driveFile = ByteArray(1)

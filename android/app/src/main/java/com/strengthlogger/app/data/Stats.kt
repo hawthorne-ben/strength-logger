@@ -21,7 +21,8 @@ data class PastSession(
 
     /** A workout left running for hours ends soon after its last set. */
     val endedAt = minOf(session.finishedAt ?: session.startedAt, (lastDoneAt ?: session.startedAt) + MAX_REST_SEC)
-    val minutes = ((endedAt - session.startedAt) / 60).toInt()
+    /** Yoga that was only ticked off took longer than the clock knows. */
+    val minutes = maxOf(((endedAt - session.startedAt) / 60).toInt(), sets.yoga().filter { it.done }.sumOf { it.reps })
 
     /** From the start to the first set. Null if that set was only ticked off. */
     val warmupSec: Long? = sets.filter { it.done }.minByOrNull { it.completedAt!! }?.startedAt
@@ -40,6 +41,7 @@ fun List<PastSession>.usualWarmupSec(): Int? {
  * "12,480 lb, 52m". That leaves out the warm-up and the cooldown, so that workouts compare fairly.
  */
 fun summary(sets: List<SessionSet>): String {
+    if (sets.all { it.isYoga || !it.done }) sets.yogaText()?.let { return it }
     val volume = sets.volumeLb()
     val lifted = if (volume > 0) WatchProtocol.formatVolume(volume) else if (sets.any { it.isClimb && it.done }) sets.climbText() else "${sets.count { it.done }} sets"
     val done = sets.filter { it.done }.sortedBy { it.completedAt }
@@ -53,7 +55,7 @@ fun ActiveWorkout.lastSummary(): String? = last?.let { past -> "last " + summary
 fun minutesText(minutes: Int) = if (minutes >= 60) "${minutes / 60}h ${minutes % 60}m" else "${minutes}m"
 
 /** The workouts of the seven days from [start]. */
-data class Week(val start: LocalDate, val sessions: List<PastSession>) {
+data class Week(val start: LocalDate, val sessions: List<PastSession>, /** Of everything, if that was added up. */ val load: Double = 0.0) {
     val volumeLb = sessions.sumOf { it.volumeLb }
     val hardSets = sessions.sumOf { it.hardSets.size }
     val minutes = sessions.sumOf { it.minutes }

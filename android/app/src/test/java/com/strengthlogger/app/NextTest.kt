@@ -68,6 +68,22 @@ class NextTest {
         assertEquals("Upper", order.last())
     }
 
+    @Test fun legsCountForMoreAfterTenDaysWithout() {
+        fun missed(daysAgo: Int, done: String, t: TemplateWithSets) =
+            Stats(listOf(workout("x", daysAgo, done))).nextUp(listOf(t), ExerciseLibrary.builtIn, emptyMap(), today, ZoneOffset.UTC).single().missed
+        assertNull(missed(10, "Back Squat", squats))
+        assertEquals(Missed("squats", 11), missed(11, "Back Squat", squats))
+        assertEquals("another kind of squat", Missed("squats", 12), missed(12, "Split Squat", legs))
+        assertEquals(Missed("hinges", 12), missed(12, "Deadlift", template("H", "Romanian Deadlift")))
+        assertNull("never done", missed(12, "Bench Press", squats))
+        assertNull("not in it", missed(12, "Back Squat", upper))
+        // Two that do as much for what is lacking, where the other one is older.
+        val goals = mapOf("Quads" to Goal.Maintain, "Glutes" to Goal.Maintain, "Chest" to Goal.Size)
+        fun first(squat: Int) = order(Stats(listOf(workout("Squats", squat, "Back Squat"), workout("Upper", 14, "Bench Press")).sortedByDescending { it.session.startedAt }), upper, squats, goals = goals).first()
+        assertEquals("Upper", first(9))
+        assertEquals("Squats", first(13))
+    }
+
     @Test fun saysWhatItIsFor() {
         val stats = Stats(listOf(workout("x", 3, "Leg Press")))
         val next = stats.nextUp(listOf(squats), ExerciseLibrary.builtIn, mapOf("Quads" to Goal.Size), today, ZoneOffset.UTC).single()

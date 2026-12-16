@@ -24,6 +24,9 @@ data class ActiveWorkout(
     val bodyLb: Double? = null,
 )
 
+/** Starts yoga, for [WorkoutRepository.start], in place of a template. */
+const val YOGA = "yoga"
+
 private const val UNNAMED = "Workout"
 
 class WorkoutRepository(
@@ -132,21 +135,29 @@ class WorkoutRepository(
     suspend fun deleteCardio(id: String) = dao.deleteCardio(id)
     suspend fun waitingCardio() = dao.waitingCardio()
 
+    // ---- Sleep ----
+
+    val sleep: Flow<SleepLog> = dao.nights().distinctUntilChanged().map(::SleepLog)
+
+    /** What is read again replaces what there was. */
+    suspend fun saveNights(nights: List<SleepNight>) = dao.upsertNights(nights)
+
     // ---- Session ----
 
-    /** Starts a workout, unless one is already in progress. */
+    /** Starts a workout, unless one is already in progress. Yoga needs no warm-up, so if that comes first it is under way at once. */
     suspend fun start(templateId: String?): Unit = db.withTransaction {
         if (dao.activeSessionNow() != null) return@withTransaction
-        val template = templateId?.let { dao.template(it) }
+        val template = templateId?.takeIf { it != YOGA }?.let { dao.template(it) }
+        val plan = if (templateId == YOGA) newExercise(Yoga.NAME, dao.pastSets(setOf(Yoga.NAME)).sortedBy { it.completedAt }) else template?.sets.orEmpty()
         val session = Session(
-            name = template?.template?.name ?: UNNAMED, startedAt = nowSec(), templateId = template?.template?.id,
+            name = template?.template?.name ?: if (templateId == YOGA) Yoga.NAME else UNNAMED, startedAt = nowSec(), templateId = template?.template?.id,
         )
         dao.insert(session)
         val groups = HashMap<String, String>()
-        dao.insertSets(template?.sets.orEmpty().withSides().mapIndexed { i, s ->
+        dao.insertSets(plan.withSides().mapIndexed { i, s ->
             s.copy(
                 id = newId(), sessionId = session.id, position = i,
-                groupId = groups.getOrPut(s.groupId) { newId() },
+                groupId = groups.getOrPut(s.groupId) { newId() }, startedAt = session.startedAt.takeIf { i == 0 && s.isYoga },
             )
         })
     }
@@ -176,12 +187,19 @@ class WorkoutRepository(
     /**
      * Marks a set done, which starts the rest after it. [startedAt] fills in a start we
      * never heard about. [reps] is what was managed, if it was corrected. For a climb that is the
-     * rank of its grade, and [repsLeft] one of [Climbing.answers].
+     * rank of its grade, and [repsLeft] one of [Climbing.answers]. Of yoga it is one of [Yoga.answers], and the minutes are from the clock.
      */
     suspend fun complete(setId: String, at: Long = nowSec(), startedAt: Long? = null, reps: Int? = null, repsLeft: Int? = null): Unit = db.withTransaction {
         val set = dao.setNow(setId) ?: return@withTransaction
         val start = startedAt?.takeIf { it <= at }
-        if (!set.isClimb) {
+        if (set.isYoga) {
+            if (set.done) return@withTransaction
+            val began = start ?: set.startedAt
+            dao.updateSets(listOf(set.copy(
+                startedAt = began, completedAt = at, removed = false, reps = set.practiced(began, at),
+                effort = repsLeft?.let { Yoga.answers.getOrNull(it) } ?: set.effort ?: Yoga.usual,
+            )))
+        } else if (!set.isClimb) {
             dao.complete(setId, at, start, reps, repsLeft?.coerceIn(0, MORE_REPS_LEFT))
         } else if (!set.done) {
             val answer = repsLeft?.let { Climbing.answers.getOrNull(it) } ?: ((set.climbEffort ?: ClimbEffort.Hard) to set.climbProgressPct)
@@ -230,8 +248,8 @@ class WorkoutRepository(
 
     private suspend fun finish(session: Session, at: Long) {
         val done = dao.setsNow(session.id).filter { it.done }
-        // Only climbed, without a template to name it after.
-        val name = if (session.name == UNNAMED && done.isNotEmpty() && done.all { it.isClimb }) done.map { it.exercise }.distinct().joinToString(" and ") else session.name
+        // Only climbs or yoga, without a template to name it after.
+        val name = if (session.name == UNNAMED && done.isNotEmpty() && done.none { it.isLift }) done.map { it.exercise }.distinct().joinToString(" and ") else session.name
         dao.update(session.copy(name = name, finishedAt = at))
         if (toStrava() && done.isNotEmpty()) dao.upsert(StravaUpload(session.id))
     }
@@ -310,6 +328,7 @@ class WorkoutRepository(
             val cardio = old.allCardio()
             val commutes = old.allCommutes()
             val settings = old.allSettings()
+            val nights = old.allNights()
             db.withTransaction {
                 templates.forEach {
                     dao.template(it.template.id)?.takeIf(replaceable)?.let { mine -> dao.deleteTemplate(mine.template.id) }
@@ -327,6 +346,7 @@ class WorkoutRepository(
                 cardio.forEach { dao.insertNew(it.copy(toStrava = false)) }
                 commutes.forEach { dao.insertNew(it) }
                 settings.forEach { dao.insertNew(it) }
+                dao.insertNewNights(nights)
                 // What was just added goes by the settings on the phone.
                 dao.ownSidesNow().forEach { setEachSide(it.exercise, it.eachSide) }
             }

@@ -33,6 +33,8 @@ import com.strengthlogger.app.data.MORE_REPS_LEFT
 import com.strengthlogger.app.data.SessionSet
 import com.strengthlogger.app.data.effortText
 import com.strengthlogger.app.data.isClimb
+import com.strengthlogger.app.data.isYoga
+import com.strengthlogger.app.data.minutesLabel
 import com.strengthlogger.app.watch.WatchProtocol
 import kotlinx.coroutines.delay
 import java.time.Instant
@@ -228,14 +230,14 @@ fun clock(seconds: Long): String {
 }
 
 /** Weight first, like the columns you log it in. */
-fun setText(set: SessionSet) = set.grade ?:
+fun setText(set: SessionSet) = set.grade ?: if (set.isYoga) set.minutesLabel else
     ((if (set.weightLb > 0) "${WatchProtocol.formatWeight(set.weightLb)} lb × ${set.reps}" else countText(set.reps, "rep")) + if (set.eachSide) "/side" else "")
 
 /** "2", "3+", or null if it wasn't answered. */
 fun leftNumber(set: SessionSet): String? = set.repsLeft?.let { if (it >= MORE_REPS_LEFT) "$MAX_REPS_LEFT+" else "$it" }
 
-/** How many reps were left, or how the climb went. */
-fun leftText(set: SessionSet): String? = if (set.isClimb) set.effortText() else leftNumber(set)?.let { "$it left" }
+/** How many reps were left, or how the climb or yoga went. */
+fun leftText(set: SessionSet): String? = if (set.isYoga) set.effort?.name?.lowercase() else if (set.isClimb) set.effortText() else leftNumber(set)?.let { "$it left" }
 
 fun countText(count: Int, noun: String) = if (count == 1) "1 $noun" else "$count ${noun}s"
 

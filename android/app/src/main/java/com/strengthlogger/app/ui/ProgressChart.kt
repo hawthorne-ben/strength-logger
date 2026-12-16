@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -21,6 +22,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import com.strengthlogger.app.data.LoadDay
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -28,6 +32,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.pow
+import kotlin.math.roundToInt
 
 data class ProgressPoint(val at: Long, val value: Double, val detail: String)
 
@@ -175,6 +180,85 @@ fun BarChart(
         drawText(to, topLeft = Offset(size.width - to.size.width, size.height - to.size.height))
     }
 }
+
+/**
+ * Each day's load in faint bars and the average of seven days as a line over them. Touch or drag to read a
+ * day; the caption shows the latest otherwise. [lifting] is the first workout, as what came before lacks those.
+ */
+@Composable
+fun LoadChart(days: List<LoadDay>, lifting: LocalDate?) {
+    var picked by remember(days) { mutableStateOf<Int?>(null) }
+    val measurer = rememberTextMeasurer()
+    val line = colors.primary
+    val grid = colors.outlineVariant
+    val ink = colors.onSurfaceVariant
+    val bars = colors.outline.copy(alpha = 0.45f)
+    val surface = colors.surface
+    val label = type.labelSmall.copy(color = ink)
+    val most = days.maxOf { it.amount }
+    val step = niceStep(most)
+    val high = maxOf(ceil(most / step) * step, step)
+    val labels = generateSequence(0.0) { it + step }.takeWhile { it <= high + step / 2 }.toList()
+    val margin = with(LocalDensity.current) { labels.maxOf { measurer.measure("${it.toInt()}", label).size.width } + 8.dp.toPx() }
+    val shown = days[picked ?: days.lastIndex]
+    val average = shown.average?.let { "${it.roundToInt()} a day" }
+
+    Column(Modifier.padding(horizontal = MARGIN)) {
+        Text(
+            if (picked == null) average ?: "" else listOfNotNull("${shown.date.format(chartDay)}: ${shown.amount.roundToInt()}", average?.let { "average $it" }).joinToString("  ·  "),
+            style = type.bodyMedium,
+        )
+        Canvas(
+            Modifier.fillMaxWidth().height(190.dp).padding(top = 8.dp)
+                .semantics { contentDescription = "7-day average load, from ${days.firstNotNullOf { it.average }.roundToInt()} to ${days.last().average?.roundToInt()} a day" }
+                .pointerInput(days, margin) {
+                    fun pick(x: Float) { picked = ((x - margin) / (size.width - margin) * days.size).toInt().coerceIn(days.indices) }
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        pick(down.position.x)
+                        horizontalDrag(down.id) { pick(it.position.x); it.consume() }
+                    }
+                },
+        ) {
+            val top = 8.dp.toPx()
+            val bottom = size.height - 24.dp.toPx()
+            val slot = (size.width - margin) / days.size
+            fun x(i: Int) = margin + slot * (i + 0.5f)
+            fun y(v: Double) = bottom - (v / high).toFloat() * (bottom - top)
+            labels.forEach { v ->
+                drawLine(grid, Offset(margin, y(v)), Offset(size.width, y(v)), 1.dp.toPx())
+                val text = measurer.measure("${v.toInt()}", label)
+                drawText(text, topLeft = Offset(margin - text.size.width - 8.dp.toPx(), y(v) - text.size.height / 2))
+            }
+            val bar = minOf(slot * 0.7f, 16.dp.toPx())
+            days.forEachIndexed { i, day -> if (day.amount > 0) drawRect(if (i == picked) ink else bars, Offset(x(i) - bar / 2, y(day.amount)), Size(bar, bottom - y(day.amount))) }
+
+            val start = measurer.measure(days.first().date.format(chartDay), label)
+            drawText(start, topLeft = Offset(margin, size.height - start.size.height))
+            val end = measurer.measure(days.last().date.format(chartDay), label)
+            drawText(end, topLeft = Offset(size.width - end.size.width, size.height - end.size.height))
+            val since = days.indexOfFirst { it.date == lifting }
+            if (since > 0) {
+                val at = margin + slot * since
+                drawLine(ink, Offset(at, top), Offset(at, bottom), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())))
+                val text = measurer.measure("First workout", label)
+                val left = if (at + 4.dp.toPx() + text.size.width < size.width) at + 4.dp.toPx() else at - 4.dp.toPx() - text.size.width
+                drawRect(surface, Offset(left, top), Size(text.size.width.toFloat(), text.size.height.toFloat()))
+                drawText(text, topLeft = Offset(left, top))
+            }
+            val path = Path()
+            val known = days.indices.filter { days[it].average != null }
+            known.forEachIndexed { n, i -> if (n == 0) path.moveTo(x(i), y(days[i].average!!)) else path.lineTo(x(i), y(days[i].average!!)) }
+            drawPath(path, line, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            (picked ?: days.lastIndex).takeIf { days[it].average != null }?.let {
+                drawCircle(surface, 5.dp.toPx(), Offset(x(it), y(days[it].average!!)))
+                drawCircle(line, 3.dp.toPx(), Offset(x(it), y(days[it].average!!)))
+            }
+        }
+    }
+}
+
+private val chartDay = DateTimeFormatter.ofPattern("MMM d")
 
 /** A round step (1, 2 or 5 times a power of ten) that gives two to five grid lines. */
 private fun niceStep(range: Double): Double {

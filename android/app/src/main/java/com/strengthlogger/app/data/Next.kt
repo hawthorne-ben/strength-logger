@@ -20,11 +20,21 @@ private const val AS_GOOD = 0.85
 private const val VARIATION = 0.5
 private const val ALIKE = 0.7
 
+/** The most that bad sleep takes off what the heaviest workout does for you. */
+private const val SLEEP_WEIGHT = 0.6
+
+/** After this many days without squats or hinges the legs get sorer from them, so what has them counts for more. */
+private const val LEGS_WAIT = 10L
+private const val LEGS_WEIGHT = 1.25
+
 /** How long ago stops mattering. */
 private const val LONG_AGO = 21.0
 
 /** Hard sets [muscle] got in the last 7 days, and its goal if it has one. */
 data class Gap(val muscle: String, val done: Double, val goal: Int?)
+
+/** "squats" or "hinges", and how many days it has been. */
+data class Missed(val move: String, val days: Long)
 
 /** A template as a candidate for today. */
 data class NextUp(
@@ -38,9 +48,12 @@ data class NextUp(
     val need: Double,
     /** It is [tired] only because of something other than lifting or climbing here. */
     val strained: Boolean = false,
+    /** Something for the legs in it that hasn't been done for too long. */
+    val missed: Missed? = null,
 )
 
 val TemplateWithSets.isClimbing get() = rows.isNotEmpty() && rows.all { it.grade != null }
+val TemplateWithSets.isLifting get() = !isClimbing && !isYoga
 
 /**
  * Your templates, the one to do next first. That is the one that does the most for the muscles
@@ -50,12 +63,16 @@ val TemplateWithSets.isClimbing get() = rows.isNotEmpty() && rows.all { it.grade
  * Each exercise counts for the muscles it does the most for, with the planned sets that would count as hard, and no
  * more of them than are still missing. Muscles trained today or yesterday are left to rest, and workouts that are mostly for
  * those come last. [strained] are muscles that something else has tired, like a ride. Templates with only
- * climbs come after those with lifts, as they do nothing for muscle goals as planned.
+ * climbs or yoga come after those with lifts, as they do nothing for muscle goals as planned. After sleeping
+ * badly, the heavier a workout is the less it counts. One with squats or hinges counts for more once you
+ * have gone without those for over [LEGS_WAIT] days.
  */
 fun Stats.nextUp(
     templates: List<TemplateWithSets>, exercises: List<Exercise>, goals: Map<String, Goal>,
     today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault(),
     strained: Set<String> = emptySet(),
+    /** How badly you slept, from 0 to 1. */
+    tiredness: Double = 0.0,
 ): List<NextUp> {
     fun date(at: Long) = Instant.ofEpochSecond(at).atZone(zone).toLocalDate()
     val week = sessions.filter { date(it.session.startedAt) > today.minusDays(7) }
@@ -65,6 +82,12 @@ fun Stats.nextUp(
     fun aim(muscle: String) = goals[muscle]?.hard?.first ?: if (goals.isEmpty()) AIM_WITHOUT_ANY else AIM_WITHOUT
 
     val known = exercises.associateBy { it.name.lowercase() }
+    fun moves(sets: List<SessionSet>, typical: Set<String>) = sets.any { known[it.exercise.lowercase()]?.similarTo in typical }
+    // Those never done aren't missed.
+    val missed = ExerciseLibrary.legMoves.mapNotNull { (move, typical) ->
+        val last = sessions.filter { moves(it.sets.working(), typical) }.maxOfOrNull { date(it.session.startedAt) } ?: return@mapNotNull null
+        Missed(move, ChronoUnit.DAYS.between(last, today)).takeIf { it.days > LEGS_WAIT }
+    }.sortedByDescending { it.days }
     val all = templates.map { t ->
         val plan = t.hardSetsByMuscle(known, body.latest?.weightLb)
         // The sets it adds to what is missing, where those for a muscle with nothing yet count most.
@@ -75,19 +98,22 @@ fun Stats.nextUp(
         fun mostly(muscles: Set<String>) = plan.filterKeys { it in muscles }.values.sum() > plan.values.sum() / 2
         val tired = if (t.isClimbing) CLIMBING_MUSCLES.any { it in trained } else mostly(resting)
         NextUp(
-            t, lastUsed(t.template.id), tired, strained = tired && !t.isClimbing && !mostly(trained),
+            t, lastUsed(t.template.id), tired, strained = tired && t.isLifting && !mostly(trained),
             gaps = fills.entries.sortedByDescending { it.value }.take(3).map { (muscle, _) -> Gap(muscle, done[muscle] ?: 0.0, goals[muscle]?.hard?.first) },
-            need = fills.values.sum(),
+            need = fills.values.sum(), missed = missed.find { moves(t.sets, ExerciseLibrary.legMoves.getValue(it.move)) },
         )
     }
-    val pool = all.filter { !it.tired && !it.template.isClimbing }.ifEmpty { all.filter { !it.tired } }.ifEmpty { all }
-    val most = pool.maxOfOrNull { it.need } ?: return emptyList()
-    val best = pool.maxBy { it.need }
+    val pool = all.filter { !it.tired && it.template.isLifting }.ifEmpty { all.filter { !it.tired } }.ifEmpty { all }
+    val loads = if (tiredness > 0) all.associate { it.template.template.id to it.template.plannedLoad(known, body.latest?.weightLb) } else emptyMap()
+    val heaviest = loads.values.maxOrNull()?.takeIf { it > 0 }
+    fun worth(one: NextUp) = one.need * (if (one.missed != null) LEGS_WEIGHT else 1.0) * if (heaviest == null) 1.0 else 1 - SLEEP_WEIGHT * tiredness * loads.getValue(one.template.template.id) / heaviest
+    val most = pool.maxOfOrNull(::worth) ?: return emptyList()
+    val best = pool.maxBy(::worth)
     fun plan(one: NextUp) = one.template.hardSetsByMuscle(known, body.latest?.weightLb)
-    val first = pool.filter { it.need >= AS_GOOD * most || it.need >= VARIATION * most && alike(plan(it), plan(best)) >= ALIKE }
-        .minWith(compareBy({ it.lastUsed ?: 0L }, { -it.need }))
+    val first = pool.filter { worth(it) >= AS_GOOD * most || worth(it) >= VARIATION * most && alike(plan(it), plan(best)) >= ALIKE }
+        .minWith(compareBy({ it.lastUsed ?: 0L }, { -worth(it) }))
     fun age(one: NextUp) = minOf(one.lastUsed?.let { ChronoUnit.DAYS.between(date(it), today) / LONG_AGO } ?: 1.0, 1.0)
-    return listOf(first) + (all - first).sortedWith(compareBy({ it.tired }, { it.template.isClimbing }, { -(0.65 * age(it) + 0.35 * if (most > 0) it.need / most else 0.0) }))
+    return listOf(first) + (all - first).sortedWith(compareBy({ it.tired }, { !it.template.isLifting }, { -(0.65 * age(it) + 0.35 * if (most > 0) worth(it) / most else 0.0) }))
 }
 
 /** What climbing needs rested. */
@@ -110,6 +136,10 @@ private fun TemplateWithSets.hardSetsByMuscle(exercises: Map<String, Exercise>, 
     }
     return plan
 }
+
+/** What it would take out of you if done as planned, as in [PastSession.load]. */
+private fun TemplateWithSets.plannedLoad(exercises: Map<String, Exercise>, bodyLb: Double?): Double =
+    PastSession(Session(name = "", startedAt = 0), sets.mapIndexed { i, set -> set.copy(completedAt = i + 1L) }, bodyLb).load(exercises)
 
 /** From 0 for nothing in common to 1 for the same muscles in the same proportions. */
 private fun alike(a: Map<String, Double>, b: Map<String, Double>): Double {

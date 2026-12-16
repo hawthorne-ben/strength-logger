@@ -18,6 +18,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.strengthlogger.app.data.ActiveWorkout
 import com.strengthlogger.app.data.Phase
+import com.strengthlogger.app.data.isYoga
 import com.strengthlogger.app.data.current
 import com.strengthlogger.app.data.phase
 import com.strengthlogger.app.data.summary
@@ -83,7 +84,7 @@ class SessionService : Service() {
             .setContentTitle(
                 when (phase) {
                     is Phase.WarmingUp -> "Warm-up"
-                    is Phase.Lifting -> "Lifting"
+                    is Phase.Lifting -> if (phase.set.isYoga) "Yoga" else "Lifting"
                     is Phase.Resting -> "Resting"
                     is Phase.CoolingDown -> "Cooldown"
                     else -> workout?.session?.name ?: "Workout"

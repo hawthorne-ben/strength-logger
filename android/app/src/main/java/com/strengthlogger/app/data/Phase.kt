@@ -27,6 +27,7 @@ fun restTargetSec(set: SessionSet, others: List<SessionSet> = emptyList(), bodyL
         val full = if (set.exercise == Climbing.BOULDERING) 180 else 300
         return if (set.climbEffort == ClimbEffort.Easy) full / 2 else full
     }
+    if (set.isYoga) return 60
     val load = set.load(bodyLb)
     val volume = set.totalReps * if (load > 0) load else BODYWEIGHT_REP_LB
     val full = 60 + 2.5 * sqrt(volume)
@@ -86,7 +87,7 @@ fun List<SessionSet>.timings(): Map<String, Timing> {
     return done.mapIndexed { i, set ->
         val rest = set.startedAt?.let { start -> done.getOrNull(i - 1)?.let { start - it.completedAt!! } }
         set.id to Timing(
-            liftSec = set.startedAt?.let { set.completedAt!! - it }?.takeIf { it in 0..MAX_REST_SEC },
+            liftSec = set.startedAt?.let { set.completedAt!! - it }?.takeIf { it in 0..if (set.isYoga) Yoga.MOST_MINUTES * 60L else MAX_REST_SEC },
             restSec = rest?.takeIf { it in 0..MAX_REST_SEC },
         )
     }.toMap()

@@ -22,8 +22,8 @@ android {
         applicationId = "com.strengthlogger.app"
         minSdk = 30  // for SQLite's VACUUM INTO
         targetSdk = 36
-        versionCode = 17
-        versionName = "0.11.0"
+        versionCode = 22
+        versionName = "0.13.1"
         for ((field, key) in listOf("STRAVA_CLIENT_ID" to "strava.clientId", "STRAVA_CLIENT_SECRET" to "strava.clientSecret")) {
             buildConfigField("String", field, "\"${local.getProperty(key, "").trim()}\"")
         }
@@ -58,6 +58,7 @@ dependencies {
     implementation("androidx.room:room-runtime:2.7.2")
     implementation("androidx.room:room-ktx:2.7.2")
     ksp("androidx.room:room-compiler:2.7.2")
+    implementation("androidx.health.connect:connect-client:1.1.0")
     implementation("androidx.work:work-runtime-ktx:2.10.5")
     implementation("com.google.android.gms:play-services-auth:21.6.0")
     // 1.1+ needs Kotlin 2.2 or newer, and 1.3+ also needs compileSdk 37.

@@ -11,13 +11,18 @@
 #define MAX_WARMUP 3600  // the same for the warm-up, and MAX_WARMUP_SEC
 
 // A climb has no weight, and its reps are the rank of its grade: VB is 0 for a boulder, 5.5 for a rope.
-typedef enum { NOT_A_CLIMB, CLIMB_BOULDER, CLIMB_ROPE } Climb;
+// Yoga comes the same way, with minutes for reps.
+typedef enum { NOT_A_CLIMB, CLIMB_BOULDER, CLIMB_ROPE, YOGA } Climb;
 #define BOULDER_GRADES 14  // up to V12
 #define ROPE_GRADES 25     // up to 5.14d
+#define YOGA_MINUTES 240
 
 // What can be said about a climb, in place of the reps left. The order has to match
 // Climbing.answers on the phone.
 typedef enum { EFFORT_EASY, EFFORT_HARD, EFFORT_FELL_HIGH, EFFORT_FELL_MIDWAY, EFFORT_COUNT } Effort;
+
+// The same for yoga, and Yoga.answers.
+typedef enum { YOGA_EASY, YOGA_MODERATE, YOGA_HARD, YOGA_COUNT } YogaEffort;
 
 typedef struct {
   char set_id[37];
@@ -80,7 +85,7 @@ int workout_finished_reps(void);
 void workout_set_finished_reps(int reps);
 void workout_ask_reps_left(void);       // an optional second question, with a guess filled in
 bool workout_asking_reps_left(void);
-int workout_reps_left(void);            // LEFT_UNKNOWN if there is nothing to guess from, or an Effort for a climb
+int workout_reps_left(void);            // LEFT_UNKNOWN if there is nothing to guess from, or an Effort for a climb, or a YogaEffort
 void workout_set_reps_left(int left);
 void workout_step_back(void);           // to the first question, or not finished after all
 

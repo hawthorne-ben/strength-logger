@@ -27,6 +27,7 @@ Select does whatever its icon shows: start the set, finish it, confirm the reps,
 | Confirming the reps | Save the reps | Correct them | Hold Down to resume the set |
 | Reps left | Log the set | Answer: 0, 1, 2, 3 or 3+ | Hold Down to go back to the reps |
 | After a climb | Log the climb | Answer: Easy, Hard, Fell 85% or Fell 50% | Hold Down to correct the grade |
+| After yoga | Log it | Answer: Easy, Moderate or Hard | Hold Down to carry on |
 | Cooling down | Hold to finish the workout | | |
 
 - The warm-up runs from starting the workout to starting the first set. The ring fills up to your usual warm-up, and two buzzes say you've reached it.
@@ -56,9 +57,11 @@ The watch app needs the Pebble SDK (4.44), and the phone app needs JDK 21 and th
 Install both together, since their messages have to match. The release build is signed with the local debug key, so an
 update has to come from the same computer.
 
-## Connecting Strava and Google Drive
+## Connecting Strava, Google Drive and sleep
 
-Both are optional. Set up either one, then sign in under "Backup and Strava" on the app's home screen.
+All are optional. Set up the ones you want, then connect them under "Connections" on the app's home screen.
+
+**Sleep** comes from Health Connect and needs no setup here: turn on syncing with Health Connect in the Pebble app.
 
 **Strava** needs a client ID and secret, and Strava only gives those to subscribers.
 
@@ -84,11 +87,11 @@ What they do:
 
 - A workout goes to Strava about two minutes after it is finished, so sets still on the watch can arrive first. Only workouts finished after connecting are sent. Older ones have "Send to Strava" in their menu.
 - On Strava they are visible to followers only and muted, so they stay out of feeds. That needs the permission to read activities too. If your own default audience is Only You, they stay that way, as apps can't widen it. Later edits in the app are not sent.
-- Your other activities of the last 90 days show up on Week, when you open the app (at most every 15 minutes), when you pull that page down, and once a day. What this app sent itself is left out.
+- Your other activities of the last 90 days show up on Week, when you open the app (at most every 15 minutes), when you pull that page or Today down, and once a day. What this app sent itself is left out.
   Strava lets apps keep its data for [seven days](https://www.strava.com/legal/api_policy), so they are read again each time, go after a week without a connection, and are not in the Drive backup.
-- A workout with only climbs goes to Strava as rock climbing, with the grades in the description. One that has lifts too goes as weight training.
+- A workout with only climbs goes to Strava as rock climbing, with the grades in the description, and one with only yoga as yoga. One that has lifts too goes as weight training.
 - Strava only takes exercises it has a name for, listed in `sync/StravaWorkout.kt`. Your own exercises go in the description.
-- Your goals, what you typed in and what you said is a commute are your own, so those are in the backup.
+- Your goals, what you typed in, how you slept and what you said is a commute are your own, so those are in the backup.
 - The backup is one SQLite file, `Strength Logger/strength.db`, updated after changes. You can open it with DuckDB or Python.
 - Connecting on a new phone offers to restore that file. Restoring only adds what is missing.
 - Without a network, both wait and try again.
@@ -102,10 +105,11 @@ Put them in `android/templates/templates.txt`, which git ignores, and they are o
     Push-Up: 2 sets of 15
     Sled Drag [Quads]: 90 x 20
     Bouldering: V2, 2 sets of V4
+    Yoga: 30 min
 
 - Use the names in `data/ExerciseLibrary.kt`. Any other name becomes an exercise of your own, filed under the muscle in brackets.
 - Changes made on the phone win. A template is only updated from the file if you haven't edited it, and a deleted one stays deleted until its part of the file changes.
-- "Share" under "Backup and Strava" gives you the phone's templates in the same format. They are also part of the Google Drive backup.
+- "Share" under "Connections" gives you the phone's templates in the same format. They are also part of the Google Drive backup.
 - `./gradlew testDebugUnitTest` checks the file. If the app can't read it, it says which line is wrong and loads none of it.
 
 ## Test
@@ -137,7 +141,7 @@ Keys are in `watch/package.json` and mirrored in `WatchProtocol.kt`.
 
 - Sets can be started and finished on either side. Rest is simply the time from finishing one set to starting the next, so it isn't stored.
 - A set being confirmed is still logged if the phone moves on to another one.
-- `CLIMB` marks a set as a boulder (1) or a rope (2). Its `REPS` are then the place of the grade in the lists in `data/Climbing.kt`, and `REPS_LEFT` the place of the answer.
+- `CLIMB` marks a set as a boulder (1), a rope (2) or yoga (3). Its `REPS` are then the place of the grade in the lists in `data/Climbing.kt`, and `REPS_LEFT` the place of the answer. For yoga, `REPS` are the planned minutes and `REPS_LEFT` is how hard it was.
 - The next climb's id is the last one's plus one, so both sides come up with the same one while apart.
 - Times are 32-bit, because AppMessage has no 64-bit integers.
 
@@ -163,21 +167,22 @@ The app has three tabs, one for each thing you open it for:
 
 ### Other sports
 
-Goals for riding, climbing, running and hiking are behind "Show more" and "All muscles and goals" on Week: so much in 7 days, and at most so many days between.
+Goals for riding, climbing, running, hiking and yoga are behind "Show more" and "All muscles and goals" on Week: so much in 7 days, and at most so many days between.
 
 - Lifting leads on Today, with another sport next to it. The sport comes first once its days are up, or when everything you lift is still tired (`data/Plan.kt`).
 - A ride over 800 kJ or 1,500 ft leaves the legs tired for that day, and one over 1,400 kJ or 3,000 ft for the next day too. Long and flat doesn't count. Runs of 45 minutes and hikes of 1,500 ft or two hours do (`data/Sports.kt`). They never count as hard sets.
 - A ride under 10 miles, 45 minutes, 1,000 ft and 400 kJ is a commute, unless you or Strava say otherwise. Commutes count for your hours, but not as a ride you are due, and they don't tire the legs.
-- Load is one number for everything you did, where 100 is about the most for a day (`data/Load.kt`). The last three days are compared to the four weeks before, once there are two weeks of workouts. After a heavy three days Today offers an easy ride or a rest day.
-- With an FTP set, a ride's load comes from its average watts, and after a hard one the next is an easy one.
+- Load is one number for everything you did, where 100 is about the most for a day (`data/Load.kt`). A hard set counts by how much muscle it works, from 1 for a tibialis raise to 6 for a leg press, whatever the weight and reps. The last three days are compared to the four weeks before, once there are two weeks of workouts. After a heavy three days Today offers an easy ride or a rest day. Its page, behind "3-day load" on Week and the squares on Today, has the 7-day average of the last twelve weeks.
+- With an FTP set, a ride's load comes from its average watts, and after a hard one the next is an easy one. Without watts or an FTP both go by how big the ride was: its measured work, or else its time and climbing.
+- After more than 10 days without squats or without hinges, a workout that has them counts for 25% more (`data/Next.kt`), as a long break is what makes the legs sore.
 - What nothing recorded, like an indoor ride, can be typed in, and sent to Strava the same quiet way as workouts. If something recorded it after all, it isn't counted twice.
 
 Every page is built from the same few parts (`ui/Page.kt`). A top bar keeps Back, the title and what finishes the page. Section names stick
 only in lists long enough to lose track of them. The footer is the live workout if there is one, then the page's main button, then the tabs.
 Motion only shows where something went, and Android's setting to remove animations turns it off.
 
-Week charts hard sets, time or volume in twelve bars of 7 days
-each, counted back from today, and under it what each muscle got of that. Time and volume are divided over the muscles an exercise works
+Week charts hard sets, time, volume or load in twelve bars of 7 days
+each, counted back from today, and under it what each muscle got of that, or each sport for load. Time and volume are divided over the muscles an exercise works
 in the same proportions as its sets, so they add up to the whole. Time there is lifting and the rest after it. Warm-ups and body weight add nothing to the volume.
 
 **Hard sets** (`data/HardSets.kt`) are the ones with up to 3 reps left. Where that wasn't answered, every set counts except
@@ -189,6 +194,20 @@ studies behind it. Most exercises were never measured, so these are estimates. T
 exercises take after the built-in one you say they are most like. Each muscle can have a goal for 7 days: maintain (4 hard sets), size (10), strength (6, of which 4
 heavy) or both (10, of which 4 heavy). A heavy set is 6 reps or fewer with at least 80% of that day's estimated max. A muscle
 that misses its goal in the last 7 days and in the 7 before turns ochre.
+
+**Yoga** (`data/Yoga.kt`) is started from Today and timed, and then was easy, moderate or hard. An hour is 12, 24 or 36 of load. It does nothing for
+muscle goals and tires no muscles, so it is also what Today offers when you should take it easy. One done elsewhere can be typed in like a ride.
+
+**Sleep** (`data/Sleep.kt`) is read from Health Connect whenever the app opens, up to 30 days back. Usual is 7h 40m until there are 14 nights in 30 days, and
+then their median, but at least 7h 15m. Debt is what the last seven days fell short of that. Long nights and naps pay it back, and a night that wasn't recorded counts for nothing.
+
+| | Last night | or debt | Today |
+| --- | --- | --- | --- |
+| Mild | 70 minutes under usual | 2 hours | Heavier workouts count for a little less |
+| Short | 100 minutes under | 3 hours | Less again, rides are easy, and other sports wait until they are due |
+| Severe | 160 minutes under | 5 hours | Only something easy: a ride, yoga or rest |
+
+A nap counts the same day. Any workout can still be started. Week has the average and the debt, with the last 14 nights behind them, and a finished workout says so if it came after short sleep.
 
 **Climbs** (`data/Climbing.kt`) have a grade and how they went: easy, hard, or fell and how far up. A hard send counts as one hard set, and so does
 a fall from 70% up. A fall from 30% up counts as half, and an easy climb as none. A send within a grade of your best of the last 90 days is also heavy: one V grade,

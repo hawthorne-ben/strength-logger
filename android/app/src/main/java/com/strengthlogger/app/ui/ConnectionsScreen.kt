@@ -13,13 +13,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.strengthlogger.app.sync.ConnectionsState
+import androidx.health.connect.client.PermissionController
 import com.strengthlogger.app.sync.GoogleAuth
+import com.strengthlogger.app.sync.HealthSleep
 import com.strengthlogger.app.sync.Sync
 import kotlinx.coroutines.launch
 
 @Composable
-fun ConnectionsScreen(state: ConnectionsState, sync: Sync, templatesText: () -> String, nav: Navigator) {
+fun ConnectionsScreen(state: ConnectionsState, sync: Sync, health: HealthSleep?, templatesText: () -> String, nav: Navigator) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var connect by remember { mutableStateOf({}) }
@@ -83,6 +86,8 @@ fun ConnectionsScreen(state: ConnectionsState, sync: Sync, templatesText: () -> 
             }
         }
 
+        if (health != null) Sleep(health)
+
         Service("Templates", "Your templates as plain text, to keep somewhere or to build into the app. The README has the details.", null) {
             BoxButton("Share") {
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain")
@@ -91,6 +96,24 @@ fun ConnectionsScreen(state: ConnectionsState, sync: Sync, templatesText: () -> 
             }
         }
     } }
+}
+
+/** Asks Health Connect for nothing but sleep. Only there on phones that have it. */
+@Composable
+private fun Sleep(health: HealthSleep) {
+    val scope = rememberCoroutineScope()
+    val state by health.state.collectAsStateWithLifecycle()
+    val ask = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { scope.launch { health.answered(it) } }
+    if (!state.available) return
+    Service(
+        "Sleep",
+        if (state.connected) "Read from Health Connect whenever you open the app."
+        else "Shows how you slept on Week and in your workouts, and Today goes easier after a bad night. It is read from Health Connect, where the Pebble app can put it.",
+        state.problem,
+    ) {
+        if (state.connected) BoxButton("Disconnect") { scope.launch { health.disconnect() } }
+        else BoxButton("Connect", solid = true) { ask.launch(HealthSleep.PERMISSIONS) }
+    }
 }
 
 @Composable

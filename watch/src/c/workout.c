@@ -72,6 +72,8 @@ static void next_id(const char *set_id, char *out) {
   }
 }
 
+static bool is_climb(const SetInfo *set) { return set->climb && set->climb != YOGA; }
+
 static bool follows_queued(const char *set_id) {
   char id[37];
   for (int i = 0; i < s_queue.count; i++) {
@@ -120,7 +122,7 @@ bool workout_apply_push(int32_t seq, const SetInfo *sets, int count,
   SetInfo mine = s_sets[0];
   bool had_set = s_meta.set_count > 0;
   // A climb we went on to by ourselves, which the phone adds once it hears of the one before it.
-  bool ahead = had_set && mine.climb && follows_queued(mine.set_id);
+  bool ahead = had_set && is_climb(&mine) && follows_queued(mine.set_id);
   if (!ahead && workout_finished_at() && (!count || strcmp(sets[0].set_id, s_sets[0].set_id) != 0)) {
     if (s_meta.left_guessed) s_meta.reps_left = LEFT_UNKNOWN;
     workout_log_finished();
@@ -194,6 +196,7 @@ static void edited(void) {
 static int32_t clamp(int32_t value, int32_t max) { return value < 0 ? 0 : value > max ? max : value; }
 
 int workout_most_reps(const SetInfo *set) {
+  if (set->climb == YOGA) return YOGA_MINUTES;
   return set->climb == CLIMB_BOULDER ? BOULDER_GRADES - 1 : set->climb == CLIMB_ROPE ? ROPE_GRADES - 1 : 999;
 }
 
@@ -266,7 +269,7 @@ static int guess_reps_left(void) {
 
 void workout_ask_reps_left(void) {
   s_meta.asking_left = s_meta.left_guessed = true;
-  s_meta.reps_left = s_sets[0].climb ? EFFORT_HARD : guess_reps_left();
+  s_meta.reps_left = s_sets[0].climb == YOGA ? YOGA_MODERATE : s_sets[0].climb ? EFFORT_HARD : guess_reps_left();
   save_meta();
 }
 
@@ -275,7 +278,7 @@ int workout_reps_left(void) { return s_meta.reps_left; }
 
 void workout_set_reps_left(int left) {
   s_meta.left_guessed = false;
-  s_meta.reps_left = clamp(left, s_sets[0].climb ? EFFORT_COUNT - 1 : LEFT_MAX);
+  s_meta.reps_left = clamp(left, s_sets[0].climb == YOGA ? YOGA_COUNT - 1 : s_sets[0].climb ? EFFORT_COUNT - 1 : LEFT_MAX);
   save_meta();
 }
 
@@ -308,8 +311,8 @@ void workout_log_finished(void) {
   SetInfo done = s_sets[0];
   drop_first_set();
   bool more = false;
-  for (int i = 0; i < s_meta.set_count; i++) more = more || (s_sets[i].climb && strcmp(s_sets[i].name, done.name) == 0);
-  if (done.climb && !more) {
+  for (int i = 0; i < s_meta.set_count; i++) more = more || (is_climb(&s_sets[i]) && strcmp(s_sets[i].name, done.name) == 0);
+  if (is_climb(&done) && !more) {
     SetInfo next = done;
     next_id(done.set_id, next.set_id);
     next.reps = event->reps_done;

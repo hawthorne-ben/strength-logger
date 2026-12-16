@@ -63,9 +63,9 @@ class SportsTest {
         assertArrayEquals(doubleArrayOf(22.5, 31.5, 42.75), Effort.entries.map { own(typed(0, 45, it)).single().load() }.toDoubleArray(), 0.001)
         val known = ExerciseLibrary.builtIn.associateBy { it.name.lowercase() }
         fun set(name: String) = lift(1, name).load(known) / 3
-        for (name in listOf("Back Squat", "Romanian Deadlift", "Leg Press", "Split Squat", "Deadlift", "Pull-Up", "Back Extension")) assertEquals(name, 5.5, set(name), 0.0)
-        for (name in listOf("Bench Press", "Barbell Row", "Lat Pulldown", "Overhead Press")) assertEquals(name, 3.0, set(name), 0.0)
-        for (name in listOf("Barbell Curl", "Lateral Raise", "Dumbbell Fly", "Leg Extension", "Standing Calf Raise", "Crunch")) assertEquals(name, 1.5, set(name), 0.0)
+        for ((name, load) in listOf("Leg Press" to 5.9, "Back Squat" to 5.7, "Deadlift" to 5.4, "Leg Extension" to 4.4, "Back Extension" to 3.7,
+            "Lying Leg Curl" to 2.9, "Seated Cable Row" to 2.9, "Lat Pulldown" to 2.7, "Bench Press" to 2.4, "Barbell Curl" to 1.7, "Tibialis Raise" to 1.2,
+            "Something Else" to 1.4)) assertEquals(name, load, set(name), 0.06)
         assertEquals(20.0, climbed(1, 5).load(known), 0.0)
     }
 
@@ -160,7 +160,7 @@ class SportsTest {
         assertEquals("without other sports it says what it always did", "Upper", plan(past, emptyList(), upper, sports = Sports()).first.name)
         val heavy = plan(listOf(lift(5, "Bench Press")), listOf(ride(1, 240, 300.0, 2300.0)), upper)
         assertEquals("Upper" to "Easy or rest", heavy.first.name to heavy.second.name)
-        assertTrue((heavy.second as Proposal.Rest).heavy)
+        assertTrue((heavy.second as Proposal.Rest).why == RestBecause.Load)
     }
 
     @Test fun easyAfterHard() {
@@ -170,6 +170,39 @@ class SportsTest {
         assertNull("a while ago", easy(ride(3, 60, watts = 230)))
         assertEquals(EasyBecause.LastRides, easy(ride(3, 60, watts = 200), ride(7, 60, watts = 200), ride(9, 60, watts = 230)))
         assertNull(easy(ride(3, 60, watts = 200), ride(7, 60, watts = 150), ride(9, 60, watts = 230)))
+        assertEquals("without watts, by how big it was", EasyBecause.BigRide, easy(ride(2, 150, 400.0)))
+        assertNull(easy(ride(2, 60)))
+    }
+
+    @Test fun ridesWithoutPowerGoBySize() {
+        fun effort(min: Int, up: Double = 0.0, kj: Double? = null, watts: Int? = null, ftp: Int? = 250) = ride(1, min, up, kj, watts = watts).effort(ftp)
+        assertEquals(Effort.Easy, effort(60))
+        assertEquals(Effort.Moderate, effort(90, 300.0))
+        assertEquals(Effort.Hard, effort(120, 700.0))
+        assertEquals("the work says more than the time", Effort.Hard, effort(60, kj = 1200.0))
+        assertEquals("power wins", Effort.Easy, effort(180, 700.0, 1400.0, watts = 150))
+        assertEquals("no FTP", Effort.Hard, effort(180, 700.0, 1400.0, watts = 150, ftp = null))
+        assertNull(ride(1, 60, sport = "Run").effort(250))
+    }
+
+    @Test fun loadOfEveryDayWithItsAverage() {
+        val days = loadDays((0..9).associate { today.minusDays(it.toLong()) to if (it == 0) 70.0 else 7.0 }, today)
+        assertEquals(10, days.size)
+        assertEquals(today, days.last().date)
+        assertEquals(16.0, days.last().average!!, 0.001)
+        assertEquals("needs seven days", List(6) { null }, days.take(6).map { it.average })
+        assertEquals(7.0, days[6].average!!, 0.001)
+        assertEquals("today only counts once there is something", today.minusDays(1), loadDays(mapOf(today.minusDays(100) to 5.0), today).last().date)
+        assertEquals(84, loadDays(mapOf(today.minusDays(100) to 5.0), today).size)
+        assertTrue(loadDays(emptyMap(), today).isEmpty())
+    }
+
+    @Test fun saysWhyItIsHeavy() {
+        fun load(vararg done: Activity) = Stats().load(done.toList(), ExerciseLibrary.builtIn, null, today, utc)
+        assertEquals(168.0, load(ride(1, 240, 2000.0)).huge!!, 0.1)
+        assertNull("two big days", load(ride(1, 150, 600.0), ride(2, 150, 600.0)).huge)
+        assertEquals(today.plusDays(13), load(ride(1, 60)).knownFrom)
+        assertNull(load().knownFrom)
     }
 
     /** Doing what it says each day for 12 weeks. Every ride is a hilly one unless it says easy. */

@@ -15,15 +15,15 @@ data class Sports(
 )
 
 /** The sports you can set a goal for, and what that is called. */
-val SPORTS = mapOf(Kind.Ride to "Riding", Kind.Climb to "Climbing", Kind.Run to "Running", Kind.Hike to "Hiking")
+val SPORTS = mapOf(Kind.Ride to "Riding", Kind.Climb to "Climbing", Kind.Run to "Running", Kind.Hike to "Hiking", Kind.Yoga to "Yoga")
 
 /** Counted in times, where the others are in hours. */
-val Kind.byTimes get() = this == Kind.Climb
+val Kind.byTimes get() = this == Kind.Climb || this == Kind.Yoga
 
 /** What to start from when you set a goal. */
 fun usualGoal(sport: Kind) = when (sport) {
     Kind.Ride -> SportGoal(sport, 4.0, 4)
-    Kind.Climb -> SportGoal(sport, 1.0, 7)
+    Kind.Climb, Kind.Yoga -> SportGoal(sport, 1.0, 7)
     else -> SportGoal(sport, 2.0, 7)
 }
 
@@ -64,8 +64,16 @@ val Activity.canBeCommute get() = !indoor && sport in setOf("Ride", "GravelRide"
 /** Whether it counts as having done that sport. */
 val Activity.isTraining get() = !isCommute && kind != Kind.Walk
 
-/** How hard it was, if you said so or there are watts to go by. */
-fun Activity.effort(ftp: Int?): Effort? = logged?.effort ?: if (ftp == null || watts == null || kind != Kind.Ride) null else when (watts / ftp.toDouble()) {
+/** Whether [effort] knows how hard it was, and not only how big. */
+fun Activity.knowsEffort(ftp: Int?) = logged != null || ftp != null && watts != null
+
+private const val BIG_RIDE = 60.0
+private const val SMALL_RIDE = 35.0
+
+/** How hard a ride was, if you said so or there are watts to go by. Otherwise by how big it was, from its work or its time and climbing. */
+fun Activity.effort(ftp: Int?): Effort? = logged?.effort ?: if (kind != Kind.Ride) null else if (ftp == null || watts == null) load(ftp).let {
+    if (it >= BIG_RIDE) Effort.Hard else if (it >= SMALL_RIDE) Effort.Moderate else Effort.Easy
+} else when (watts / ftp.toDouble()) {
     in 0.0..<0.75 -> Effort.Easy
     in 0.75..<0.85 -> Effort.Moderate
     else -> Effort.Hard
@@ -105,7 +113,10 @@ fun Activity.strainOn(day: LocalDate, zone: ZoneId = ZoneId.systemDefault()): Se
 fun amountOf(sport: Kind, sessions: List<PastSession>, activities: List<Activity>, from: LocalDate, to: LocalDate, zone: ZoneId = ZoneId.systemDefault()): Double {
     val done = activities.filter { it.kind == sport && it.date(zone) in from..to }
     if (!sport.byTimes) return done.sumOf { it.movingSec } / 3600.0
-    return done.size.toDouble() + sessions.count { it.session.day(zone) in from..to && it.isClimbing }
+    return done.size.toDouble() + sessions.count { it.session.day(zone) in from..to && it.had(sport) }
 }
 
 val PastSession.isClimbing get() = sets.any { it.isClimb && it.done }
+
+/** Whether that was part of this workout. */
+fun PastSession.had(sport: Kind) = when (sport) { Kind.Climb -> isClimbing; Kind.Yoga -> isYoga; else -> false }

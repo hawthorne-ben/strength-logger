@@ -68,6 +68,7 @@ fun LazyListScope.exerciseSets(
     val id = group.first().groupId
     val name = group.first().exercise
     val climbs = group.first().isClimb
+    val yoga = group.first().isYoga
 
     item(key = "gap-$id") { Spacer(Modifier.height(20.dp)) }
     stickyHeader(key = "head-$id") {
@@ -90,11 +91,11 @@ fun LazyListScope.exerciseSets(
                     "Move up" to { edit { it.withExerciseMoved(id, -1) } },
                     "Move down" to { edit { it.withExerciseMoved(id, 1) } },
                     "Swap exercise" to onSwap,
-                    (if (group.any { it.done }) (if (climbs) "No more climbs" else "Skip remaining sets") else "Remove exercise") to
+                    (if (group.any { it.done }) (if (climbs) "No more climbs" else if (yoga) "Skip what's left" else "Skip remaining sets") else "Remove exercise") to
                         { edit { it.withoutExercise(id) } },
                 )
             }
-            if (!climbs) Row(Modifier.padding(start = MARGIN, end = MARGIN - TICK_INSET, bottom = 6.dp)) {
+            if (!climbs && !yoga) Row(Modifier.padding(start = MARGIN, end = MARGIN - TICK_INSET, bottom = 6.dp)) {
                 ColumnLabel("Set", Modifier.width(LABEL_WIDTH), TextAlign.Start)
                 ColumnLabel("Last time", Modifier.weight(1f), TextAlign.Start)
                 ColumnLabel("lb", Modifier.width(WEIGHT_WIDTH))
@@ -111,6 +112,7 @@ fun LazyListScope.exerciseSets(
             if (set.id == group.first().id && timings[set.id]?.restSec != null) Spacer(Modifier.height(8.dp))
             RestRule(timings[set.id]?.restSec)
             if (climbs) ClimbRow(set, group, set.id == next, edit, onToggle)
+            else if (yoga) YogaRow(set, set.id == next, edit, onToggle)
             else SetRow(set, group, stats.previous(set, group), set.id == next, edit, onToggle)
         }
     }
@@ -118,7 +120,7 @@ fun LazyListScope.exerciseSets(
         Column(Modifier.animateItem().background(colors.surface)) {  // covers a new set until it has made room for it
             Rule(Modifier.padding(horizontal = MARGIN))
             advice()
-            Row(Modifier.padding(end = MARGIN), verticalAlignment = Alignment.CenterVertically) {
+            if (!yoga) Row(Modifier.padding(end = MARGIN), verticalAlignment = Alignment.CenterVertically) {
                 Note(if (climbs) "Add climb" else "Add set", Modifier.clickable(role = Role.Button) { edit { it.withSetAdded(id) } }.weight(1f).padding(horizontal = MARGIN, vertical = 14.dp))
                 if (onToggle != null) remember(stats, group) { stats.target(group) }?.let { TargetText(it) }
             }
@@ -285,7 +287,7 @@ fun Tick(done: Boolean, isNext: Boolean, description: String, onClick: () -> Uni
 
 /** Selects everything on tap, so typing replaces the number. Saves when you leave it. */
 @Composable
-private fun NumberCell(
+internal fun NumberCell(
     value: String, description: String, keyboard: KeyboardType, width: Dp, ink: Color, underlined: Boolean,
     onSave: (String) -> Unit,
 ) {

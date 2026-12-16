@@ -44,7 +44,8 @@ object Climbing {
 }
 
 val SessionSet.isClimb get() = grade != null
-fun List<SessionSet>.lifting() = filter { !it.isClimb }
+val SessionSet.isLift get() = !isClimb && !isYoga
+fun List<SessionSet>.lifting() = filter { it.isLift }
 fun List<SessionSet>.climbing() = filter { it.isClimb }
 
 /** Without the climb that is always waiting after the last one. */
@@ -97,7 +98,7 @@ fun List<SessionSet>.withEffort(setId: String, effort: ClimbEffort, progress: In
  */
 fun List<SessionSet>.forTemplate(before: List<SessionSet> = emptyList()): List<SessionSet> = groups().flatMap { group ->
     val planned = before.filter { it.isClimb && it.exercise == group.first().exercise }
-    if (planned.isEmpty()) group.map { it.copy(climbEffort = null, climbProgressPct = null) } else planned.map { it.copy(id = newId(), groupId = group.first().groupId) }
+    if (planned.isEmpty()) group.map { it.copy(climbEffort = null, climbProgressPct = null, effort = null) } else planned.map { it.copy(id = newId(), groupId = group.first().groupId) }
 }
 
 /** The sends of each grade in the last [SEND_DAYS] days, the highest first. */

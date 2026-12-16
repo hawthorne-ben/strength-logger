@@ -103,11 +103,11 @@ fun SetBar(
     }
 }
 
-private fun SessionSet.called(action: String) = if (isClimb) "$action climb" else "$action set"
+private fun SessionSet.called(action: String) = if (isYoga) "$action yoga" else if (isClimb) "$action climb" else "$action set"
 
 private fun ActiveWorkout.describe(set: SessionSet): String {
     val group = sets.filter { it.groupId == set.groupId }
-    return "${set.exercise}, " + if (set.isClimb) set.grade else if (set.warmup) "warm-up" else "set ${group.setLabel(set)}"
+    return "${set.exercise}, " + if (set.isYoga) set.minutesLabel else if (set.isClimb) set.grade else if (set.warmup) "warm-up" else "set ${group.setLabel(set)}"
 }
 
 @Composable

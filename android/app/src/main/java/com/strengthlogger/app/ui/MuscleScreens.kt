@@ -105,6 +105,7 @@ private fun Week.shares(measure: Measure, exercises: List<Exercise>): Map<String
     Measure.Sets -> sessions.credits(exercises).mapValues { (_, from) -> from.mapValues { it.value.hard } }
     Measure.Hours -> sessions.timeByExercise().mapValues { it.value / 3600 }.byMuscle(exercises)
     Measure.Volume -> sessions.volumeByExercise().byMuscle(exercises)
+    Measure.Load -> emptyMap()  // not all of it is from lifting
 }
 
 /** Where the line for hard sets ends. */
@@ -166,6 +167,7 @@ fun MuscleScreen(
                     Measure.Sets -> "hard sets"
                     Measure.Hours -> "lifting and rest"
                     Measure.Volume -> "volume"
+                    Measure.Load -> "load"
                 } + if (week == weeks.last()) " $period" else ", $period",
             )
             if (sets && total > 0) Note("${if (heavy > 0) setCount(heavy) else "None"} of them heavy", Modifier.padding(horizontal = MARGIN), type.bodyLarge)
@@ -299,7 +301,7 @@ fun SharesScreen(exercise: Exercise?, changed: Boolean, nav: Navigator, onEachSi
             }
         }
         if (changed) item { ActionRow("Undo my changes") { onChange(null) } }
-        if (exercise.name !in Climbing.exercises) item {
+        if (exercise.name !in Climbing.exercises && exercise.name != Yoga.NAME) item {
             Spacer(Modifier.height(24.dp))
             LineItem("Reps are per side") {
                 Box(Modifier.offset(x = TICK_INSET)) {

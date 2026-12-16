@@ -177,6 +177,19 @@ class MigrationTest {
         db.close()
     }
 
+    @Test fun version11GetsYogaAndSleep() = runBlocking {
+        helper.createDatabase("m11.db", 11).use {
+            it.execSQL("INSERT INTO Session (id, name, startedAt, finishedAt) VALUES ('s', 'Push', 1000, 2000)")
+            it.execSQL("INSERT INTO SessionSet (id, sessionId, groupId, position, exercise, reps, weightLb, completedAt, removed) VALUES ('a', 's', 'g', 0, 'Bench Press', 8, 135.0, 1100, 0)")
+        }
+        helper.runMigrationsAndValidate("m11.db", 12, true, AppDatabase.MIGRATION_11_12).close()
+        val db = open("m11.db")
+        val repo = WorkoutRepository(db)
+        assertEquals(1080.0, repo.stats.first().sessions.single().volumeLb, 0.0)
+        assertEquals(emptyList<SleepNight>(), repo.sleep.first().nights)
+        db.close()
+    }
+
     /** Give it a copy of a real database: REAL_DB=/path/to/strength.db */
     @Test fun realDatabase() = runBlocking {
         val source = System.getenv("REAL_DB")?.let(::File)

@@ -76,7 +76,7 @@ def push(sets, headline="", detail="", at=None, rest_start=0, target=0, started=
         msg.update({SET_ID + i: ("str", sid), NAME + i: ("str", name), LABEL + i: ("str", label),
                     WEIGHT + i: ("i32", round(weight * 100)), REPS + i: ("i32", reps), REST + i: ("u16", rest),
                     BEST + i: ("i32", round(best * 100) if weight else -best),
-                    CLIMB + i: ("u8", climb if label.startswith("Climb") else 0)})
+                    CLIMB + i: ("u8", climb if label.startswith(("Climb", "Practice")) else 0)})
     if not sets:
         msg.update({NAME: ("str", headline), TARGET: ("str", detail)})
     watch.send(msg)
@@ -394,6 +394,21 @@ if wanted("climb"):
     d = climb("Lead Climbing", 24); push([d], climb=2); shot("61_highest"); press("up"); tap("up"); sleep(0.5); press()
     press(); hold("select"); press(); check("5.14d is the highest", done(d[0])[REPS_DONE] == 24); ack(d[0])
     push([climb("Top Rope", 0)], climb=2); shot("62_lowest"); push([climb("Top Rope", 12)], climb=2); press("up"); shot("63_rope_grade"); press()
+
+if wanted("yoga"):
+    y, lift = (str(uuid.uuid4()), "Yoga", "Practice", 0, 45, 60), make("Pull-Up", 1, 2, 0, 8, 60)
+    push([y], climb=3, started=now() - 4000, workout=now() - 4000); inbox.clear(); shot("64_yoga")
+    hold("select"); shot("65_moderate"); press("up"); shot("66_easy")
+    for _ in range(3): tap("down"); sleep(0.2)
+    shot("67_hard"); press()
+    check("one question after yoga, with a list that ends", done(y[0])[LEFT] == 2 and done(y[0])[TS] - done(y[0])[STARTED] >= 4000)
+    shot("68_yoga_sent"); ack(y[0]); sleep(1)
+    push([], "65 min, hard", "", rest_start=now(), workout=now() - 4000); shot("69_yoga_done")
+    z = (str(uuid.uuid4()), "Yoga", "Practice", 0, 45, 60)
+    push([z, lift], climb=3); inbox.clear(); press("up"); tap("up"); sleep(0.5); press(); shot("6a_yoga_waiting")
+    check("the minutes change by five", edits()[-1] == (z[0], 0, 50)); ack_edit(z[0], 0, 50)
+    press(); hold("select"); press(); check("without more, it is moderate, and no other practice follows", done(z[0])[LEFT] == 1); shot("6b_after_yoga")
+    ack(z[0])
 
 # What follows needs a watch that can lose its phone, crash or be picked apart.
 
