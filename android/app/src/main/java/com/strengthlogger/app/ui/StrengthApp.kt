@@ -167,11 +167,11 @@ fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, 
                         "bodyweight" -> BodyweightScreen(stats.body, nav, repository, write)
                         "connections" -> ConnectionsScreen(connections, sync, health, { TemplateFile.write(templates, custom) }, nav)
                         else -> {
-                            val each = rememberSaveableStateHolder()
+                            // Nothing keeps the place in a tab you leave for another, so each opens at its top.
                             AnimatedContent(
                                 tab, transitionSpec = { (fadeIn(tween(Motion.QUICK)) togetherWith ExitTransition.KeepUntilTransitionsFinished) using null }, label = "tab",
                             ) { shown ->
-                                each.SaveableStateProvider(shown.name) { Box(Modifier.fillMaxSize().background(colors.surface)) {
+                                Box(Modifier.fillMaxSize().background(colors.surface)) {
                                     when (shown) {
                                         Tab.Today -> TodayScreen(templates, stats, exercises, goals, active != null, start, nav, repository, write, activities, sports, sleep,
                                             strava.busy, strava.problem, if (connections.strava.connected || resting?.connected == true) ({ sync.refreshNow(); scope.launch { health?.refresh() }; Unit }) else null)
@@ -179,7 +179,7 @@ fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, 
                                             { ride, commute -> write { repository.setCommute(ride.id, commute) } }) { write { repository.deleteCardio(it.id) } }
                                         Tab.Lifts -> LiftsScreen(stats, exercises, templates, nav)
                                     }
-                                } }
+                                }
                             }
                         }
                     } }

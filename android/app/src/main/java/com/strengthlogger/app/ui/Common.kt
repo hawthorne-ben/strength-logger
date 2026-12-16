@@ -54,6 +54,8 @@ fun Note(text: String, modifier: Modifier = Modifier, style: TextStyle = type.bo
 /** Line drawings on a 24-unit grid, as pairs of points. */
 enum class Glyph(vararg val lines: Float) {
     Back(20f, 12f, 4f, 12f, 4f, 12f, 11f, 5f, 4f, 12f, 11f, 19f),
+    Earlier(15f, 6f, 9f, 12f, 9f, 12f, 15f, 18f),
+    Later(9f, 6f, 15f, 12f, 15f, 12f, 9f, 18f),
     Down(5f, 9f, 12f, 16f, 12f, 16f, 19f, 9f),
     Clear(6f, 6f, 18f, 18f, 18f, 6f, 6f, 18f),
     Check(4f, 13f, 9f, 18f, 9f, 18f, 20f, 6f),

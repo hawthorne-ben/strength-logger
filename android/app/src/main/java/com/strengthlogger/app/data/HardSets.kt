@@ -114,6 +114,13 @@ enum class Goal(val label: String, val hard: IntRange, val heavy: IntRange? = nu
     fun reached(credit: Credit) = credit.hard >= hard.first && (heavy == null || credit.heavy >= heavy.first)
 }
 
+/**
+ * The hard sets of all muscles with a goal together, and what they add up to. More than a muscle needs doesn't
+ * count, so that a lot for the chest can't make up for nothing for the legs. Null without goals.
+ */
+fun Map<String, Goal>.progress(credits: Map<String, Map<String, Credit>>): Pair<Double, Int>? =
+    if (isEmpty()) null else entries.sumOf { (muscle, goal) -> minOf(credits[muscle].total().hard, goal.hard.first.toDouble()) } to values.sumOf { it.hard.first }
+
 /** Muscles that missed their goal in the last seven days and the seven before. Says nothing until there are two weeks to judge. */
 fun Stats.neglected(
     goals: Map<String, Goal>, exercises: List<Exercise>, today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault(),

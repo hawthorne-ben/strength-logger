@@ -33,13 +33,13 @@ fun SleepState.line(): String? = if (level < SleepLevel.Short) null else listOfN
     if (debtIsHigh) "${slept(debt)} of sleep debt" else null,
 ).joinToString(", ")
 
-/** The average of the week, and for this one what is still to make up for. */
+/** The average of the week, and what was still to make up for at the end of it. */
 @Composable
-fun SleepRows(week: Week, sleep: SleepLog, current: Boolean, nav: Navigator) {
+fun SleepRows(week: Week, sleep: SleepLog, nav: Navigator) {
     val average = sleep.average(week.start, week.start.plusDays(6))
-    val state = if (current) sleep.on(week.start.plusDays(6)) else null
+    val state = sleep.on(week.start.plusDays(6))
     if (average == null && state == null) return
-    Column(Modifier.fillMaxWidth().clickable { nav.open("sleep") }.padding(start = MARGIN, end = MARGIN, bottom = 16.dp)) {
+    Column(Modifier.fillMaxWidth().clickable { nav.open("sleep") }.padding(horizontal = MARGIN)) {
         @Composable
         fun line(name: String, value: String, after: String, high: Boolean) = Row(Modifier.heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(name, Modifier.weight(1f), style = type.bodyLarge)

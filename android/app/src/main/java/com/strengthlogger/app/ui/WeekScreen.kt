@@ -12,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
@@ -19,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -27,6 +29,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
@@ -39,6 +42,7 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import com.strengthlogger.app.data.*
 import com.strengthlogger.app.sync.ConnectionsState
@@ -49,8 +53,8 @@ import com.strengthlogger.app.watch.WatchProtocol
 const val WEEKS = 12
 
 /**
- * Whether you are doing enough: the last twelve weeks, what each muscle got, and what you did that
- * week, here and on Strava. Pulling down runs [onRefresh], if there is something to ask.
+ * Whether you are doing enough. First what there was of each sport in a week next to its goal, and what it
+ * took out of you. Then twelve weeks, what each muscle got, and everything you did that week, here and on Strava. Pulling down runs [onRefresh], if there is something to ask.
  */
 @Composable
 fun WeekScreen(
@@ -72,31 +76,50 @@ private fun WeekPage(
         val loads = stats.loadByDay(activities, exercises, sports.ftp)
         stats.weeks(WEEKS, today).map { week -> week.copy(load = (0L..6L).sumOf { loads[week.start.plusDays(it)] ?: 0.0 }) }
     }
+    // The week the page is about, and the one read in the chart, which changes nothing above it.
     var picked by rememberSaveable(stats, today) { mutableIntStateOf(weeks.lastIndex) }
-    var measure by rememberSaveable { mutableStateOf(Measure.Sets) }
+    var read by rememberSaveable(stats, today) { mutableIntStateOf(weeks.lastIndex) }
+    var measure by rememberSaveable { mutableStateOf(Measure.Load) }
+    val list = rememberLazyListState()
+    // What was above comes down into the place of what folds, so that "Show less" stays under your finger.
+    val onFold = { height: Int -> list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset - height) }
+    val scope = rememberCoroutineScope()
+    val show = { one: Int -> picked = one; read = one }
     val week = weeks[picked]
-    Page("Week") {
+    val current = picked == weeks.lastIndex
+    fun during(one: Week) = activities.filter { it.date() in one.start..one.start.plusDays(6) }
+    Page("Week", state = list) {
         if (problem != null) item { Text(problem, Modifier.padding(start = MARGIN, end = MARGIN, bottom = 16.dp), style = type.bodyLarge) }
         if (stats.sessions.isEmpty() && activities.isEmpty()) {
             item { Note("Finished workouts show up here.", Modifier.padding(horizontal = MARGIN), type.bodyLarge) }
             item { LogCardioRow(nav) }
             return@Page
         }
-        val others = activities.filter { it.date() in week.start..week.start.plusDays(6) }
+        val others = during(week)
         item(key = "days") {
             val kinds = remember(week, others) { week.kinds(others) }
-            Row(Modifier.padding(horizontal = MARGIN), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Note(if (picked == weeks.lastIndex) "Last 7 days" else week.text())
-                if (activities.isNotEmpty()) Legend(kinds.values.flatten().distinct().sorted(), Modifier.weight(1f))
+            Row(Modifier.padding(horizontal = MARGIN), verticalAlignment = Alignment.CenterVertically) {
+                WeekPicker(if (current) "Last 7 days" else week.text(), { show(picked - 1) }.takeIf { picked > 0 }, { show(picked + 1) }.takeIf { !current })
+                Legend(kinds.values.flatten().distinct().sorted(), Modifier.weight(1f))
             }
-            if (activities.isNotEmpty()) DayStrip(week, kinds)
-            SportRows(week, stats, activities, exercises, sports, showLoad = picked == weeks.lastIndex, nav)
-            SleepRows(week, sleep, picked == weeks.lastIndex, nav)
+            DayStrip(week, kinds)
+            SportRows(week, activities, exercises, goals, sports, nav)
         }
-        if (stats.sessions.isNotEmpty()) {
-            item(key = "stats") { WeeklyStats(weeks, picked, measure, { measure = it }) { picked = it } }
-            item(key = "muscles") { if (measure == Measure.Load) SportLedger(week, others, exercises, sports, nav) else MuscleLedger(week, measure, stats, exercises, goals, nav) }
+        item(key = "load") {
+            if (sleep.average(week.start, week.start.plusDays(6)) == null) Spacer(Modifier.height(16.dp)) else SectionLabel("Load and sleep")
+            LoadRow(week, weeks.maxOf { it.load }, stats, activities, exercises, sports, current, nav)
+            SleepRows(week, sleep, nav)
         }
+        if (stats.sessions.isNotEmpty()) item(key = "stats") {
+            val one = weeks[read]
+            WeeklyStats(weeks, read, measure, { measure = it }, { read = it }, if (read == picked) null else ({ show(read); scope.launch { list.animateScrollToItem(0) } }))
+            when (measure) {
+                Measure.Sets -> {}  // for this week they are below
+                Measure.Load -> SportLedger(one, during(one), exercises, sports, nav)
+                else -> MuscleLedger(one, measure, stats, exercises, goals, nav, onFold)
+            }
+        }
+        if (stats.sessions.isNotEmpty()) item(key = "muscles") { MuscleLedger(week, Measure.Sets, stats, exercises, goals, nav, onFold) }
         item { SectionLabel(if (activities.isEmpty()) "Workouts" else "Activities") }
         if (week.sessions.isEmpty() && others.isEmpty()) {
             item { Note("None in these 7 days.", Modifier.padding(start = MARGIN, end = MARGIN, bottom = 16.dp), type.bodyLarge) }
@@ -144,10 +167,10 @@ fun LogScreen(stats: Stats, nav: Navigator) {
 }
 
 enum class Measure(val label: String, val of: (Week) -> Double, val text: (Double) -> String, val axis: (Double) -> String) {
+    Load("Load", { it.load }, { "${it.roundToInt()}" }, { "${it.roundToInt()}" }),
     Sets("Hard sets", { it.hardSets.toDouble() }, { "${it.toInt()}" }, { "${it.toInt()}" }),
     Hours("Time", { it.minutes / 60.0 }, { minutesText((it * 60).roundToInt()) }, { "${"%.1f".format(it).shorter()}h" }),
     Volume("Volume", { it.volumeLb }, WatchProtocol::formatVolume, { if (it < 1000) "${it.toInt()}" else "%.1f".format(it / 1000).shorter() + "k" }),
-    Load("Load", { it.load }, { "${it.roundToInt()}" }, { "${it.roundToInt()}" }),
 }
 
 private fun String.shorter() = if ('.' in this) trimEnd('0').trimEnd('.') else this
@@ -155,11 +178,31 @@ private fun String.shorter() = if ('.' in this) trimEnd('0').trimEnd('.') else t
 /** "205 × 8", "12" without weight, or "V4". */
 private fun shortSet(set: SessionSet) = if (set.isYoga) listOf(set).yogaText() ?: set.minutesLabel else if (set.isClimb) listOfNotNull(set.grade, set.effortText()).joinToString(" ") else if (set.weightLb > 0) "${WatchProtocol.formatWeight(set.weightLb)} × ${set.reps}" else "${set.reps}"
 
-/** Twelve times seven days in bars, up to today. Touch one to read it, and a figure to chart it instead. */
+/** Which seven days the page is about. The arrows stay where they are whatever it says. */
 @Composable
-private fun WeeklyStats(weeks: List<Week>, picked: Int, measure: Measure, onMeasure: (Measure) -> Unit, onPick: (Int) -> Unit) {
+private fun WeekPicker(text: String, onEarlier: (() -> Unit)?, onLater: (() -> Unit)?) {
+    @Composable
+    fun arrow(glyph: Glyph, what: String, go: (() -> Unit)?) = Box(
+        Modifier.size(38.dp, 44.dp).clickable(go != null, role = Role.Button) { go?.invoke() }.semantics { contentDescription = what }.alpha(if (go == null) 0.25f else 1f),
+        contentAlignment = Alignment.Center,
+    ) { GlyphMark(glyph) }
+    Text(text, Modifier.width(122.dp), style = type.bodyLarge, maxLines = 1)
+    arrow(Glyph.Earlier, "Week before", onEarlier)
+    arrow(Glyph.Later, "Week after", onLater)
+}
+
+/** Twelve times seven days in bars, up to today. Tap one to read it, and a figure to chart it instead. [onShow] turns the page to the one being read. */
+@Composable
+private fun WeeklyStats(weeks: List<Week>, picked: Int, measure: Measure, onMeasure: (Measure) -> Unit, onPick: (Int) -> Unit, onShow: (() -> Unit)?) {
     val week = weeks[picked]
     Column {
+        Row(Modifier.fillMaxWidth().padding(start = MARGIN, end = MARGIN, top = 16.dp).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+            Note("Last $WEEKS weeks", Modifier.weight(1f))
+            if (onShow != null) Text(
+                "Show ${if (picked == weeks.lastIndex) "last 7 days" else week.text()}", Modifier.clickable(role = Role.Button, onClick = onShow).padding(vertical = 12.dp),
+                style = type.bodyMedium.copy(textDecoration = TextDecoration.Underline),
+            )
+        }
         Row(Modifier.fillMaxWidth().padding(horizontal = MARGIN).selectableGroup(), horizontalArrangement = Arrangement.SpaceBetween) {
             Measure.entries.forEach { m ->
                 val chosen = m == measure

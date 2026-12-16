@@ -19,6 +19,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -30,6 +31,7 @@ import java.time.ZoneId
 import kotlin.math.roundToInt
 
 private const val TOP = 3
+private const val TOP_SETS = 5
 
 /** "11.5", or "11" if it is whole. */
 fun setCount(count: Double): String = "%.1f".format(count).removeSuffix(".0")
@@ -39,11 +41,12 @@ private fun IntRange.text() = "$first–$last"
 private fun Goal.text() = if (heavy == null) "${hard.text()} hard sets" else "${hard.text()} hard sets, ${heavy.text()} of them heavy"
 
 /**
- * What each muscle got that week of the figure chosen above, most first. All but the top few are
- * folded away, with the goals and body weight. Goals are for hard sets, so they only show there.
+ * What each muscle got that week of one figure, most first. All but the top few are folded away. Goals are
+ * for hard sets, so they and body weight only show there, and the muscles furthest from theirs come first.
+ * [onFold] gets the height that is about to go.
  */
 @Composable
-fun MuscleLedger(week: Week, measure: Measure, stats: Stats, exercises: List<Exercise>, goals: Map<String, Goal>, nav: Navigator) {
+fun MuscleLedger(week: Week, measure: Measure, stats: Stats, exercises: List<Exercise>, goals: Map<String, Goal>, nav: Navigator, onFold: (Int) -> Unit) {
     val credits = remember(week, exercises) { week.sessions.credits(exercises) }
     val amounts = remember(week, measure, exercises) {
         when (measure) {
@@ -55,46 +58,58 @@ fun MuscleLedger(week: Week, measure: Measure, stats: Stats, exercises: List<Exe
         if (week.start.plusDays(6) == LocalDate.now()) stats.neglected(goals, exercises) else emptySet()
     }
     val sets = measure == Measure.Sets
-    val muscles = ExerciseLibrary.muscles.filter { it in amounts || sets && it in goals }.sortedByDescending { amounts[it] ?: 0.0 }
+    val muscles = ExerciseLibrary.muscles.filter { it in amounts || sets && it in goals }.sortedWith(compareBy<String> { muscle ->
+        val goal = if (sets) goals[muscle] else null
+        if (goal == null) 1.0 else minOf(1.0, (amounts[muscle] ?: 0.0) / goal.hard.first)
+    }.thenByDescending { it in goals && sets }.thenByDescending { amounts[it] ?: 0.0 })
     val most = amounts.values.maxOrNull() ?: 1.0
     var unfolded by rememberSaveable { mutableStateOf(false) }
-    Column {
-        if (muscles.isNotEmpty()) SectionLabel("${measure.label} by muscle")
-        (if (unfolded) muscles else muscles.take(TOP)).forEach { muscle ->
-            val amount = amounts[muscle] ?: 0.0
-            Row(
-                Modifier.fillMaxWidth().clickable { nav.open("muscle", "$muscle/$measure/${week.start}") }
-                    .padding(horizontal = MARGIN).heightIn(min = 44.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(muscle, Modifier.width(104.dp), style = type.bodyLarge, maxLines = 1)
-                if (sets) {
-                    val credit = credits[muscle].total()
-                    val goal = goals[muscle]
-                    BarLine(amount / MOST_SETS, Modifier.weight(1f), goal?.let { it.hard.first / MOST_SETS..it.hard.last / MOST_SETS })
-                    Column(Modifier.width(84.dp), horizontalAlignment = Alignment.End) {
-                        Row {
-                            Text(setCount(amount), style = type.titleMedium, color = if (muscle in neglected) attention else colors.onSurface)
-                            if (goal != null) Note(" / ${goal.hard.first}", style = type.titleMedium)
-                        }
-                        if (goal?.heavy != null) Note("${setCount(credit.heavy)} / ${goal.heavy.first} heavy", style = type.labelSmall)
+    var rowsPx by remember { mutableIntStateOf(0) }
+    var actionsPx by remember { mutableIntStateOf(0) }
+    val top = if (sets) TOP_SETS else TOP
+    @Composable
+    fun rows(some: List<String>) = some.forEach { muscle ->
+        val amount = amounts[muscle] ?: 0.0
+        Row(
+            Modifier.fillMaxWidth().clickable { nav.open("muscle", "$muscle/$measure/${week.start}") }
+                .padding(horizontal = MARGIN).heightIn(min = 44.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(muscle, Modifier.width(104.dp), style = type.bodyLarge, maxLines = 1)
+            if (sets) {
+                val credit = credits[muscle].total()
+                val goal = goals[muscle]
+                BarLine(amount / MOST_SETS, Modifier.weight(1f), goal?.let { it.hard.first / MOST_SETS..it.hard.last / MOST_SETS })
+                Column(Modifier.width(84.dp), horizontalAlignment = Alignment.End) {
+                    Row {
+                        Text(setCount(amount), style = type.titleMedium, color = if (muscle in neglected) attention else colors.onSurface)
+                        if (goal != null) Note(" / ${goal.hard.first}", style = type.titleMedium)
                     }
-                } else {
-                    BarLine(amount / most, Modifier.weight(1f))
-                    Text(measure.text(amount), Modifier.width(84.dp), style = type.titleMedium, textAlign = TextAlign.End, maxLines = 1)
+                    if (goal?.heavy != null) Note("${setCount(credit.heavy)} / ${goal.heavy.first} heavy", style = type.labelSmall)
                 }
+            } else {
+                BarLine(amount / most, Modifier.weight(1f))
+                Text(measure.text(amount), Modifier.width(84.dp), style = type.titleMedium, textAlign = TextAlign.End, maxLines = 1)
             }
         }
+    }
+    Column {
+        if (muscles.isNotEmpty()) SectionLabel("${measure.label} by muscle")
+        rows(muscles.take(top))
+        if (unfolded) Column(Modifier.onSizeChanged { rowsPx = it.height }) { rows(muscles.drop(top)) }
         Spacer(Modifier.height(8.dp))
         Rule(Modifier.padding(horizontal = MARGIN))
-        if (unfolded) {
+        if (unfolded && sets) Column(Modifier.onSizeChanged { actionsPx = it.height }) {
             ActionRow(if (goals.isEmpty()) "Set goals" else "All muscles and goals") { nav.open("goals") }
             Rule(Modifier.padding(horizontal = MARGIN))
             BodyweightRow(stats.body) { nav.open("bodyweight") }
         }
-        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { unfolded = !unfolded }.padding(horizontal = MARGIN, vertical = 16.dp)) {
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button) {
+            if (unfolded) onFold(rowsPx + if (sets) actionsPx else 0)
+            unfolded = !unfolded
+        }.padding(horizontal = MARGIN, vertical = 16.dp)) {
             Text(if (unfolded) "Show less" else "Show more", Modifier.weight(1f), style = type.labelLarge)
-            if (!unfolded && stats.body.isStale()) Text("weigh-in due", style = type.bodyMedium, color = attention)
+            if (sets && !unfolded && stats.body.isStale()) Text("weigh-in due", style = type.bodyMedium, color = attention)
         }
         Rule(Modifier.padding(horizontal = MARGIN))
     }

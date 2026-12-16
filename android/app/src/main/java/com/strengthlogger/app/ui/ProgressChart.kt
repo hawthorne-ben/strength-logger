@@ -3,6 +3,7 @@ package com.strengthlogger.app.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
@@ -15,6 +16,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -34,9 +37,19 @@ import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
+/** A tap picks, and so does dragging sideways. Scrolling past must not, so nothing happens until it's clear which it is. */
+private suspend fun PointerInputScope.pickByTouch(pick: (Float) -> Unit) = awaitEachGesture {
+    val down = awaitFirstDown()
+    val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+    if (drag != null) {
+        pick(drag.position.x)
+        horizontalDrag(drag.id) { pick(it.position.x); it.consume() }
+    } else if (currentEvent.changes.any { it.id == down.id && it.changedToUp() }) pick(down.position.x)
+}
+
 data class ProgressPoint(val at: Long, val value: Double, val detail: String)
 
-/** One line over time. Touch or drag to read a workout; the caption shows the latest otherwise. Without a [unit], the values themselves mean nothing and only the sets are named, unless [axis] says what they stand for. */
+/** One line over time. Tap or drag sideways to read a workout; the caption shows the latest otherwise. Without a [unit], the values themselves mean nothing and only the sets are named, unless [axis] says what they stand for. */
 @Composable
 fun ProgressChart(points: List<ProgressPoint>, unit: String?, axis: ((Double) -> String)? = unit?.let { { v -> "${v.toInt()}" } }) {
     var picked by remember(points) { mutableStateOf<Int?>(null) }
@@ -76,11 +89,7 @@ fun ProgressChart(points: List<ProgressPoint>, unit: String?, axis: ((Double) ->
                         val at = first + (x - left) / (size.width - left - right) * span
                         picked = points.indices.minByOrNull { abs(points[it].at - at) }
                     }
-                    awaitEachGesture {
-                        val down = awaitFirstDown()
-                        pick(down.position.x)
-                        horizontalDrag(down.id) { pick(it.position.x); it.consume() }
-                    }
+                    pickByTouch(::pick)
                 },
         ) {
             val left = margin.toPx()
@@ -121,7 +130,7 @@ fun ProgressChart(points: List<ProgressPoint>, unit: String?, axis: ((Double) ->
     }
 }
 
-/** Bars from zero, evenly spaced. Touch or drag to pick one. */
+/** Bars from zero, evenly spaced. Tap or drag sideways to pick one. */
 @Composable
 fun BarChart(
     values: List<Double>, picked: Int, onPick: (Int) -> Unit, axis: (Double) -> String,
@@ -147,11 +156,7 @@ fun BarChart(
             .pointerInput(values.size, margin) {
                 val left = margin
                 fun at(x: Float) = pick(((x - left) / (size.width - left) * values.size).toInt().coerceIn(values.indices))
-                awaitEachGesture {
-                    val down = awaitFirstDown()
-                    at(down.position.x)
-                    horizontalDrag(down.id) { at(it.position.x); it.consume() }
-                }
+                pickByTouch(::at)
             },
     ) {
         val left = margin
@@ -182,7 +187,7 @@ fun BarChart(
 }
 
 /**
- * Each day's load in faint bars and the average of seven days as a line over them. Touch or drag to read a
+ * Each day's load in faint bars and the average of seven days as a line over them. Tap or drag sideways to read a
  * day; the caption shows the latest otherwise. [lifting] is the first workout, as what came before lacks those.
  */
 @Composable
@@ -213,11 +218,7 @@ fun LoadChart(days: List<LoadDay>, lifting: LocalDate?) {
                 .semantics { contentDescription = "7-day average load, from ${days.firstNotNullOf { it.average }.roundToInt()} to ${days.last().average?.roundToInt()} a day" }
                 .pointerInput(days, margin) {
                     fun pick(x: Float) { picked = ((x - margin) / (size.width - margin) * days.size).toInt().coerceIn(days.indices) }
-                    awaitEachGesture {
-                        val down = awaitFirstDown()
-                        pick(down.position.x)
-                        horizontalDrag(down.id) { pick(it.position.x); it.consume() }
-                    }
+                    pickByTouch(::pick)
                 },
         ) {
             val top = 8.dp.toPx()

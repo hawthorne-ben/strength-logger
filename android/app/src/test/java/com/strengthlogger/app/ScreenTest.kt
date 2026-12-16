@@ -282,7 +282,7 @@ class ScreenTest {
             StrengthTheme { Surface { WeekScreen(stats, ExerciseLibrary.builtIn, emptyMap(), Navigator(remember { mutableStateListOf() }), activities, busy, null, onRefresh = { asked++; busy = true }) } }
         }
         picture("${look}_21_week")
-        ui.onNodeWithText("Climb").assertIsDisplayed()
+        ui.onAllNodesWithText("Climb").onFirst().assertIsDisplayed()
         val list = ui.onNode(hasScrollToNodeAction())
         list.performScrollToNode(hasText("E-mountain bike ride"))
         picture("${look}_21b_week")
@@ -332,7 +332,7 @@ class ScreenTest {
             val all = strava.filter { it.id !in gone }.withOwn(sports)
             StrengthTheme { Surface { key(shown) { when (shown) {
                 "today" -> TodayScreen(templates, stats, ExerciseLibrary.builtIn, emptyMap(), false, {}, nav, repo, writer, all, sports, onRefresh = { asked++ })
-                "week" -> WeekScreen(stats, ExerciseLibrary.builtIn, emptyMap(), nav, all, sports = sports, onCommute = { ride, commute -> writer { repo.setCommute(ride.id, commute) } }, onDelete = { writer { repo.deleteCardio(it.id) } })
+                "week" -> WeekScreen(stats, ExerciseLibrary.builtIn, mapOf("Chest" to com.strengthlogger.app.data.Goal.Size, "Lats" to com.strengthlogger.app.data.Goal.Maintain, "Quads" to com.strengthlogger.app.data.Goal.Size, "Triceps" to com.strengthlogger.app.data.Goal.Maintain), nav, all, sports = sports, onCommute = { ride, commute -> writer { repo.setCommute(ride.id, commute) } }, onDelete = { writer { repo.deleteCardio(it.id) } })
                 "sport" -> SportScreen(Kind.Ride, sports, nav, { writer { repo.setSportGoal(Kind.Ride, it) } }) { writer { repo.setFtp(it) } }
                 "load" -> LoadScreen(if (new) Stats(stats.sessions.take(1)) else stats, all, ExerciseLibrary.builtIn, sports, nav)
                 "goals" -> GoalsScreen(stats, ExerciseLibrary.builtIn, emptyMap(), sports, nav)
@@ -344,6 +344,7 @@ class ScreenTest {
         picture("${look}_30_today")
 
         shown = "week"
+        ui.onNodeWithText("Lifting").assertExists()
         picture("${look}_31_week")
         val list = ui.onNode(hasScrollToNodeAction())
         list.performScrollToNode(hasText("Count as training"))
@@ -352,10 +353,30 @@ class ScreenTest {
         ui.waitUntilDoesNotExist(hasText("Commute"), 5000)
         assertEquals(mapOf(2L to false), runBlocking { repo.sports.first().commutes })
 
-        list.performScrollToIndex(0)
+        list.performScrollToNode(hasText("Last 12 weeks"))
         ui.onNode(hasText("Load") and isSelectable()).performScrollTo().performClick()
         ui.waitUntilExactlyOneExists(hasText("Load by sport"), 5000)
         picture("${look}_31c_week")
+        // Scrolling over the chart picks nothing, also if it isn't quite straight.
+        val chart = ui.onNodeWithContentDescription("Load by week", substring = true)
+        val showWeek = hasText("Show ", substring = true) and !hasText("Show more")
+        fun scroll(up: Float) = chart.performTouchInput { down(Offset(width * 0.7f, height * 0.5f)); repeat(10) { moveBy(Offset(1f, up * 12f)) }; up() }
+        scroll(-1f); scroll(1f)
+        ui.waitForIdle()
+        ui.onNode(showWeek).assertDoesNotExist()
+        // A tap reads a week there, and the page stays with its own.
+        chart.performTouchInput { click(Offset(width * 0.87f, height * 0.5f)) }
+        ui.waitUntilExactlyOneExists(showWeek, 5000)
+        picture("${look}_31d_week")
+        ui.onNode(showWeek).performClick()
+        ui.waitUntilDoesNotExist(hasText("Last 7 days"), 5000)
+        ui.waitForIdle()
+        ui.onNodeWithText("7-day load").assertExists()
+        picture("${look}_31e_week")
+        ui.onNodeWithContentDescription("Week after").performClick()
+        ui.waitUntilExactlyOneExists(hasText("Last 7 days"), 5000)
+        ui.onNodeWithContentDescription("Week after").assertIsNotEnabled()
+        ui.onNodeWithContentDescription("Week before").assertIsEnabled()
 
         shown = "load"; picture("${look}_32_load")
         ui.onNodeWithText("Usually", substring = true).assertExists()
@@ -746,11 +767,12 @@ class ScreenTest {
         ui.onNodeWithContentDescription("Back").performClick()
         ui.onNodeWithText("Show less").performScrollTo().performClick()
         runBlocking { repo.setGoal("Quads", com.strengthlogger.app.data.Goal.Both); repo.setGoal("Triceps", com.strengthlogger.app.data.Goal.Size) }
-        ui.waitUntilExactlyOneExists(hasText(" / 10", substring = true), 5000)
-        ui.onNodeWithText("Quads").assertDoesNotExist()
+        ui.waitUntilAtLeastOneExists(hasText("Quads"), 5000)
+        ui.onNodeWithText("Quads").assertExists()  // nothing for it yet, so it leads
+        ui.onNode(hasScrollToNodeAction()).performScrollToIndex(0)
         picture("${look}_5d_history")
-        ui.onNodeWithText("Show more").performClick()
-        ui.waitUntilExactlyOneExists(hasText("Quads"), 5000)
+        ui.onNodeWithText("Show more").performScrollTo().performClick()
+        ui.waitUntilExactlyOneExists(hasText("Show less"), 5000)
         picture("${look}_5c_history")
         ui.onNodeWithText("Body weight").performScrollTo().performClick()
         ui.onNode(hasSetTextAction()).performTextInput("182.5")
@@ -759,9 +781,23 @@ class ScreenTest {
         picture("${look}_14_bodyweight")
         ui.onNodeWithContentDescription("Back").performClick()
         ui.waitUntilExactlyOneExists(hasText("182.5 lb, today"), 5000)  // still unfolded
-        ui.onNode(hasScrollToNodeAction()).performScrollToIndex(0)
-        ui.onNode(hasText("Time") and isSelectable()).performClick()
-        ui.onNodeWithContentDescription("Time by week", substring = true).performTouchInput { click(Offset(width * 0.75f, height * 0.5f)) }
+        // What was above comes down, and the button stays where it was pressed.
+        ui.onNodeWithText("Show less").performScrollTo()
+        val pressed = ui.onNodeWithText("Show less").getUnclippedBoundsInRoot().top
+        ui.onNodeWithText("Show less").performClick()
+        ui.waitUntilExactlyOneExists(hasText("Show more"), 5000)
+        assertEquals(pressed.value, ui.onNodeWithText("Show more").getUnclippedBoundsInRoot().top.value, 1f)
+        picture("${look}_5g_folded")
+        // Another tab and back: at the top again.
+        ui.onNodeWithText("Lifts").performClick()
+        ui.waitForIdle()
+        ui.onNodeWithText("Week").performClick()
+        ui.waitForIdle()
+        ui.onNodeWithText("Last 7 days").assertIsDisplayed()
+        ui.onNode(hasText("Load") and isSelectable()).assertIsSelected()
+        ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Last 12 weeks"))
+        ui.onNode(hasText("Time") and isSelectable()).performScrollTo().performClick()
+        ui.onNodeWithContentDescription("Time by week", substring = true).performScrollTo().performTouchInput { click(Offset(width * 0.75f, height * 0.5f)) }
         ui.waitForIdle()
         picture("${look}_5b_history")
         ui.onNodeWithText("Time by muscle").assertExists()
@@ -769,15 +805,14 @@ class ScreenTest {
         ui.waitUntilExactlyOneExists(hasText("Volume by muscle"), 5000)
         picture("${look}_5e_history")
         // A muscle opens with the same figure and week, and going back changes neither.
-        ui.onNodeWithText("Chest").performClick()
+        ui.onAllNodesWithText("Chest").onFirst().performScrollTo().performClick()
         ui.waitUntilExactlyOneExists(hasText("volume, ", substring = true), 5000)
         ui.onNodeWithText("Goal for 7 days").assertDoesNotExist()
         picture("${look}_12b_muscle")
         ui.onNodeWithContentDescription("Back").performClick()
         ui.waitUntilExactlyOneExists(hasText("Volume by muscle"), 5000)
-        ui.onNodeWithText("Last 7 days").assertDoesNotExist()
-        ui.onNode(hasText("Time") and isSelectable()).performClick()
-        ui.onNodeWithText("Triceps").performClick()
+        ui.onNode(hasText("Time") and isSelectable()).performScrollTo().performClick()
+        ui.onAllNodesWithText("Triceps").onFirst().performScrollTo().performClick()
         ui.waitUntilExactlyOneExists(hasText("lifting and rest, ", substring = true), 5000)
         picture("${look}_12c_muscle")
         ui.onNodeWithContentDescription("Back").performClick()

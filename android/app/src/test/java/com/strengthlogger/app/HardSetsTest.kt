@@ -172,4 +172,12 @@ class HardSetsTest {
         assertFalse(log.isStale(today.plusDays(30)))
         assertTrue(log.isStale(today.plusDays(31)))
     }
+
+    @Test fun extraForOneMuscleDoesNotHideAnother() {
+        fun got(hard: Double) = mapOf("x" to Credit(hard))
+        val goals = mapOf("Chest" to Goal.Maintain, "Quads" to Goal.Size)
+        assertEquals(4.0 to 14, goals.progress(mapOf("Chest" to got(12.0), "Lats" to got(5.0))))
+        assertEquals(6.5 to 14, goals.progress(mapOf("Chest" to got(3.0), "Quads" to got(3.5))))
+        assertNull(emptyMap<String, Goal>().progress(mapOf("Chest" to got(3.0))))
+    }
 }

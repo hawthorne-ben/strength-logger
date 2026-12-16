@@ -27,12 +27,16 @@ private fun countText(amount: Double, noun: String) = "${setCount(amount)} $noun
 /** "4 hours, every 4 days" */
 fun SportGoal.text() = "${amountText()}, every ${if (maxGapDays == 1) "day" else "$maxGapDays days"}"
 
-/** What there was of each sport with a goal, and how the last three days compare to what is usual. */
+/** What there was of lifting and each other sport with a goal. */
 @Composable
-fun SportRows(week: Week, stats: Stats, activities: List<Activity>, exercises: List<Exercise>, sports: Sports, showLoad: Boolean, nav: Navigator) {
-    val load = remember(stats, activities, exercises, sports.ftp) { stats.load(activities, exercises, sports.ftp) }
+fun SportRows(week: Week, activities: List<Activity>, exercises: List<Exercise>, goals: Map<String, Goal>, sports: Sports, nav: Navigator) {
     val rows = SPORTS.filter { it.key in sports.goals }
-    Column(Modifier.padding(bottom = 16.dp)) {
+    val lifting = remember(week, exercises, goals) { goals.progress(week.sessions.credits(exercises)) }
+    Column {
+        if (lifting != null) BarRow("Lifting", lifting.first / lifting.second, null, { nav.open("goals") }) {
+            Text("${lifting.first.toInt()}", style = type.titleMedium)  // not rounded up to a goal that isn't reached
+            Note(" / ${lifting.second}", style = type.titleMedium)
+        }
         rows.forEach { (sport, name) ->
             val goal = sports.goals.getValue(sport)
             val done = amountOf(sport, week.sessions, activities, week.start, week.start.plusDays(6))
@@ -41,10 +45,19 @@ fun SportRows(week: Week, stats: Stats, activities: List<Activity>, exercises: L
                 Note(" / ${setCount(goal.amount)}${if (sport.byTimes) "" else " h"}", style = type.titleMedium)
             }
         }
-        if (showLoad && load.recent > 0) {
+    }
+}
+
+/** How the last three days compare to what is usual, or for an older week how it compares to the biggest one. */
+@Composable
+fun LoadRow(week: Week, most: Double, stats: Stats, activities: List<Activity>, exercises: List<Exercise>, sports: Sports, current: Boolean, nav: Navigator) {
+    val load = remember(stats, activities, exercises, sports.ftp) { stats.load(activities, exercises, sports.ftp) }
+    Column {
+        if (!current) BarRow("7-day load", if (most > 0) week.load / most else 0.0, null, { nav.open("load") }) { Text("${week.load.roundToInt()}", style = type.titleMedium) }
+        else {
             val average = load.average
             // The middle of the line is what is usual.
-            BarRow("3-day load", load.recent / (2 * (average ?: load.recent)), average?.let { load.usual!!.start / (2 * it)..load.usual!!.endInclusive / (2 * it) }, { nav.open("load") }) {
+            BarRow("3-day load", if (load.recent > 0) load.recent / (2 * (average ?: load.recent)) else 0.0, average?.let { load.usual!!.start / (2 * it)..load.usual!!.endInclusive / (2 * it) }, { nav.open("load") }) {
                 Text(load.state?.name ?: "${load.recent.roundToInt()}", style = type.titleMedium, color = if (load.state == LoadState.Heavy) attention else colors.onSurface)
             }
         }

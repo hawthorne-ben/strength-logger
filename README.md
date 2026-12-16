@@ -162,7 +162,7 @@ The feature set follows what Strong and Hevy have in common:
 The app has three tabs, one for each thing you open it for:
 
 - **Today:** the workout to do next, why, and what is different this time. That is the template that does the most for the muscles furthest from their goals. Variations that train the same muscles take turns, and those that are mostly for muscles trained today or yesterday come last (`data/Next.kt`). Other sports with a goal are weighed against it (see below). Your other templates are below it, mostly by how long ago you did them. During a workout, the app opens to that instead.
-- **Week:** whether you are doing enough. How much you did of each sport and what each muscle got, next to your goals, and that week's workouts, with the rides, hikes and runs from Strava between them and a searchable list of all of them behind it.
+- **Week:** whether you are doing enough. The arrows at the top choose the week. Lifting there is the hard sets of every muscle with a goal, each counted up to its goal. How much you did of each sport and what each muscle got, next to your goals with those furthest from theirs first. Between the two are load and sleep and the last twelve weeks, and below them that week's workouts, with the rides, hikes and runs from Strava between them and a searchable list of all of them behind it.
 - **Lifts:** whether it is working. Every exercise you have done with its trend, where those ready for more weight or without progress come first.
 
 ### Other sports
@@ -181,8 +181,8 @@ Every page is built from the same few parts (`ui/Page.kt`). A top bar keeps Back
 only in lists long enough to lose track of them. The footer is the live workout if there is one, then the page's main button, then the tabs.
 Motion only shows where something went, and Android's setting to remove animations turns it off.
 
-Week charts hard sets, time, volume or load in twelve bars of 7 days
-each, counted back from today, and under it what each muscle got of that, or each sport for load. Time and volume are divided over the muscles an exercise works
+Week charts load, hard sets, time or volume in twelve bars of 7 days
+each, counted back from today, and under it what each muscle got of that, or each sport for load. Tapping a bar only reads it there, and "Show" turns the page to that week. Time and volume are divided over the muscles an exercise works
 in the same proportions as its sets, so they add up to the whole. Time there is lifting and the rest after it. Warm-ups and body weight add nothing to the volume.
 
 **Hard sets** (`data/HardSets.kt`) are the ones with up to 3 reps left. Where that wasn't answered, every set counts except
