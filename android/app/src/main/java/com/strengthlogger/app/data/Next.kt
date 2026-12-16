@@ -85,7 +85,7 @@ fun Stats.nextUp(
 private fun TemplateWithSets.hardSetsByMuscle(exercises: Map<String, Exercise>, bodyLb: Double?): Map<String, Double> {
     val plan = HashMap<String, Double>()
     // As if it had been done as planned.
-    for (set in sets.mapIndexed { i, set -> set.copy(completedAt = i + 1L) }.hardSets(bodyLb)) {
+    for (set in sets.lifting().mapIndexed { i, set -> set.copy(completedAt = i + 1L) }.hardSets(bodyLb)) {
         val exercise = exercises[set.exercise.lowercase()] ?: continue
         val most = exercise.shares.values.maxOrNull()
         exercise.shares.filterValues { it == most }.forEach { (muscle, share) -> plan.merge(muscle, share, Double::plus) }

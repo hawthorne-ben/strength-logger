@@ -31,9 +31,9 @@ import kotlin.math.pow
 
 data class ProgressPoint(val at: Long, val value: Double, val detail: String)
 
-/** One line over time. Touch or drag to read a workout; the caption shows the latest otherwise. Without a [unit], the values themselves mean nothing and only the sets are named. */
+/** One line over time. Touch or drag to read a workout; the caption shows the latest otherwise. Without a [unit], the values themselves mean nothing and only the sets are named, unless [axis] says what they stand for. */
 @Composable
-fun ProgressChart(points: List<ProgressPoint>, unit: String?) {
+fun ProgressChart(points: List<ProgressPoint>, unit: String?, axis: ((Double) -> String)? = unit?.let { { v -> "${v.toInt()}" } }) {
     var picked by remember(points) { mutableStateOf<Int?>(null) }
     val measurer = rememberTextMeasurer()
     val line = colors.primary
@@ -47,7 +47,7 @@ fun ProgressChart(points: List<ProgressPoint>, unit: String?) {
     val high = maxOf(ceil(points.maxOf { it.value } / step) * step, low + step)
     val first = points.first().at
     val span = maxOf(1L, points.last().at - first)
-    val margin = if (unit == null) 4.dp else 40.dp
+    val margin = if (axis == null) 4.dp else 40.dp
     val shown = points[picked ?: points.lastIndex]
 
     Column(Modifier.padding(horizontal = MARGIN)) {
@@ -88,8 +88,8 @@ fun ProgressChart(points: List<ProgressPoint>, unit: String?) {
             var v = low
             while (v <= high + step / 2) {
                 drawLine(grid, Offset(left, y(v)), Offset(right, y(v)), 1.dp.toPx())
-                if (unit != null) {
-                    val text = measurer.measure("${v.toInt()}", label)
+                if (axis != null) {
+                    val text = measurer.measure(axis(v), label)
                     drawText(text, topLeft = Offset(left - text.size.width - 8.dp.toPx(), y(v) - text.size.height / 2))
                 }
                 v += step

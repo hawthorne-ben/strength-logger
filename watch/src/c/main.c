@@ -212,8 +212,25 @@ static int draw_words(GContext *ctx, const char *const parts[3], int edited, con
   return total;
 }
 
-// "135 lb x 8" or "8 reps", with the number being edited inverted.
+// Like "V4" or "5.11b".
+static void grade_text(Climb climb, int rank, char *out, size_t size) {
+  if (climb == CLIMB_BOULDER) {
+    if (rank == 0) snprintf(out, size, "VB");
+    else snprintf(out, size, "V%d", (rank - 1) % 100);
+  } else if (rank < 5) {
+    snprintf(out, size, "5.%d", (rank + 5) % 10);
+  } else {
+    snprintf(out, size, "5.%d%c", (10 + (rank - 5) / 4) % 100, 'a' + (rank - 5) % 4);
+  }
+}
+
+// "135 lb x 8", "8 reps" or a grade, with the number being edited inverted.
 static int draw_target(GContext *ctx, const SetInfo *set, Edit edit, const TargetStyle *style) {
+  if (set->climb) {
+    char grade[8];
+    grade_text(set->climb, set->reps, grade, sizeof(grade));
+    return draw_words(ctx, (const char *const[3]) { grade }, edit == EDIT_NONE ? -1 : 0, style);
+  }
   char weight[24], reps[8];
   weight_text(set->weight, weight, sizeof(weight));
   snprintf(reps, sizeof(reps), "%d", set->reps);
@@ -223,7 +240,7 @@ static int draw_target(GContext *ctx, const SetInfo *set, Edit edit, const Targe
 }
 
 // What each button does, drawn beside it.
-static void draw_icons(GContext *ctx, ViewKind kind) {
+static void draw_icons(GContext *ctx, ViewKind kind, bool choosing) {
   const int x = SELECT_ICON.x, y = SELECT_ICON.y;
   const int ex = DOWN_ICON.x, up = y - 60, down = DOWN_ICON.y;
   bool waiting = kind == VIEW_READY || kind == VIEW_REST || kind == VIEW_WARMUP;
@@ -245,6 +262,14 @@ static void draw_icons(GContext *ctx, ViewKind kind) {
     graphics_context_set_stroke_width(ctx, 3);
     graphics_draw_line(ctx, GPoint(ex - 6, down - 6), GPoint(ex + 6, down + 6));
     graphics_draw_line(ctx, GPoint(ex - 6, down + 6), GPoint(ex + 6, down - 6));
+    return;
+  }
+  if (choosing) {  // from a list, so the one above and the one below
+    graphics_context_set_stroke_width(ctx, 3);
+    graphics_draw_line(ctx, GPoint(ex - 6, up + 3), GPoint(ex, up - 3));
+    graphics_draw_line(ctx, GPoint(ex, up - 3), GPoint(ex + 6, up + 3));
+    graphics_draw_line(ctx, GPoint(ex - 6, down - 3), GPoint(ex, down + 3));
+    graphics_draw_line(ctx, GPoint(ex, down + 3), GPoint(ex + 6, down - 3));
     return;
   }
   graphics_fill_rect(ctx, GRect(ex - 7, up - 1, 15, 3), 0, GCornerNone);
@@ -322,6 +347,7 @@ static void draw_status(GContext *ctx) {
   if (pending) snprintf(text, sizeof(text), "%d to sync", pending);
   else if (connected && s_view.ending) snprintf(text, sizeof(text), "Finishing");
   else if (!connected) snprintf(text, sizeof(text), "No phone");
+  else if (s_view.kind == VIEW_LEFT && s_view.set.climb) snprintf(text, sizeof(text), "Hold down to undo");
   else if (s_view.kind == VIEW_CHECK || s_view.kind == VIEW_LEFT) snprintf(text, sizeof(text), "Hold - to undo");
   else return;
   draw_line(ctx, text, FONT_KEY_GOTHIC_18, s_dim, 210, 22, 120);
@@ -367,7 +393,7 @@ static void draw_view(GContext *ctx, GRect bounds, const View *view) {
     graphics_fill_radial(ctx, bounds, GOvalScaleModeFitCircle, RING_WIDTH, 0,
                          (int32_t)((int64_t)TRIG_MAX_ANGLE * spent / view->usual));
   }
-  if (!view->ending) draw_icons(ctx, view->kind);
+  if (!view->ending) draw_icons(ctx, view->kind, view->kind == VIEW_LEFT && view->set.climb);
 
   const SetInfo *set = &view->set;
   if (view->kind == VIEW_CHECK) {
@@ -378,10 +404,21 @@ static void draw_view(GContext *ctx, GRect bounds, const View *view) {
     draw_target(ctx, &reps, view->edit, &TARGET_CHECK);
     char weight[24], text[40];
     weight_text(set->weight, weight, sizeof(weight));
-    if (set->reps == view->goal) snprintf(text, sizeof(text), "%s", set->weight ? weight : "");
+    if (set->climb) text[0] = '\0';
+    else if (set->reps == view->goal) snprintf(text, sizeof(text), "%s", set->weight ? weight : "");
     else if (set->weight) snprintf(text, sizeof(text), "%s, goal %d", weight, view->goal);
     else snprintf(text, sizeof(text), "Goal %d", view->goal);
     draw_line(ctx, text, FONT_KEY_GOTHIC_24, s_dim, 162, 30, 150);
+  } else if (view->kind == VIEW_LEFT && set->climb) {
+    // In the order of Effort.
+    static const char *const EFFORTS[] = { "Easy", "Hard", "Fell 85%", "Fell 50%" };
+    draw_rest_label(ctx, view);
+    draw_name(ctx, set->name, 64, 152);
+    const char *answer = EFFORTS[view->left < EFFORT_COUNT ? view->left : EFFORT_HARD];
+    draw_words(ctx, (const char *const[3]) { answer }, 0, view->left >= EFFORT_FELL_HIGH ? &TARGET_MAIN : &TARGET_CHECK);
+    char grade[8];
+    grade_text(set->climb, set->reps, grade, sizeof(grade));
+    draw_line(ctx, grade, FONT_KEY_GOTHIC_24, s_dim, 162, 30, 150);
   } else if (view->kind == VIEW_LEFT) {
     draw_rest_label(ctx, view);
     draw_name(ctx, set->name, 64, 152);
@@ -605,7 +642,7 @@ static void select_clicked(ClickRecognizerRef recognizer, void *context) {
   if (s_select_used || now_ms() < s_locked_until || !workout_active()) return;
   if (s_edit != EDIT_NONE) {
     save_draft();
-  } else if (workout_finished_at() && !workout_asking_reps_left() && workout_finished_reps() > 0 &&
+  } else if (workout_finished_at() && !workout_asking_reps_left() && (workout_finished_reps() > 0 || workout_active()->climb) &&
              strcmp(workout_active()->label, "Warm-up") != 0) {
     workout_ask_reps_left();
     changed_here(SHORT_COOLDOWN_MS);
@@ -632,17 +669,18 @@ static int weight_step(int direction) {
 static void adjust(int direction) {
   if (!workout_active()) return;
   if (workout_asking_reps_left()) {  // without a guess, the first press answers 2
-    workout_set_reps_left(workout_reps_left() == LEFT_UNKNOWN ? 2 : workout_reps_left() + direction);
+    int by = workout_active()->climb ? -direction : direction;  // those are a list, read from the top
+    workout_set_reps_left(workout_reps_left() == LEFT_UNKNOWN ? 2 : workout_reps_left() + by);
   } else if (workout_finished_at()) workout_set_finished_reps(workout_finished_reps() + direction);
   else if (s_edit == EDIT_WEIGHT) s_draft.weight = clamp(s_draft.weight + direction * weight_step(direction), 999900);
-  else if (s_edit == EDIT_REPS) s_draft.reps = clamp(s_draft.reps + direction, 999);
+  else if (s_edit == EDIT_REPS) s_draft.reps = clamp(s_draft.reps + direction, workout_most_reps(&s_draft));
   refresh();
 }
 
 static void up_clicked(ClickRecognizerRef recognizer, void *context) {
   if (workout_active() && s_edit == EDIT_NONE && !workout_set_start()) {
     s_draft = *workout_active();
-    s_edit = EDIT_WEIGHT;
+    s_edit = s_draft.climb ? EDIT_REPS : EDIT_WEIGHT;  // of a climb, that is the grade
     tap_once();
     refresh();
   } else {

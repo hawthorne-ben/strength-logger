@@ -97,10 +97,10 @@ class Strava(
     }
 
     /** An activity typed in by hand, without the individual sets. */
-    suspend fun create(name: String, description: String, startLocal: String, elapsedSec: Long): Long = call(
+    suspend fun create(sport: String, name: String, description: String, startLocal: String, elapsedSec: Long): Long = call(
         "POST", "/activities",
         Body.form(
-            "name" to name, "sport_type" to SPORT, "start_date_local" to startLocal, "elapsed_time" to elapsedSec,
+            "name" to name, "sport_type" to sport, "start_date_local" to startLocal, "elapsed_time" to elapsedSec,
             "description" to description, "visibility" to VISIBILITY,
         ),
     ).json().getLong("id")

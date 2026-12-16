@@ -24,10 +24,10 @@ import com.strengthlogger.app.watch.WatchProtocol
 @Composable
 fun ExerciseList(
     exercises: List<Exercise>, stats: Stats, title: String, onBack: (() -> Unit)?,
-    addCustom: (CustomExercise) -> Unit, similar: List<Exercise> = emptyList(), footer: @Composable () -> Unit = {}, onPick: (String) -> Unit,
+    addCustom: (CustomExercise) -> Unit, similar: List<Exercise> = emptyList(), startAt: String? = null, footer: @Composable () -> Unit = {}, onPick: (String) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
-    var muscle by remember { mutableStateOf<String?>(null) }
+    var muscle by remember { mutableStateOf(startAt) }
     var creating by remember { mutableStateOf(false) }
     var muscleOfNew by remember { mutableStateOf<String?>(null) }
     val found = remember(exercises, query, muscle) {
@@ -80,7 +80,7 @@ fun ExerciseList(
                 )
             }
             if (chosen == null) {
-                items(ExerciseLibrary.muscles) { m ->
+                items(ExerciseLibrary.muscles - "Climbing") { m ->
                     LineItem(m, Modifier.clickable {
                         val kinds = ExerciseLibrary.kinds(m)
                         if (kinds.size > 1) muscleOfNew = m else create(m, kinds.firstOrNull())
@@ -124,6 +124,7 @@ fun ExerciseDetail(
 ) {
     val upNext = active?.sets?.firstOrNull { it.exercise == name && !it.done && !it.warmup }
     val days = stats.days(name)
+    val climb = name in Climbing.exercises
     val working = days.flatMap { it.sets.working() }
     val bodyLb = stats.body.latest?.weightLb
     val share = ExerciseLibrary.bodyShare(name)
@@ -136,7 +137,9 @@ fun ExerciseDetail(
         ProgressPoint(at, value, listOfNotNull(setText(set), leftText(set)).joinToString(", "))
     }
     Page(name, nav::back) {
-        if (working.isEmpty()) {
+        if (climb && days.isNotEmpty()) {
+            item { ClimbProgress(name, stats) }
+        } else if (working.isEmpty()) {
             ExerciseLibrary.about(name)?.let { item { Text(it, Modifier.padding(start = MARGIN, end = MARGIN, bottom = 12.dp), style = type.bodyLarge) } }
             item {
                 Note(
@@ -290,7 +293,7 @@ fun TimedSetLines(sets: List<SessionSet>, timings: Map<String, Timing>, modifier
     Column(modifier) {
         Row(Modifier.padding(top = 4.dp)) {
             Spacer(Modifier.weight(1f))
-            listOf("Rested", "Lifted").forEach { Note(it, Modifier.width(72.dp), type.labelSmall.copy(textAlign = TextAlign.End)) }
+            listOf("Rested", if (sets.first().isClimb) "Climbed" else "Lifted").forEach { Note(it, Modifier.width(72.dp), type.labelSmall.copy(textAlign = TextAlign.End)) }
         }
         sets.forEach { set ->
             Row(Modifier.padding(top = 4.dp)) {
@@ -312,7 +315,7 @@ fun SetLines(sets: List<SessionSet>, modifier: Modifier = Modifier, grey: Set<St
         sets.runs(grey).forEach { run ->
             Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(setText(run.first()), style = type.bodyLarge, color = if (run.first().id in grey) colors.onSurfaceVariant else colors.onSurface)
-                val count = if (run.size > 1) countText(run.size, "set") else ""
+                val count = if (run.size > 1) countText(run.size, if (run.first().isClimb) "climb" else "set") else ""
                 val warmup = if (run.first().warmup) "warm-up" else ""
                 Note(listOf(count, warmup, leftText(run.first()).orEmpty()).filter { it.isNotEmpty() }.joinToString(", "), style = type.bodyLarge)
             }
@@ -322,6 +325,6 @@ fun SetLines(sets: List<SessionSet>, modifier: Modifier = Modifier, grey: Set<St
 
 private fun List<SessionSet>.runs(grey: Set<String>): List<List<SessionSet>> = fold(emptyList()) { runs, set ->
     val last = runs.lastOrNull()
-    val same = last != null && last.first().let { it.reps == set.reps && it.weightLb == set.weightLb && it.warmup == set.warmup && it.repsLeft == set.repsLeft && (it.id in grey) == (set.id in grey) }
+    val same = last != null && last.first().let { it.reps == set.reps && it.weightLb == set.weightLb && it.warmup == set.warmup && it.repsLeft == set.repsLeft && it.grade == set.grade && it.effortText() == set.effortText() && (it.id in grey) == (set.id in grey) }
     if (same) runs.dropLast(1) + listOf(last!! + set) else runs + listOf(listOf(set))
 }

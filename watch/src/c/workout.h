@@ -10,6 +10,15 @@
 #define MAX_REST 1800
 #define MAX_WARMUP 3600  // the same for the warm-up, and MAX_WARMUP_SEC
 
+// A climb has no weight, and its reps are the rank of its grade: VB is 0 for a boulder, 5.5 for a rope.
+typedef enum { NOT_A_CLIMB, CLIMB_BOULDER, CLIMB_ROPE } Climb;
+#define BOULDER_GRADES 14  // up to V12
+#define ROPE_GRADES 25     // up to 5.14d
+
+// What can be said about a climb, in place of the reps left. The order has to match
+// Climbing.answers on the phone.
+typedef enum { EFFORT_EASY, EFFORT_HARD, EFFORT_FELL_HIGH, EFFORT_FELL_MIDWAY, EFFORT_COUNT } Effort;
+
 typedef struct {
   char set_id[37];
   char name[25];
@@ -18,6 +27,7 @@ typedef struct {
   int16_t reps;
   int32_t best;       // what to guess the reps left from: hundredths of a pound, minus the reps for bodyweight, or 0
   uint16_t rest_sec;  // the target once this set is done
+  uint8_t climb;
 } SetInfo;
 
 // Packed so that a full queue fits in one persist key.
@@ -60,6 +70,7 @@ void workout_cancel_start(void);        // the rest carries on
 // Changes the active set only.
 void workout_change_weight(int32_t by);
 void workout_change_reps(int by);
+int workout_most_reps(const SetInfo *set);  // or the highest grade
 
 // Finishing a set takes a few steps, so the reps can be put right in between. The
 // first stops the clock and starts the rest. It fails if the queue is full.
@@ -69,12 +80,13 @@ int workout_finished_reps(void);
 void workout_set_finished_reps(int reps);
 void workout_ask_reps_left(void);       // an optional second question, with a guess filled in
 bool workout_asking_reps_left(void);
-int workout_reps_left(void);            // LEFT_UNKNOWN if there is nothing to guess from
+int workout_reps_left(void);            // LEFT_UNKNOWN if there is nothing to guess from, or an Effort for a climb
 void workout_set_reps_left(int left);
 void workout_step_back(void);           // to the first question, or not finished after all
 
 // The last queues the set as done and advances the window. A push that has moved
-// on to another set does the same, so a finished set is never lost.
+// on to another set does the same, so a finished set is never lost. After a climb comes
+// another at the same grade, as the phone adds one too.
 void workout_log_finished(void);
 
 const DoneEvent *workout_queue_head(void);

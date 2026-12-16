@@ -1,6 +1,9 @@
 package com.strengthlogger.app
 
 import androidx.compose.runtime.getValue
+import com.strengthlogger.app.data.withGrade
+import com.strengthlogger.app.data.withEffort
+import com.strengthlogger.app.data.ClimbEffort
 import java.time.ZoneId
 import java.time.LocalDate
 import com.strengthlogger.app.ui.WeekScreen
@@ -289,6 +292,120 @@ class ScreenTest {
         picture("${look}_21c_week")
         busy = false
         ui.waitForIdle()
+    }
+
+    @Test fun climbsCanBePlanned() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = WorkoutRepository(Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build())
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val link = WatchLink(FakeSender(), repo, context.getSharedPreferences("s", 0), scope)
+        val strava = Strava(context.getSharedPreferences("strava", 0), "id", "secret", "http://localhost")
+        val sync = Sync(context, repo, strava, Drive(FakeAuth(), "http://localhost"), FakeAuth(), context.getSharedPreferences("drive", 0), scope) {}
+        ui.setContent {
+            view = LocalView.current
+            StrengthApp(repo, link, Writer(scope), sync)
+        }
+        runBlocking { repo.saveTemplate("t", "Gym", newExercise("Bouldering", emptyList())) }
+        ui.waitUntilExactlyOneExists(hasContentDescription("Options for Gym"), 5000)
+        ui.onNodeWithContentDescription("Options for Gym").performClick()
+        ui.onNodeWithText("Edit").performClick()
+        ui.waitUntilExactlyOneExists(hasText("Add climb"), 5000)
+        ui.onNodeWithText("Add climb").performClick()
+        ui.onNodeWithContentDescription("Bouldering climb 2, harder").performClick()
+        ui.onNodeWithText("Add climb").performClick()
+        ui.onNodeWithContentDescription("Bouldering climb 3, harder").performClick()
+        ui.waitForIdle()
+        picture("light_25_template")
+        ui.onNodeWithText("Save").performClick()
+        ui.waitForIdle()
+        runBlocking {
+            assertEquals(listOf("V2", "V3", "V4"), repo.templatesNow().single().sets.map { it.grade })
+            repo.start("t")
+        }
+        ui.waitForIdle()
+    }
+
+    @Test fun climbingInLight() = climbing("light")
+    @Config(qualifiers = "+night") @Test fun climbingInDark() = climbing("dark")
+
+    private fun climbing(look: String) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var at = System.currentTimeMillis() / 1000 - 40 * 86_400
+        val repo = WorkoutRepository(Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()) { at }
+        suspend fun session(grades: List<String>, last: Boolean = false) {
+            repo.start(null)
+            repo.edit { newExercise("Bouldering", emptyList()) }
+            grades.forEachIndexed { i, text ->
+                val set = repo.activeNow()!!.sets.last()
+                val (grade, how) = text.split(' ').let { it[0] to it.getOrNull(1) }
+                repo.edit { it.withGrade(set.id, grade).let { sets -> if (how == null) sets else if (how == "e") sets.withEffort(set.id, ClimbEffort.Easy) else sets.withEffort(set.id, ClimbEffort.Fell, how.toInt()) } }
+                repo.startSet(set.id, at + 10); at += 50 + 10 * i; repo.complete(set.id, at); at += 150
+            }
+            if (!last) repo.finish()
+        }
+        runBlocking {
+            session(listOf("V1 e", "V2", "V3", "V3")); at += 14 * 86_400
+            session(listOf("V2 e", "V3", "V4", "V4 75", "V3")); at += 14 * 86_400
+            session(listOf("V2 e", "V4", "V5 50", "V5", "V3"))
+            at = System.currentTimeMillis() / 1000 - 1200
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val link = WatchLink(FakeSender(), repo, context.getSharedPreferences("s", 0), scope)
+        val strava = Strava(context.getSharedPreferences("strava", 0), "id", "secret", "http://localhost")
+        val sync = Sync(context, repo, strava, Drive(FakeAuth(), "http://localhost"), FakeAuth(), context.getSharedPreferences("drive", 0), scope) {}
+        ui.setContent {
+            view = LocalView.current
+            StrengthApp(repo, link, Writer(scope), sync)
+        }
+        ui.waitUntilExactlyOneExists(hasText("No templates yet"), 5000)
+        val list = { ui.onNode(hasScrollToNodeAction()) }
+        list().performScrollToNode(hasText("Start an empty workout"))
+        ui.onNodeWithText("Start an empty workout").performClick()
+        ui.waitUntilExactlyOneExists(hasText("Add climb"), 5000)
+        picture("${look}_22_empty")
+        ui.onNodeWithText("Add climb").performClick()
+        // It carries on from last time: bouldering, at the middle grade.
+        ui.waitUntilExactlyOneExists(hasText("V4"), 5000)
+        picture("${look}_22b_climb")
+        ui.onNodeWithContentDescription("Bouldering climb 1, harder").performClick()
+        ui.waitUntilExactlyOneExists(hasText("V5"), 5000)
+        ui.onNodeWithText("Fell").performClick()
+        ui.waitUntilExactlyOneExists(hasText("75%"), 5000)
+        ui.onNodeWithText("75%").performClick()
+        ui.waitForIdle()
+        picture("${look}_22c_fell")
+        ui.onNodeWithContentDescription("Bouldering climb 1 not done").performClick()
+        ui.waitUntilExactlyOneExists(hasText("fell at 75%"), 5000)
+        ui.waitUntilExactlyOneExists(hasContentDescription("Bouldering climb 2 not done"), 5000)
+        ui.onNodeWithText("Easy").performClick()
+        ui.onNodeWithContentDescription("Bouldering climb 2 not done").performClick()
+        ui.waitUntilExactlyOneExists(hasContentDescription("Bouldering climb 3 not done"), 5000)
+        picture("${look}_22d_going")
+        runBlocking {
+            assertEquals(listOf(ClimbEffort.Fell, ClimbEffort.Easy, null), repo.activeNow()!!.sets.map { it.climbEffort })
+            repo.edit { it + newExercise("Pull-Up", emptyList()) }
+        }
+        ui.waitForIdle()
+        picture("${look}_22e_both")
+        ui.onNodeWithContentDescription("Minimize workout").performClick()
+        ui.waitUntilExactlyOneExists(hasText("Lifts"), 5000)
+        ui.onNodeWithText("Lifts").performClick()
+        ui.waitUntilExactlyOneExists(hasText("Bouldering"), 5000)
+        picture("${look}_23_lifts")
+        ui.onNodeWithText("Bouldering").performClick()
+        ui.waitUntilExactlyOneExists(hasText("highest send in 90 days"), 5000)
+        picture("${look}_23b_bouldering")
+        ui.onNodeWithContentDescription("Back").performClick()
+        runBlocking { repo.finish() }
+        ui.waitUntilExactlyOneExists(hasText("Week"), 5000)
+        ui.onNodeWithText("Week").performClick()
+        ui.waitUntilExactlyOneExists(hasText("Last 7 days"), 5000)
+        picture("${look}_24_week")
+        list().performScrollToNode(hasText("2 climbs, top V5", substring = true))
+        picture("${look}_24_week")
+        ui.onAllNodesWithText("climbs, top", substring = true)[0].performClick()
+        ui.waitForIdle()
+        picture("${look}_24b_past")
     }
 
     /** Pictures of the title partway to the bar, and that it never stays there. */

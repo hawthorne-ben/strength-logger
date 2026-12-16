@@ -13,7 +13,7 @@ private const val HEAVY_LOAD = 0.8
 /**
  * The sets that were hard enough to count: those with up to 3 reps left. Where that wasn't
  * answered, all but the ramp-up sets: done before the best set of that exercise, and much lighter.
- * Lighter sets after it count, as you are tired by then.
+ * Lighter sets after it count, as you are tired by then. Of climbs, those that earn a full set.
  */
 fun List<SessionSet>.hardSets(bodyLb: Double? = null): List<SessionSet> =
     working().groupBy { it.exercise }.values.flatMap { sets ->
@@ -24,20 +24,21 @@ fun List<SessionSet>.hardSets(bodyLb: Double? = null): List<SessionSet> =
             if (set.repsLeft != null) set.repsLeft <= MAX_REPS_LEFT
             else i >= bestAt || set.oneRepMax(bodyLb) >= RAMP_UP * best
         }
-    }
+    } + filter { it.climbCredit >= 1 }
 
 /** Sets credited to a muscle, each for the share of it that the exercise gives that muscle. */
 data class Credit(val hard: Double = 0.0, val heavy: Double = 0.0) {
     operator fun plus(other: Credit) = Credit(hard + other.hard, heavy + other.heavy)
 }
 
-/** With the [PastSession.bests] of each workout filled in. */
+/** With the [PastSession.bests] and [PastSession.bestSends] of each workout filled in. */
 internal fun List<PastSession>.withBests(): List<PastSession> {
     val byExercise = flatMap { past -> past.sets.working().groupBy { it.exercise }.map { (name, sets) -> name to (past.session.startedAt to sets) } }
         .groupBy({ it.first }, { it.second })
+    val sends = bestSends()
     return map { past ->
         val at = past.session.startedAt
-        past.copy(bests = past.sets.working().map { it.exercise }.distinct().associateWith { name ->
+        past.copy(bestSends = sends[past.session.id].orEmpty(), bests = past.sets.working().map { it.exercise }.distinct().associateWith { name ->
             byExercise.getValue(name).filter { (then, _) -> then <= at && at - then <= RECENT_DAYS * 86_400L }
                 .maxOf { (_, sets) -> sets.maxOf { it.oneRepMax(past.bodyLb) } }
         })
@@ -50,15 +51,18 @@ fun List<PastSession>.credits(exercises: List<Exercise>): Map<String, Map<String
     val credits = HashMap<String, HashMap<String, Credit>>()
     for (past in this) {
         val today = past.sets.working().groupBy { it.exercise }.mapValues { (_, sets) -> sets.maxOf { it.oneRepMax(past.bodyLb) } }
-        for (set in past.hardSets) {
+        fun credit(exercise: Exercise, hard: Double, heavy: Boolean) = exercise.shares.forEach { (muscle, share) ->
+            credits.getOrPut(muscle) { HashMap() }.merge(exercise.name, Credit(share * hard, if (heavy) share * hard else 0.0), Credit::plus)
+        }
+        for (climb in past.sets.filter { it.climbCredit > 0 }) {
+            credit(known[climb.exercise.lowercase()] ?: continue, climb.climbCredit, climb.isNearLimit(past.bestSends[climb.exercise] ?: Int.MAX_VALUE))
+        }
+        for (set in past.hardSets.lifting()) {
             val exercise = known[set.exercise.lowercase()] ?: continue
             // Few reps near the most you could do lately, as a light day has a best set too: what builds strength rather than size.
             val load = set.load(past.bodyLb)
             val heavy = load > 0 && set.reps <= HEAVY_REPS && load >= HEAVY_LOAD * maxOf(today.getValue(set.exercise), past.bests[set.exercise] ?: 0.0)
-            fun credit(muscle: String, share: Double) {
-                credits.getOrPut(muscle) { HashMap() }.merge(exercise.name, Credit(share, if (heavy) share else 0.0), Credit::plus)
-            }
-            exercise.shares.forEach { (muscle, share) -> credit(muscle, share) }
+            credit(exercise, 1.0, heavy)
         }
     }
     return credits

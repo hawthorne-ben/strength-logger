@@ -24,6 +24,8 @@ data class ActiveWorkout(
     val bodyLb: Double? = null,
 )
 
+private const val UNNAMED = "Workout"
+
 class WorkoutRepository(
     private val db: AppDatabase,
     /** Whether workouts should go to Strava once they are finished. */
@@ -120,7 +122,7 @@ class WorkoutRepository(
         if (dao.activeSessionNow() != null) return@withTransaction
         val template = templateId?.let { dao.template(it) }
         val session = Session(
-            name = template?.template?.name ?: "Workout", startedAt = nowSec(), templateId = template?.template?.id,
+            name = template?.template?.name ?: UNNAMED, startedAt = nowSec(), templateId = template?.template?.id,
         )
         dao.insert(session)
         val groups = HashMap<String, String>()
@@ -146,23 +148,53 @@ class WorkoutRepository(
     suspend fun cancelStart(setId: String) = dao.setStart(setId, null)
 
     /**
-     * Changes a set still to do, in any workout. Does nothing once it is done, so a
+     * Changes a set still to do, in any workout. For a climb, [reps] is the rank of its grade. Does nothing once it is done, so a
      * message sent twice can't undo a later correction.
      */
     suspend fun setNumbers(setId: String, weightLb: Double, reps: Int): Unit = db.withTransaction {
         val set = dao.setNow(setId)?.takeIf { !it.done } ?: return@withTransaction
-        dao.updateSets(listOf(set.copy(weightLb = weightLb, reps = reps)))
+        dao.updateSets(listOf(if (set.isClimb) set.copy(grade = Climbing.scale(set.exercise).grade(reps)) else set.copy(weightLb = weightLb, reps = reps)))
     }
 
     /**
      * Marks a set done, which starts the rest after it. [startedAt] fills in a start we
-     * never heard about. [reps] is what was managed, if it was corrected.
+     * never heard about. [reps] is what was managed, if it was corrected. For a climb that is the
+     * rank of its grade, and [repsLeft] one of [Climbing.answers].
      */
-    suspend fun complete(setId: String, at: Long = nowSec(), startedAt: Long? = null, reps: Int? = null, repsLeft: Int? = null) {
-        dao.complete(setId, at, startedAt?.takeIf { it <= at }, reps, repsLeft?.coerceIn(0, MORE_REPS_LEFT))
+    suspend fun complete(setId: String, at: Long = nowSec(), startedAt: Long? = null, reps: Int? = null, repsLeft: Int? = null): Unit = db.withTransaction {
+        val set = dao.setNow(setId) ?: return@withTransaction
+        val start = startedAt?.takeIf { it <= at }
+        if (!set.isClimb) {
+            dao.complete(setId, at, start, reps, repsLeft?.coerceIn(0, MORE_REPS_LEFT))
+        } else if (!set.done) {
+            val answer = repsLeft?.let { Climbing.answers.getOrNull(it) } ?: ((set.climbEffort ?: ClimbEffort.Hard) to set.climbProgressPct)
+            val done = set.copy(
+                startedAt = start ?: set.startedAt, completedAt = at, removed = false, climbEffort = answer.first, climbProgressPct = answer.second,
+                grade = reps?.let { Climbing.scale(set.exercise).grade(it) } ?: set.grade,
+            )
+            dao.updateSets(listOf(done))
+            addClimbAfter(done)
+        }
     }
 
-    suspend fun uncomplete(setId: String) = dao.uncomplete(setId)
+    /** There is always another climb, until you say there isn't. */
+    private suspend fun addClimbAfter(done: SessionSet) {
+        val sets = dao.setsNow(done.sessionId)
+        if (sets.any { it.groupId == done.groupId && !it.done }) return
+        val id = Climbing.nextId(done.id)
+        val old = dao.setNow(id)
+        val next = done.copy(id = if (old?.done == true) newId() else id, startedAt = null, completedAt = null, climbEffort = null, climbProgressPct = null)
+        val after = sets.toMutableList().apply { add(indexOfLast { it.groupId == done.groupId } + 1, next) }.mapIndexed { i, set -> set.copy(position = i) }
+        if (old == null || old.done) dao.insertSets(after.filter { it.id == next.id }) else dao.updateSets(after.filter { it.id == next.id })
+        dao.updateSets(after.filter { it.id != next.id })
+    }
+
+    suspend fun uncomplete(setId: String): Unit = db.withTransaction {
+        dao.uncomplete(setId)
+        val set = dao.setNow(setId)?.takeIf { it.isClimb } ?: return@withTransaction
+        // This is the one to do next again, rather than the one that was added after it.
+        dao.setNow(Climbing.nextId(set.id))?.takeIf { !it.done && it.startedAt == null && it.groupId == set.groupId }?.let { dao.updateSets(listOf(it.copy(removed = true))) }
+    }
 
     suspend fun finish(): Unit = db.withTransaction {
         dao.activeSessionNow()?.let { finish(it, nowSec()) }
@@ -180,8 +212,11 @@ class WorkoutRepository(
     }
 
     private suspend fun finish(session: Session, at: Long) {
-        dao.update(session.copy(finishedAt = at))
-        if (toStrava() && dao.setsNow(session.id).any { it.done }) dao.upsert(StravaUpload(session.id))
+        val done = dao.setsNow(session.id).filter { it.done }
+        // Only climbed, without a template to name it after.
+        val name = if (session.name == UNNAMED && done.isNotEmpty() && done.all { it.isClimb }) done.map { it.exercise }.distinct().joinToString(" and ") else session.name
+        dao.update(session.copy(name = name, finishedAt = at))
+        if (toStrava() && done.isNotEmpty()) dao.upsert(StravaUpload(session.id))
     }
 
     suspend fun discard(): Unit = db.withTransaction {

@@ -2,7 +2,13 @@ package com.strengthlogger.app.sync
 
 import com.strengthlogger.app.data.PastSession
 import com.strengthlogger.app.data.SessionSet
+import com.strengthlogger.app.data.climbCredit
+import com.strengthlogger.app.data.climbText
+import com.strengthlogger.app.data.climbing
+import com.strengthlogger.app.data.effortText
 import com.strengthlogger.app.data.groups
+import com.strengthlogger.app.data.isClimb
+import com.strengthlogger.app.data.lifting
 import com.strengthlogger.app.watch.WatchProtocol
 import org.json.JSONArray
 import org.json.JSONObject
@@ -22,7 +28,14 @@ class StravaWorkout(past: PastSession, private val zone: ZoneId = ZoneId.systemD
     val elapsedSec = maxOf(1, past.endedAt - start)
     val startLocal: String = DateTimeFormatter.ISO_LOCAL_DATE_TIME.format(at(start).withNano(0).toLocalDateTime()) + "Z"
 
-    private val total = "${done.size} sets, ${WatchProtocol.formatVolume(past.volumeLb)}"
+    private val lifts = done.lifting()
+    private val total = listOfNotNull(
+        if (lifts.isEmpty()) null else "${lifts.size} ${if (lifts.size == 1) "set" else "sets"}, ${WatchProtocol.formatVolume(past.volumeLb)}",
+        done.climbText()?.let { "$it, ${done.climbing().count { climb -> climb.climbCredit >= 1 }} hard" },
+    ).joinToString("\n")
+
+    /** Strava takes the sets of weight training only, so what was both is that. */
+    val sport = if (lifts.isEmpty() && done.isNotEmpty()) "RockClimbing" else "WeightTraining"
 
     /** Goes with [json], so it only spells out the exercises Strava has no name for. */
     val description = (listOf(total) + lines(done - known.toSet())).joinToString("\n")
@@ -48,7 +61,7 @@ class StravaWorkout(past: PastSession, private val zone: ZoneId = ZoneId.systemD
 
     private fun lines(sets: List<SessionSet>) = sets.groups().map { group ->
         "${group.first().exercise}: " + group.joinToString(", ") {
-            (if (it.weightLb > 0) "${WatchProtocol.formatWeight(it.weightLb)} lb × ${it.reps}" else "${it.reps}") +
+            if (it.isClimb) listOfNotNull(it.grade, it.effortText()).joinToString(" ") else (if (it.weightLb > 0) "${WatchProtocol.formatWeight(it.weightLb)} lb × ${it.reps}" else "${it.reps}") +
                 (if (it.eachSide) "/side" else "") +
                 if (it.warmup) " (warm-up)" else ""
         }

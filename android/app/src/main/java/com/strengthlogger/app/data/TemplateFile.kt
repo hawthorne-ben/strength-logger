@@ -11,6 +11,7 @@ import java.util.UUID
  *     Bench Press: 45 x 10 warm-up, 3 sets of 135 x 8
  *     Push-Up: 2 sets of 15
  *     Sled Drag [Quads]: 90 x 20
+ *     Bouldering: V4
  *
  * Weights are in pounds. The muscle in brackets is only needed for exercises the app doesn't know.
  */
@@ -18,6 +19,7 @@ object TemplateFile {
     class Planned(val name: String, val sets: List<SessionSet>, val exercises: List<CustomExercise>)
 
     private val set = Regex("""(?:(\d+) sets? of )?(?:(\d+(?:\.\d+)?) ?(?:lb )?[x×] ?)?(\d+)( warm-up)?""", RegexOption.IGNORE_CASE)
+    private val climb = Regex("""(?:(\d+) sets? of )?(\S+)""", RegexOption.IGNORE_CASE)
     private val exercise = Regex("""(.+?)(?: *\[(.+)])?""")
 
     /** Throws an [IllegalArgumentException] naming the line it can't read. */
@@ -46,7 +48,13 @@ object TemplateFile {
             check(muscle.isEmpty() || ExerciseLibrary.muscles.any { it.equals(muscle, ignoreCase = true) }, "$muscle isn't one of ${ExerciseLibrary.muscles.joinToString()}")
             val name = known[typed.lowercase()] ?: typed
             val group = newId()
-            val sets = line.substringAfterLast(':').split(',').flatMap { part ->
+            val sets = if (name in Climbing.exercises) line.substringAfterLast(':').split(',').flatMap { part ->
+                val (count, typedGrade) = climb.matchEntire(part.trim())?.destructured ?: run { check(false, "can't read “${part.trim()}” as a grade"); error("") }
+                val grade = Climbing.scale(name).grades.find { it.equals(typedGrade, ignoreCase = true) }
+                val times = if (count.isEmpty()) 1 else count.toIntOrNull() ?: 0
+                check(grade != null && times in 1..50, "“${part.trim()}” isn't a grade from ${Climbing.scale(name).grades.first()} to ${Climbing.scale(name).grades.last()}")
+                List(times) { SessionSet(groupId = group, exercise = name, reps = 1, weightLb = 0.0, grade = grade) }
+            } else line.substringAfterLast(':').split(',').flatMap { part ->
                 val match = set.matchEntire(part.trim())
                 check(match != null, "can't read “${part.trim()}” as a set")
                 val (count, weight, reps, warmup) = match!!.destructured
@@ -85,6 +93,7 @@ object TemplateFile {
     }
 
     private fun text(set: SessionSet): String {
+        set.grade?.let { return it }
         val weight = if (set.weightLb % 1 == 0.0) "${set.weightLb.toLong()}" else "${set.weightLb}"
         return (if (set.weightLb > 0) "$weight x " else "") + set.reps + if (set.warmup) " warm-up" else ""
     }

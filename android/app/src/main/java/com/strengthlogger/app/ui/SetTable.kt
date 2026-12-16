@@ -51,14 +51,14 @@ import com.strengthlogger.app.watch.WatchProtocol
 
 typealias EditSets = ((List<SessionSet>) -> List<SessionSet>) -> Unit
 
-private val LABEL_WIDTH = 36.dp
+internal val LABEL_WIDTH = 36.dp
 private val WEIGHT_WIDTH = 72.dp
 private val REPS_WIDTH = 52.dp
 private val LEFT_WIDTH = 48.dp
 private val TICK_WIDTH = 48.dp
 val TICK_INSET = 11.dp  // lines the square up with the margin, not its touch area
 
-private val ROW = 54.dp
+internal val ROW = 54.dp
 
 /** One exercise with its sets, under a name that sticks. [onToggle] is null in a template, where nothing can be ticked off. */
 fun LazyListScope.exerciseSets(
@@ -67,6 +67,7 @@ fun LazyListScope.exerciseSets(
 ) {
     val id = group.first().groupId
     val name = group.first().exercise
+    val climbs = group.first().isClimb
 
     item(key = "gap-$id") { Spacer(Modifier.height(20.dp)) }
     stickyHeader(key = "head-$id") {
@@ -89,11 +90,11 @@ fun LazyListScope.exerciseSets(
                     "Move up" to { edit { it.withExerciseMoved(id, -1) } },
                     "Move down" to { edit { it.withExerciseMoved(id, 1) } },
                     "Swap exercise" to onSwap,
-                    (if (group.any { it.done }) "Skip remaining sets" else "Remove exercise") to
+                    (if (group.any { it.done }) (if (climbs) "No more climbs" else "Skip remaining sets") else "Remove exercise") to
                         { edit { it.withoutExercise(id) } },
                 )
             }
-            Row(Modifier.padding(start = MARGIN, end = MARGIN - TICK_INSET, bottom = 6.dp)) {
+            if (!climbs) Row(Modifier.padding(start = MARGIN, end = MARGIN - TICK_INSET, bottom = 6.dp)) {
                 ColumnLabel("Set", Modifier.width(LABEL_WIDTH), TextAlign.Start)
                 ColumnLabel("Last time", Modifier.weight(1f), TextAlign.Start)
                 ColumnLabel("lb", Modifier.width(WEIGHT_WIDTH))
@@ -109,7 +110,8 @@ fun LazyListScope.exerciseSets(
             // The rest is written across the line, and would otherwise go under the heading.
             if (set.id == group.first().id && timings[set.id]?.restSec != null) Spacer(Modifier.height(8.dp))
             RestRule(timings[set.id]?.restSec)
-            SetRow(set, group, stats.previous(set, group), set.id == next, edit, onToggle)
+            if (climbs) ClimbRow(set, group, set.id == next, edit, onToggle)
+            else SetRow(set, group, stats.previous(set, group), set.id == next, edit, onToggle)
         }
     }
     item(key = "add-$id") {
@@ -117,7 +119,7 @@ fun LazyListScope.exerciseSets(
             Rule(Modifier.padding(horizontal = MARGIN))
             advice()
             Row(Modifier.padding(end = MARGIN), verticalAlignment = Alignment.CenterVertically) {
-                Note("Add set", Modifier.clickable(role = Role.Button) { edit { it.withSetAdded(id) } }.weight(1f).padding(horizontal = MARGIN, vertical = 14.dp))
+                Note(if (climbs) "Add climb" else "Add set", Modifier.clickable(role = Role.Button) { edit { it.withSetAdded(id) } }.weight(1f).padding(horizontal = MARGIN, vertical = 14.dp))
                 if (onToggle != null) remember(stats, group) { stats.target(group) }?.let { TargetText(it) }
             }
         }
@@ -140,7 +142,9 @@ fun Modifier.nextMarker(state: LazyListState, next: String?): Modifier {
     LaunchedEffect(off) { off.animateTo(0f, tween(Motion.MOVE, easing = Motion.ease)) }
     return drawBehind {
         val set = state.layoutInfo.visibleItemsInfo.find { it.key == next } ?: return@drawBehind
-        drawRect(ink, Offset(0f, set.offset + set.size - ROW.toPx() + off.value), Size(4.dp.toPx(), ROW.toPx()))
+        // A climb has its answers below the line it is on, and a set at most a gap above it.
+        val line = if (set.size > ROW.toPx() * 1.5f) set.offset + 1.dp.toPx() else set.offset + set.size - ROW.toPx()
+        drawRect(ink, Offset(0f, line + off.value), Size(4.dp.toPx(), ROW.toPx()))
     }
 }
 

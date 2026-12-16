@@ -294,7 +294,7 @@ class SyncTest {
     }
 
     @Test fun everyBuiltInExerciseHasAStravaName() =
-        assertEquals(ExerciseLibrary.builtIn.map { it.name }.toSet(), STRAVA_EXERCISES.keys)
+        assertEquals("climbs go as a description", (ExerciseLibrary.builtIn.map { it.name } - Climbing.exercises).toSet(), STRAVA_EXERCISES.keys)
 
     @Test fun aWorkoutLeftRunningEndsSoonAfterItsLastSet() = runBlocking {
         connect()
@@ -304,6 +304,21 @@ class SyncTest {
         assertEquals(240L + MAX_REST_SEC, sent.elapsedSec)
         assertEquals("2027-01-15T00:00:00Z", sent.startLocal)
         assertEquals(-28800, sent.json!!.getInt("utc_offset"))
+    }
+
+    @Test fun climbingGoesAsRockClimbing() = runBlocking {
+        connect()
+        repo.start(null)
+        repo.edit { newExercise("Bouldering", emptyList()) }
+        val id = repo.activeNow()!!.session.id
+        repo.complete(repo.activeNow()!!.sets.single().id, now + 60)
+        now += 600
+        repo.finish()
+        assertTrue(sync.run())
+        assertEquals("Strava only takes the sets of weight training", 0, sites.made("POST /api/v3/uploads").size)
+        val form = sites.made("POST /api/v3/activities").single().form
+        assertEquals(listOf("RockClimbing", "Bouldering", "1 climb, top V2, 1 hard\nBouldering: V2"), listOf("sport_type", "name", "description").map(form::get))
+        assertEquals(StravaUpload(id, null, 9000000002, finished = true), repo.upload(id))
     }
 
     @Test fun sendingAnOlderWorkout() = runBlocking {

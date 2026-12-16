@@ -27,6 +27,9 @@ import com.strengthlogger.app.data.CustomExercise
 import com.strengthlogger.app.data.ExerciseLibrary
 import com.strengthlogger.app.data.Phase
 import com.strengthlogger.app.data.besides
+import com.strengthlogger.app.data.climbText
+import com.strengthlogger.app.data.isClimb
+import com.strengthlogger.app.data.planned
 import com.strengthlogger.app.data.phase
 import com.strengthlogger.app.data.Stats
 import com.strengthlogger.app.data.TemplateFile
@@ -218,13 +221,15 @@ fun ActiveBar(workout: ActiveWorkout, onOpen: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text(workout.session.name, style = type.titleMedium, color = ink, maxLines = 1)
             val doing = when (phase) {
-                is Phase.Lifting -> ", lifting"
+                is Phase.Lifting -> if (phase.set.isClimb) ", climbing" else ", lifting"
                 is Phase.Resting -> ", resting"
                 is Phase.WarmingUp -> ", warming up"
                 is Phase.CoolingDown -> ", cooling down"
                 else -> ""
             }
-            Text("${workout.sets.count { it.done }} of ${countText(workout.sets.size, "set")}$doing", style = type.bodySmall, color = ink)
+            Text(
+                (if (workout.sets.any { !it.isClimb }) "${workout.sets.count { it.done }} of ${countText(workout.sets.planned().size, "set")}"
+                else workout.sets.climbText() ?: "No climbs yet") + doing, style = type.bodySmall, color = ink)
         }
         Text(phase.clockText(now) ?: clock(now - workout.session.startedAt), style = type.headlineMedium, color = ink)
     }

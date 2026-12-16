@@ -4,9 +4,12 @@ package com.strengthlogger.app.data
 
 fun List<SessionSet>.groups(): List<List<SessionSet>> = groupBy { it.groupId }.values.toList()
 
-/** A new exercise that repeats [last], the sets from last time, or three empty sets. */
+/** A new exercise that repeats [last], the sets from last time, or three empty sets. Of climbs just one, as the next is added once it is done. */
 fun newExercise(name: String, last: List<SessionSet>, eachSide: Boolean = false): List<SessionSet> {
     val group = newId()
+    if (name in Climbing.exercises) {
+        return listOf(SessionSet(groupId = group, exercise = name, reps = 1, weightLb = 0.0, grade = last.filter { it.done }.middleGrade() ?: Climbing.firstGrade(name)))
+    }
     val plan = last.ifEmpty {
         List(3) {
             SessionSet(groupId = group, exercise = name, reps = 10, weightLb = 0.0)
@@ -18,7 +21,7 @@ fun newExercise(name: String, last: List<SessionSet>, eachSide: Boolean = false)
 fun List<SessionSet>.withSetAdded(groupId: String): List<SessionSet> {
     val last = indexOfLast { it.groupId == groupId }
     if (last < 0) return this
-    val copy = this[last].copy(id = newId(), startedAt = null, completedAt = null, repsLeft = null)
+    val copy = this[last].copy(id = newId(), startedAt = null, completedAt = null, repsLeft = null, climbEffort = null, climbProgressPct = null)
     return toMutableList().apply { add(last + 1, copy) }
 }
 

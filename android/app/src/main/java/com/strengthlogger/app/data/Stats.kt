@@ -11,6 +11,8 @@ data class PastSession(
     val session: Session, val sets: List<SessionSet>, val bodyLb: Double? = null,
     /** The best estimated max of each exercise, in this workout and the six weeks before it. [Stats] fills it in. */
     val bests: Map<String, Double> = emptyMap(),
+    /** The same for climbing: the rank of the highest send of each discipline, going back [SEND_DAYS]. */
+    val bestSends: Map<String, Int> = emptyMap(),
 ) {
     val volumeLb = sets.volumeLb()
     val workingSets = sets.count { it.done && !it.warmup }
@@ -39,7 +41,7 @@ fun List<PastSession>.usualWarmupSec(): Int? {
  */
 fun summary(sets: List<SessionSet>): String {
     val volume = sets.volumeLb()
-    val lifted = if (volume > 0) WatchProtocol.formatVolume(volume) else "${sets.count { it.done }} sets"
+    val lifted = if (volume > 0) WatchProtocol.formatVolume(volume) else if (sets.any { it.isClimb && it.done }) sets.climbText() else "${sets.count { it.done }} sets"
     val done = sets.filter { it.done }.sortedBy { it.completedAt }
     val sec = if (done.isEmpty()) 0 else done.last().completedAt!! - (done.first().startedAt ?: done.first().completedAt!!)
     return "$lifted, ${minutesText((sec / 60).toInt())}"
@@ -64,7 +66,8 @@ data class ExerciseDay(val session: Session, val sets: List<SessionSet>, val bod
 
 data class PersonalRecord(val exercise: String, val set: SessionSet)
 
-fun List<SessionSet>.working() = filter { it.done && !it.warmup && it.reps > 0 }
+/** The sets that say something about lifting. Everything about weight and reps goes by these, which keeps climbs out of it. */
+fun List<SessionSet>.working() = lifting().filter { it.done && !it.warmup && it.reps > 0 }
 
 fun List<SessionSet>.volumeLb() = working().sumOf { it.totalReps * it.weightLb }
 

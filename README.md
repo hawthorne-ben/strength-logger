@@ -26,6 +26,7 @@ Select does whatever its icon shows: start the set, finish it, confirm the reps,
 | Lifting | Hold to finish the set | | Hold Down to cancel the start |
 | Confirming the reps | Save the reps | Correct them | Hold Down to resume the set |
 | Reps left | Log the set | Answer: 0, 1, 2, 3 or 3+ | Hold Down to go back to the reps |
+| After a climb | Log the climb | Answer: Easy, Hard, Fell 85% or Fell 50% | Hold Down to correct the grade |
 | Cooling down | Hold to finish the workout | | |
 
 - The warm-up runs from starting the workout to starting the first set. The ring fills up to your usual warm-up, and two buzzes say you've reached it.
@@ -41,6 +42,7 @@ Select does whatever its icon shows: start the set, finish it, confirm the reps,
 - Edits change only the set you are on, as in a pyramid one set says nothing about the next.
 - Up to five finished sets are kept on the watch while the phone is out of range, and sent when it is back.
   A push from the phone carries four sets, so that is how far you can get without it.
+- Climbs show a grade where a set has weight and reps. After each one the watch goes on to another at the same grade, also without the phone, so a climbing workout is finished on the phone.
 
 ## Build and install
 
@@ -84,6 +86,7 @@ What they do:
 - On Strava they are visible to followers only and muted, so they stay out of feeds. That needs the permission to read activities too. If your own default audience is Only You, they stay that way, as apps can't widen it. Later edits in the app are not sent.
 - Your other activities of the last 90 days show up on Week, when you open the app (at most every 15 minutes), when you pull that page down, and once a day. What this app sent itself is left out.
   Strava lets apps keep its data for [seven days](https://www.strava.com/legal/api_policy), so they are read again each time, go after a week without a connection, and are not in the Drive backup.
+- A workout with only climbs goes to Strava as rock climbing, with the grades in the description. One that has lifts too goes as weight training.
 - Strava only takes exercises it has a name for, listed in `sync/StravaWorkout.kt`. Your own exercises go in the description.
 - The backup is one SQLite file, `Strength Logger/strength.db`, updated after changes. You can open it with DuckDB or Python.
 - Connecting on a new phone offers to restore that file. Restoring only adds what is missing.
@@ -97,6 +100,7 @@ Put them in `android/templates/templates.txt`, which git ignores, and they are o
     Bench Press: 45 x 10 warm-up, 3 sets of 135 x 8, 140 x 6
     Push-Up: 2 sets of 15
     Sled Drag [Quads]: 90 x 20
+    Bouldering: V2, 2 sets of V4
 
 - Use the names in `data/ExerciseLibrary.kt`. Any other name becomes an exercise of your own, filed under the muscle in brackets.
 - Changes made on the phone win. A template is only updated from the file if you haven't edited it, and a deleted one stays deleted until its part of the file changes.
@@ -107,8 +111,14 @@ Put them in `android/templates/templates.txt`, which git ignores, and they are o
 
     cd android && ./gradlew testDebugUnitTest      # screen pictures go to app/build/screens
 
-    cd watch && pebble install --emulator gabbro
-    ~/.local/share/uv/tools/pebble-tool/bin/python test/emulator_test.py /tmp guess    # or leave out the section to run all
+    cd watch && python3 test/watch_test.py         # all of it takes ten seconds. Name sections to run only those
+
+    cd watch && pebble install --emulator gabbro   # on the real firmware: a minute, or longer with sections
+    ~/.local/share/uv/tools/pebble-tool/bin/python test/watch_test.py --emulator /tmp
+
+The first compiles the app for the computer, with `test/host/pebble.c` in place of the firmware and a clock that skips the waiting.
+It can also take the phone away, kill the app halfway through saving, and press buttons at random. What each screen should say is in
+`test/screens.txt`, which `--update` writes again. It knows nothing of fonts, layout or how much memory a watch has, which is what the emulator is for.
 
 ## How the two talk
 
@@ -126,6 +136,8 @@ Keys are in `watch/package.json` and mirrored in `WatchProtocol.kt`.
 
 - Sets can be started and finished on either side. Rest is simply the time from finishing one set to starting the next, so it isn't stored.
 - A set being confirmed is still logged if the phone moves on to another one.
+- `CLIMB` marks a set as a boulder (1) or a rope (2). Its `REPS` are then the place of the grade in the lists in `data/Climbing.kt`, and `REPS_LEFT` the place of the answer.
+- The next climb's id is the last one's plus one, so both sides come up with the same one while apart.
 - Times are 32-bit, because AppMessage has no 64-bit integers.
 
 `COOLDOWN_MS` in `watch/src/c/main.c` is how long Select is ignored after starting or logging a set, so a bump can't do both.
@@ -165,6 +177,11 @@ studies behind it. Most exercises were never measured, so these are estimates. T
 exercises take after the built-in one you say they are most like. Each muscle can have a goal for 7 days: maintain (4 hard sets), size (10), strength (6, of which 4
 heavy) or both (10, of which 4 heavy). A heavy set is 6 reps or fewer with at least 80% of that day's estimated max. A muscle
 that misses its goal in the last 7 days and in the 7 before turns ochre.
+
+**Climbs** (`data/Climbing.kt`) have a grade and how they went: easy, hard, or fell and how far up. A hard send counts as one hard set, and so does
+a fall from 70% up. A fall from 30% up counts as half, and an easy climb as none. A send within a grade of your best of the last 90 days is also heavy: one V grade,
+or two steps on a rope, like 5.11a to 5.11c. Climbing works the forearms, and half as much the lats, upper back, biceps and core (a quarter for the core on top rope). It stays out of everything about
+lifting: volume, estimated maxes, records, progress and what is usual for you. An exercise page shows your sends by grade and the highest of each day.
 
 **Body weight** counts in full in pull-ups, chin-ups and dips, 65% in push-ups and 60% in inverted rows, and an assisted pull-up
 takes its weight off. That gives them an estimated max. Records compare at the body weight of the day, so gaining weight isn't one.

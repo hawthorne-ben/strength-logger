@@ -37,6 +37,7 @@ fun SessionScreen(
     val focus = LocalFocusManager.current
     val status by watch.status.collectAsStateWithLifecycle()
     var picking by remember { mutableStateOf<String?>(null) }  // a group to swap, or "" to add
+    var climbing by remember { mutableStateOf(false) }  // whether the list starts at the climbs
     var ending by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
     val sets = workout.sets
@@ -47,7 +48,7 @@ fun SessionScreen(
         BackHandler { picking = null }
         val swapped = sets.find { it.groupId == group }?.exercise
         val similar = remember(swapped, stats, exercises) { swapped?.let { stats.alternatives(it, exercises) }.orEmpty() }
-        ExerciseList(exercises, stats, if (group.isEmpty()) "Add exercise" else "Swap for", { picking = null }, addCustom, similar, footer = { ActiveBar(workout) { picking = null } }) { name ->
+        ExerciseList(exercises, stats, if (group.isEmpty()) "Add exercise" else "Swap for", { picking = null }, addCustom, similar, if (climbing) "Climbing" else null, footer = { ActiveBar(workout) { picking = null } }) { name ->
             val new = newExercise(name, stats.last(name))
             edit { if (group.isEmpty()) it + new else it.withExerciseSwapped(group, new) }
             picking = null
@@ -57,7 +58,7 @@ fun SessionScreen(
 
     Page(
         workout.session.name, nav::clear, list, Modifier.nextMarker(list, sets.current()?.id),
-        note = "${sets.count { it.done }}/${sets.size}", glyph = Glyph.Down, backText = "Minimize workout",
+        note = "${sets.count { it.done }}/${sets.planned().size}", glyph = Glyph.Down, backText = "Minimize workout",
         action = { BoxButton("Finish", Modifier.padding(end = 12.dp)) { focus.clearFocus(); ending = true } },
         footer = {
             SetBar(
@@ -72,8 +73,11 @@ fun SessionScreen(
             Column {
                 LargeText(workout.session.name, moving, Modifier.padding(start = MARGIN, end = MARGIN, top = 8.dp), maxLines = 1)
                 Note(
-                    "${clock(rememberNow() - workout.session.startedAt)}  ·  ${sets.count { it.done }}/${sets.size} sets  ·  " +
-                        WatchProtocol.formatVolume(sets.volumeLb()),
+                    listOfNotNull(
+                        clock(rememberNow() - workout.session.startedAt),
+                        sets.lifting().takeIf { it.isNotEmpty() || sets.isEmpty() }?.let { lifts -> "${lifts.count { it.done }}/${lifts.size} sets  ·  " + WatchProtocol.formatVolume(lifts.volumeLb()) },
+                        sets.climbText(),
+                    ).joinToString("  ·  "),
                     Modifier.padding(start = MARGIN, end = MARGIN, top = 4.dp),
                 )
                 WatchRow(status, watch::openWatchApp)
@@ -96,16 +100,21 @@ fun SessionScreen(
                     Modifier.padding(horizontal = MARGIN, vertical = 24.dp), type.bodyLarge,
                 )
             }
-            BoxButton(
-                "Add exercise", Modifier.animateItem().fillMaxWidth().padding(start = MARGIN, end = MARGIN, top = 24.dp),
-                solid = sets.isEmpty(), height = 52.dp,
-            ) { picking = "" }
+            Row(Modifier.animateItem().padding(start = MARGIN, end = MARGIN, top = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                BoxButton("Add exercise", Modifier.weight(1f), solid = sets.isEmpty(), height = 52.dp) { climbing = false; picking = "" }
+                // Whatever you climbed last, as that is mostly what it is again. From then on, the climbs have their own.
+                if (sets.none { it.isClimb }) BoxButton("Add climb", Modifier.weight(1f), height = 52.dp) {
+                    val last = stats.lastClimbing()
+                    if (last == null) { climbing = true; picking = "" }
+                    else edit { it + newExercise(last, stats.last(last)) }
+                }
+            }
         }
     }
 
     if (ending) {
         val done = sets.count { it.done }
-        val left = sets.size - done
+        val left = sets.planned().size - done
         if (done == 0) {
             Confirm("Discard workout?", "No sets are ticked off, so there is nothing to save.", "Discard", { ending = false }) {
                 write { repository.discard() }
@@ -114,7 +123,7 @@ fun SessionScreen(
         } else {
             Confirm(
                 "Finish workout?",
-                if (left > 0) "${countText(left, "set")} not ticked off will be left out." else "Every set is done.",
+                if (left > 0) "${countText(left, "set")} not ticked off will be left out." else if (sets.none { !it.isClimb }) "${countText(done, "climb")} logged." else "Every set is done.",
                 "Finish", { ending = false },
             ) {
                 write { repository.finish() }

@@ -157,8 +157,8 @@ enum class Measure(val label: String, val of: (Week) -> Double, val text: (Doubl
 
 private fun String.shorter() = if ('.' in this) trimEnd('0').trimEnd('.') else this
 
-/** "205 × 8", or "12" without weight. */
-private fun shortSet(set: SessionSet) = if (set.weightLb > 0) "${WatchProtocol.formatWeight(set.weightLb)} × ${set.reps}" else "${set.reps}"
+/** "205 × 8", "12" without weight, or "V4". */
+private fun shortSet(set: SessionSet) = if (set.isClimb) listOfNotNull(set.grade, set.effortText()).joinToString(" ") else if (set.weightLb > 0) "${WatchProtocol.formatWeight(set.weightLb)} × ${set.reps}" else "${set.reps}"
 
 /** Twelve times seven days in bars, up to today. Touch one to read it, and a figure to chart it instead. */
 @Composable
@@ -195,11 +195,11 @@ private val otherYears = DateTimeFormatter.ofPattern("MMMM yyyy")
 /** What was done on each of the seven days, as a mark and a word. The list below has the rest. */
 @Composable
 private fun DayStrip(week: Week, others: List<Activity>) {
-    val lifts = week.sessions.map { it.date() }.toSet()
+    val here = week.sessions.groupBy({ it.date() }) { it.sets.filter { set -> set.done } }.mapValues { it.value.flatten() }
     val done = others.groupBy({ it.date() }, { it.kind })
     Row(Modifier.fillMaxWidth().padding(start = MARGIN, end = MARGIN, top = 12.dp, bottom = 16.dp)) {
         for (day in (0L..6L).map { week.start.plusDays(it) }) {
-            val kinds = (listOfNotNull(Kind.Lift.takeIf { day in lifts }) + done[day].orEmpty()).distinct().sorted()
+            val kinds = (listOfNotNull(Kind.Lift.takeIf { here[day]?.any { !it.isClimb } == true }, Kind.Climb.takeIf { here[day]?.any { it.isClimb } == true }) + done[day].orEmpty()).distinct().sorted()
             Column(
                 Modifier.weight(1f).semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -271,13 +271,15 @@ private fun PastRow(past: PastSession, records: Int, found: List<SessionSet> = e
             Text(past.session.name, Modifier.weight(1f), style = type.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (records > 0) Tag(countText(records, "record"))
         }
-        if (found.isEmpty()) Note(past.sets.filter { it.done }.groups().joinToString(", ") { it.first().exercise })
+        val names = past.sets.filter { it.done }.groups().map { it.first().exercise }.distinct()
+        if (found.isEmpty() && names != listOf(past.session.name)) Note(names.joinToString(", "))
         found.groupBy { it.exercise }.forEach { (exercise, sets) ->
             Text("$exercise  ${sets.joinToString(", ", transform = ::shortSet)}", style = type.bodyMedium)
         }
         if (found.isEmpty()) Note(
             listOfNotNull(
-                countText(past.hardSets.size, "hard set"), minutesText(past.minutes), WatchProtocol.formatVolume(past.volumeLb),
+                past.sets.climbText(), countText(past.hardSets.size, "hard set"), minutesText(past.minutes),
+                    if (past.volumeLb > 0 || past.sets.none { it.isClimb }) WatchProtocol.formatVolume(past.volumeLb) else null,
                 past.session.condition?.name?.lowercase(),
             ).joinToString("  ·  "),
         )
@@ -328,7 +330,7 @@ fun WorkoutDetail(
     val past = stats.sessions.find { it.session.id == id } ?: return
     val records = remember(stats, id) { stats.records(id) }
     val timings = remember(past) { past.sets.timings() }
-    val easy = remember(past) { past.sets.filter { it.done }.map { it.id }.toSet() - past.hardSets.map { it.id }.toSet() }
+    val easy = remember(past) { past.sets.filter { it.done }.map { it.id }.toSet() - past.hardSets.map { it.id }.toSet() - past.sets.filter { it.climbCredit > 0 }.map { it.id }.toSet() }
     val form = remember(stats, id) { stats.form(past) }
     val next = remember(stats, templates, id) {
         past.sets.filter { it.done }.map { it.exercise }.distinct().filter { stats.days(it).first().session.id == id }
@@ -350,13 +352,14 @@ fun WorkoutDetail(
             if (!justFinished) Note(dayText(past.session.startedAt), Modifier.padding(start = MARGIN, bottom = 20.dp))
             Figures(
                 "Time" to minutesText(past.minutes), (if (past.hardSets.size == 1) "Hard set" else "Hard sets") to "${past.hardSets.size}",
-                "Volume" to WatchProtocol.formatVolume(past.volumeLb),
+                if (past.volumeLb > 0 || past.sets.none { it.isClimb }) "Volume" to WatchProtocol.formatVolume(past.volumeLb)
+                else countText(past.sets.count { it.isClimb && it.done }, "climb").split(" ").let { (count, noun) -> noun.replaceFirstChar { it.uppercase() } to count },
             )
             form.text()?.let { Text(it, Modifier.padding(start = MARGIN, end = MARGIN, top = 12.dp), style = type.bodyLarge) }
             val lifted = timings.values.sumOf { it.liftSec ?: 0 }
             if (lifted > 0) {
                 val parts = listOf(
-                    "warm-up" to past.warmupSec, "lifting" to lifted, "resting" to timings.values.sumOf { it.restSec ?: 0 },
+                    "warm-up" to past.warmupSec, (if (past.sets.any { !it.isClimb && it.done }) "lifting" else "climbing") to lifted, "resting" to timings.values.sumOf { it.restSec ?: 0 },
                     "cooldown" to past.cooldownSec,
                 )
                 Note(
@@ -433,7 +436,7 @@ private fun TemplateOffer(
 ) {
     val done = past.sets.filter { it.done }
     val template = templates.find { it.template.id == past.session.templateId }
-    fun plan(sets: List<SessionSet>) = sets.map { listOf(it.exercise, it.reps, it.weightLb, it.warmup) }
+    fun plan(sets: List<SessionSet>) = sets.lifting().map { listOf(it.exercise, it.reps, it.weightLb, it.warmup) } to sets.climbing().map { it.exercise }.distinct()
     var message by remember { mutableStateOf<String?>(null) }
     var name by remember { mutableStateOf("") }
     val differs = template != null && justFinished && plan(past.sets) != plan(template.sets)
@@ -446,14 +449,14 @@ private fun TemplateOffer(
                 LineField(name, { name = it }, "Name it to save as a template", Modifier.weight(1f))
                 BoxButton("Save", enabled = name.isNotBlank()) {
                     val title = name.trim()
-                    write { repository.saveTemplate(newId(), title, done) }
+                    write { repository.saveTemplate(newId(), title, done.forTemplate()) }
                     message = "Saved as $title."
                 }
             }
         } else {
             Text("This workout was different from the ${template.template.name} template.", style = type.bodyLarge)
             BoxButton("Update template", Modifier.padding(top = 12.dp)) {
-                write { repository.saveTemplate(template.template.id, template.template.name, past.sets) }
+                write { repository.saveTemplate(template.template.id, template.template.name, past.sets.forTemplate(template.sets)) }
                 message = "${template.template.name} now matches this workout."
             }
         }

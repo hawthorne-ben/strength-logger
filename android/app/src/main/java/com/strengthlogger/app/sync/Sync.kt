@@ -199,7 +199,7 @@ class Sync(
             status.activityId?.let { id -> step { upload.copy(activityId = id) } }
         }
         if (upload.activityId == null) {
-            step { upload.copy(activityId = strava.create(workout.name, workout.fullDescription, workout.startLocal, workout.elapsedSec)) }
+            step { upload.copy(activityId = strava.create(workout.sport, workout.name, workout.fullDescription, workout.startLocal, workout.elapsedSec)) }
         }
         val problem = mute(upload.activityId!!)
         step { upload.copy(finished = true, error = problem?.let { "It's on Strava, but couldn't be kept out of feeds: $it" }) }

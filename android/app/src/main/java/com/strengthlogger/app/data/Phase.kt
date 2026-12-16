@@ -23,6 +23,10 @@ private const val HEAVY_REST_SEC = 180
  * actually taken. [others] are sets to judge what is heavy by, of any exercise.
  */
 fun restTargetSec(set: SessionSet, others: List<SessionSet> = emptyList(), bodyLb: Double? = null): Int {
+    if (set.isClimb) {  // a route takes minutes, and a partner wants a turn
+        val full = if (set.exercise == Climbing.BOULDERING) 180 else 300
+        return if (set.climbEffort == ClimbEffort.Easy) full / 2 else full
+    }
     val load = set.load(bodyLb)
     val volume = set.totalReps * if (load > 0) load else BODYWEIGHT_REP_LB
     val full = 60 + 2.5 * sqrt(volume)

@@ -10,6 +10,7 @@ import com.strengthlogger.app.data.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -147,6 +148,22 @@ class MigrationTest {
             "Face Pull" to mapOf("Rear delts" to 1.0, "Upper back" to 0.25), "Deadlift" to mapOf("Lower back" to 1.0, "Glutes" to 0.5),
             "Band Pulldown" to mapOf("Lats" to 0.25), "Leg Press" to mapOf("Quads" to 1.0),
         ), repo.ownShares.first())
+        db.close()
+    }
+
+    @Test fun version9GetsClimbs() = runBlocking {
+        helper.createDatabase("m9.db", 9).use {
+            it.execSQL("INSERT INTO Session (id, name, startedAt, finishedAt) VALUES ('s', 'Push', 1000, 2000)")
+            it.execSQL("INSERT INTO SessionSet (id, sessionId, groupId, position, exercise, reps, weightLb, completedAt, removed) VALUES ('a', 's', 'g', 0, 'Bench Press', 8, 135.0, 1100, 0)")
+            it.execSQL("INSERT INTO Template (id, name) VALUES ('t', 'Push')")
+            it.execSQL("INSERT INTO TemplateSet (id, templateId, groupId, position, exercise, reps, weightLb, warmup) VALUES ('b', 't', 'g', 0, 'Bench Press', 8, 135.0, 0)")
+        }
+        helper.runMigrationsAndValidate("m9.db", 10, true, AppDatabase.MIGRATION_9_10).close()
+        val db = open("m9.db")
+        val repo = WorkoutRepository(db)
+        val past = repo.stats.first().sessions.single()
+        assertEquals(1080.0, past.volumeLb, 0.0)
+        assertFalse(past.sets.single().isClimb || repo.templatesNow().single().sets.single().isClimb)
         db.close()
     }
 

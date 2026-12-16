@@ -301,7 +301,7 @@ fun SharesScreen(exercise: Exercise?, changed: Boolean, nav: Navigator, onEachSi
             }
         }
         if (changed) item { ActionRow("Undo my changes") { onChange(null) } }
-        item {
+        if (exercise.name !in Climbing.exercises) item {
             Spacer(Modifier.height(24.dp))
             LineItem("Reps are per side") {
                 Box(Modifier.offset(x = TICK_INSET)) {

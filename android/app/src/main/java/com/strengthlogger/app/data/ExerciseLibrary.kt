@@ -17,11 +17,11 @@ enum class Equipment { Barbell, Dumbbell, Cable, Machine, Body, Kettlebell }
 object ExerciseLibrary {
     val muscles = listOf(
         "Chest", "Lats", "Upper back", "Lower back", "Front delts", "Side delts", "Rear delts", "Biceps", "Triceps", "Forearms",
-        "Quads", "Hamstrings", "Glutes", "Adductors", "Abductors", "Calves", "Tibialis", "Core", "Full body", "Other",
+        "Quads", "Hamstrings", "Glutes", "Adductors", "Abductors", "Calves", "Tibialis", "Core", "Full body", "Climbing", "Other",
     )
 
     /** The ones to count sets and set goals for. */
-    val countedMuscles = muscles - setOf("Full body", "Other")
+    val countedMuscles = muscles - setOf("Full body", "Climbing", "Other")
 
     /**
      * What a set counts for, by kind of movement. Exercises that aren't here only count for the
@@ -36,6 +36,7 @@ object ExerciseLibrary {
      * - Counting sets for helpers as a half fits measured growth best (Pelland).
      * Upper back is the traps and what lies under them, lower back the muscles along the spine. Forearms get a share from
      * what is hard to hold on to.
+     * Climbs give the lats a half, so that a day of climbing doesn't stand in for a day of pulling.
      * Most exercises were never measured like that, so these are estimates.
      */
     private val shares: Map<String, Map<String, Double>> = listOf(
@@ -82,6 +83,8 @@ object ExerciseLibrary {
         "1/2 Quads, 1/2 Glutes, 1/2 Hamstrings, 1/2 Upper back, 1/4 Lower back, 1/2 Front delts" to "Clean and Jerk, Snatch",
         "Quads, Glutes, Front delts, 1/2 Triceps" to "Thruster",
         "Glutes, 1/2 Hamstrings, 1/2 Lower back" to "Kettlebell Swing",
+        "Forearms, 1/2 Lats, 1/2 Biceps, 1/2 Upper back, 1/2 Core" to "Bouldering, Lead Climbing",
+        "Forearms, 1/2 Lats, 1/2 Biceps, 1/2 Upper back, 1/4 Core" to "Top Rope",
     ).flatMap { (muscles, names) ->
         val parts = muscles.split(", ").associate { part ->
             when {
@@ -265,6 +268,7 @@ object ExerciseLibrary {
         "Core" to "Hanging Leg Raise, Hanging Knee Raise, Captain's Chair Leg Raise, Cable Crunch, Crunch, Sit-Up, Decline Sit-Up, " +
             "Russian Twist, Ab Wheel Rollout, Pallof Press, Cable Woodchop, Dragon Flag",
         "Full body" to "Trap Bar Deadlift, Power Clean, Clean and Jerk, Snatch, Thruster, Kettlebell Swing, Burpee",
+        "Climbing" to Climbing.exercises.joinToString(", "),
     ).flatMap { (muscle, names) -> names.split(", ").map { Exercise(it, muscle, shares = shares[it] ?: alone(muscle), similarTo = it, eachSide = it in oneSided) } }
 
     private fun alone(muscle: String) = if (muscle in countedMuscles) mapOf(muscle to 1.0) else emptyMap()

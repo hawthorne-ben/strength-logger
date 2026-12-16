@@ -19,14 +19,24 @@ import kotlinx.coroutines.flow.Flow
 
 @Database(
     entities = [Template::class, TemplateSet::class, Session::class, SessionSet::class, CustomExercise::class, StravaUpload::class, Bodyweight::class, MuscleGoal::class, OwnShares::class, OwnSide::class],
-    version = 9,
+    version = 10,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): WorkoutDao
 
     companion object {
         fun builder(context: Context, name: String) = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+
+        /** Climbs. */
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE SessionSet ADD COLUMN grade TEXT")
+                db.execSQL("ALTER TABLE SessionSet ADD COLUMN climbEffort TEXT")
+                db.execSQL("ALTER TABLE SessionSet ADD COLUMN climbProgressPct INTEGER")
+                db.execSQL("ALTER TABLE TemplateSet ADD COLUMN grade TEXT")
+            }
+        }
 
         /**
          * Back becomes lats, upper back and lower back. The first two take over its goal. Shares that

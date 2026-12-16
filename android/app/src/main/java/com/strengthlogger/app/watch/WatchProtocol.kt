@@ -1,7 +1,10 @@
 package com.strengthlogger.app.watch
 
 import com.strengthlogger.app.data.ActiveWorkout
+import com.strengthlogger.app.data.Climbing
 import com.strengthlogger.app.data.SessionSet
+import com.strengthlogger.app.data.gradeRank
+import com.strengthlogger.app.data.isClimb
 import com.strengthlogger.app.data.bestFor
 import com.strengthlogger.app.data.current
 import com.strengthlogger.app.data.lastDone
@@ -48,6 +51,7 @@ object WatchProtocol {
     const val WEIGHT = 60u  // hundredths of a pound
     const val REPS = 70u
     const val USUAL_WARMUP = 90u  // seconds, or 0
+    const val CLIMB = 100u  // 0 for a lift, 1 for a boulder, 2 for a rope, whose REPS are the rank of the grade and REPS_LEFT an index in Climbing.answers
     const val BEST = 80u  // to guess the reps left from: hundredths of a pound, or minus the reps if unweighted
 
     // Buffer sizes in watch/src/c/workout.h, less the terminating zero.
@@ -75,12 +79,13 @@ object WatchProtocol {
             val slot = i.toUInt()
             val group = sets.orEmpty().filter { it.groupId == set.groupId }
             // The watch draws its squares from this wording.
-            val label = if (set.warmup) "Warm-up" else "Set ${group.setLabel(set)} of ${group.count { !it.warmup }}"
+            val label = if (set.isClimb) "Climb ${group.setLabel(set)}" else if (set.warmup) "Warm-up" else "Set ${group.setLabel(set)} of ${group.count { !it.warmup }}"
             out[SET_ID + slot] = PebbleDictionaryItem.Text(set.id)
             out[EXERCISE_NAME + slot] = text(set.exercise, MAX_TEXT)
             out[SET_LABEL + slot] = text(label, MAX_LABEL)
             out[WEIGHT + slot] = PebbleDictionaryItem.Int32(weight(set.weightLb))
-            out[REPS + slot] = PebbleDictionaryItem.Int32(set.reps)
+            out[REPS + slot] = PebbleDictionaryItem.Int32(if (set.isClimb) set.gradeRank else set.reps)
+            out[CLIMB + slot] = PebbleDictionaryItem.UInt8(if (!set.isClimb) 0 else if (set.exercise == Climbing.BOULDERING) 1 else 2)
             val best = bestFor(set, sets.orEmpty(), workout!!.history, workout.bodyLb)
             out[BEST + slot] =
                 PebbleDictionaryItem.Int32(if (best == null) 0 else if (set.weightLb > 0) weight(best) else -best.toInt())

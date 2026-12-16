@@ -28,6 +28,8 @@ data class TemplateSet(
     val warmup: Boolean,
     /** See [SessionSet.eachSide]. */
     @ColumnInfo(defaultValue = "0") val eachSide: Boolean = false,
+    /** See [SessionSet.grade]. */
+    val grade: String? = null,
 )
 
 @Entity
@@ -73,6 +75,15 @@ data class SessionSet(
     val repsLeft: Int? = null,
     /** Done one side at a time: [reps] and [weightLb] are for one side, and the other did the same. Set by the repository, from [OwnSide] and [ExerciseLibrary]. */
     @ColumnInfo(defaultValue = "0") val eachSide: Boolean = false,
+    /**
+     * Like "V4" or "5.11b", which makes it a climb: [weightLb] and [reps] mean nothing then. Anything
+     * more about climbs, such as which problem it was, belongs in a table of its own.
+     */
+    val grade: String? = null,
+    /** Null until done. */
+    val climbEffort: ClimbEffort? = null,
+    /** How far up it was, if that was a fall. */
+    val climbProgressPct: Int? = null,
 ) {
     val done get() = completedAt != null
     /** Of both sides together. */
@@ -128,9 +139,9 @@ const val MAX_REPS_LEFT = 3
 const val MORE_REPS_LEFT = MAX_REPS_LEFT + 1
 
 fun SessionSet.toTemplateSet(templateId: String, position: Int) =
-    TemplateSet(newId(), templateId, groupId, position, exercise, reps, weightLb, warmup, eachSide)
+    TemplateSet(newId(), templateId, groupId, position, exercise, reps, weightLb, warmup, eachSide, grade)
 
 fun TemplateSet.toSet() = SessionSet(
     id = id, groupId = groupId, position = position, exercise = exercise,
-    reps = reps, weightLb = weightLb, warmup = warmup, eachSide = eachSide,
+    reps = reps, weightLb = weightLb, warmup = warmup, eachSide = eachSide, grade = grade,
 )

@@ -115,6 +115,7 @@ static void handle_push(DictionaryIterator *iter) {
     sets[i].weight = read_int(iter, MESSAGE_KEY_WEIGHT + i, 0);
     sets[i].reps = read_int(iter, MESSAGE_KEY_REPS + i, 0);
     sets[i].best = read_int(iter, MESSAGE_KEY_BEST + i, 0);
+    sets[i].climb = read_int(iter, MESSAGE_KEY_CLIMB + i, 0);
     sets[i].rest_sec = read_int(iter, MESSAGE_KEY_REST_SEC + i, 0);
   }
   // With no sets left, slot 0 carries a message to show instead.

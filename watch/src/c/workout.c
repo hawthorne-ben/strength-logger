@@ -4,7 +4,7 @@
 #define KEY_META 2
 #define KEY_QUEUE 3
 #define KEY_SET_BASE 10
-#define STORAGE_VERSION 8
+#define STORAGE_VERSION 9
 
 typedef struct {
   int32_t seq;
@@ -59,6 +59,35 @@ static bool is_queued(const char *set_id) {
   return false;
 }
 
+// The id that the phone gives the climb after this one, which is one more in hexadecimal.
+// Must match Climbing.nextId there.
+static void next_id(const char *set_id, char *out) {
+  copy(out, set_id, 37);
+  for (int i = strlen(out) - 1, digits = 0; i >= 0 && digits < 12; i--, digits++) {
+    if (out[i] != 'f') {
+      out[i] = out[i] == '9' ? 'a' : out[i] + 1;
+      return;
+    }
+    out[i] = '0';
+  }
+}
+
+static bool follows_queued(const char *set_id) {
+  char id[37];
+  for (int i = 0; i < s_queue.count; i++) {
+    next_id(s_queue.items[i].set_id, id);
+    if (strcmp(id, set_id) == 0) return true;
+  }
+  return false;
+}
+
+static void put_first(const SetInfo *set) {
+  if (s_meta.set_count == WINDOW_SIZE) s_meta.set_count--;
+  memmove(&s_sets[1], &s_sets[0], s_meta.set_count * sizeof(SetInfo));
+  s_sets[0] = *set;
+  s_meta.set_count++;
+}
+
 static void drop_first_set(void) {
   s_meta.set_count--;
   memmove(&s_sets[0], &s_sets[1], s_meta.set_count * sizeof(SetInfo));
@@ -88,17 +117,20 @@ bool workout_apply_push(int32_t seq, const SetInfo *sets, int count,
   // Without a workout there are neither sets nor a message to show instead.
   if (count || headline[0]) s_ended = false;
   else if (s_meta.set_count || s_meta.headline[0]) s_ended = true;
-  if (workout_finished_at() && (!count || strcmp(sets[0].set_id, s_sets[0].set_id) != 0)) {
+  SetInfo mine = s_sets[0];
+  bool had_set = s_meta.set_count > 0;
+  // A climb we went on to by ourselves, which the phone adds once it hears of the one before it.
+  bool ahead = had_set && mine.climb && follows_queued(mine.set_id);
+  if (!ahead && workout_finished_at() && (!count || strcmp(sets[0].set_id, s_sets[0].set_id) != 0)) {
     if (s_meta.left_guessed) s_meta.reps_left = LEFT_UNKNOWN;
     workout_log_finished();
   }
-  SetInfo mine = s_sets[0];
-  bool had_set = s_meta.set_count > 0;
   s_meta.seq = seq;
   s_meta.set_count = 0;
   for (int i = 0; i < count && i < WINDOW_SIZE; i++) {
     if (!is_queued(sets[i].set_id)) s_sets[s_meta.set_count++] = sets[i];
   }
+  if (ahead && !(s_meta.set_count && strcmp(s_sets[0].set_id, mine.set_id) == 0)) put_first(&mine);
   copy(s_meta.headline, headline, sizeof(s_meta.headline));
   copy(s_meta.detail, detail, sizeof(s_meta.detail));
 
@@ -161,6 +193,10 @@ static void edited(void) {
 
 static int32_t clamp(int32_t value, int32_t max) { return value < 0 ? 0 : value > max ? max : value; }
 
+int workout_most_reps(const SetInfo *set) {
+  return set->climb == CLIMB_BOULDER ? BOULDER_GRADES - 1 : set->climb == CLIMB_ROPE ? ROPE_GRADES - 1 : 999;
+}
+
 void workout_change_weight(int32_t by) {
   if (!s_meta.set_count) return;
   s_sets[0].weight = clamp(s_sets[0].weight + by, 999900);
@@ -169,7 +205,7 @@ void workout_change_weight(int32_t by) {
 
 void workout_change_reps(int by) {
   if (!s_meta.set_count) return;
-  s_sets[0].reps = clamp(s_sets[0].reps + by, 999);
+  s_sets[0].reps = clamp(s_sets[0].reps + by, workout_most_reps(&s_sets[0]));
   edited();
 }
 
@@ -198,6 +234,7 @@ bool workout_finish_active(void) {
   s_meta.reps_left = LEFT_UNKNOWN;
   s_meta.asking_left = s_meta.left_guessed = false;
   save_meta();
+  if (s_sets[0].climb) workout_ask_reps_left();  // the grade is what it was
   return true;
 }
 
@@ -205,7 +242,7 @@ time_t workout_finished_at(void) { return s_meta.set_count ? s_meta.finished_at 
 int workout_finished_reps(void) { return s_meta.finished_reps; }
 
 void workout_set_finished_reps(int reps) {
-  s_meta.finished_reps = reps < 0 ? 0 : reps > 999 ? 999 : reps;
+  s_meta.finished_reps = clamp(reps, workout_most_reps(&s_sets[0]));
   save_meta();
 }
 
@@ -229,7 +266,7 @@ static int guess_reps_left(void) {
 
 void workout_ask_reps_left(void) {
   s_meta.asking_left = s_meta.left_guessed = true;
-  s_meta.reps_left = guess_reps_left();
+  s_meta.reps_left = s_sets[0].climb ? EFFORT_HARD : guess_reps_left();
   save_meta();
 }
 
@@ -238,7 +275,7 @@ int workout_reps_left(void) { return s_meta.reps_left; }
 
 void workout_set_reps_left(int left) {
   s_meta.left_guessed = false;
-  s_meta.reps_left = left < 0 ? 0 : left > LEFT_MAX ? LEFT_MAX : left;
+  s_meta.reps_left = clamp(left, s_sets[0].climb ? EFFORT_COUNT - 1 : LEFT_MAX);
   save_meta();
 }
 
@@ -268,7 +305,17 @@ void workout_log_finished(void) {
   s_meta.rest_target = s_sets[0].rest_sec;
   s_meta.set_start = s_meta.finished_at = 0;
   s_meta.start_pending = s_meta.edit_pending = false;  // sent along with the finished set
+  SetInfo done = s_sets[0];
   drop_first_set();
+  bool more = false;
+  for (int i = 0; i < s_meta.set_count; i++) more = more || (s_sets[i].climb && strcmp(s_sets[i].name, done.name) == 0);
+  if (done.climb && !more) {
+    SetInfo next = done;
+    next_id(done.set_id, next.set_id);
+    next.reps = event->reps_done;
+    snprintf(next.label, sizeof(next.label), "Climb %d", (atoi(done.label + 6) + 1) % 1000);
+    put_first(&next);
+  }
   if (s_meta.set_count == 0) {
     copy(s_meta.headline, "Waiting for phone", sizeof(s_meta.headline));
     s_meta.detail[0] = '\0';
