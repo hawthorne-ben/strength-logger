@@ -60,7 +60,7 @@ smoke_6_rest: black, ring 79% | Rest | 0:48 | Bench Press | 135 lb | x | 8 | 1 t
 53_hard: black, ring 100% | Rest 3:00 | Bouldering | [Hard] | V5 | Hold down to undo
 54_fell_high: black, ring 98% | Rest 2:57 | Bouldering | [Fell 85%] | V5 | Hold down to undo
 55_fell_midway: black, ring 96% | Rest 2:54 | Bouldering | [Fell 50%] | V5 | Hold down to undo
-56_next: black, ring 93% | Rest | 2:48 | Bouldering | V5 | 1 to sync
+56_next: black, ring 93% | Rest | 2:49 | Bouldering | V5 | 1 to sync
 57_easy: black, ring 98% | Rest 2:57 | Bouldering | [Easy] | V5 | 1 to sync
 58_step_back: black, ring 96% | Rest 2:54 | Bouldering | [V5] | 1 to sync
 59_still_climbing: white | Climb 3 | 0:08 | Bouldering | V4 | 1 to sync
@@ -72,7 +72,7 @@ smoke_6_rest: black, ring 79% | Rest | 0:48 | Bench Press | 135 lb | x | 8 | 1 t
 71_four_to_sync: black | Waiting for phone | 4 to sync
 72_full: white | Climb 6 | 0:05 | Bouldering | V2 | 5 to sync
 73_late: red | Rest | 5:05 | Squat | 225 lb | x | 5
-74_notification: white | Set 3 of 3 | 0:04 | Squat | 225 lb | x | 5
+74_notification: white | Set 3 of 3 | 0:03 | Squat | 225 lb | x | 5
 64_yoga: white | Practice | 66:40 | Yoga | 45 min
 65_moderate: black, ring 100% | Rest 1:00 | Yoga | [Moderate] | Hold down to undo
 66_easy: black, ring 94% | Rest 0:57 | Yoga | [Easy] | Hold down to undo
@@ -80,4 +80,4 @@ smoke_6_rest: black, ring 79% | Rest | 0:48 | Bench Press | 135 lb | x | 8 | 1 t
 68_yoga_sent: black | Waiting for phone | 1 to sync
 69_yoga_done: black | Cooldown | 0:00 | 65 min, hard
 6a_yoga_waiting: black | Practice | Yoga | 50 min
-6b_after_yoga: black, ring 94% | Rest | 0:57 | Pull-Up | 8 | reps | 1 to sync
+6b_after_yoga: black, ring 93% | Rest | 0:56 | Pull-Up | 8 | reps | 1 to sync

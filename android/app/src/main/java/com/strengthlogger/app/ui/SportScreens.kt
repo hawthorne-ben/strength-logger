@@ -162,8 +162,8 @@ fun LoadScreen(stats: Stats, activities: List<Activity>, exercises: List<Exercis
     val today = LocalDate.now()
     val days = remember(stats, activities, known, sports, today) {
         (0L..6L).map { today.minusDays(it) }.map { day ->
-            day to stats.sessions.filter { it.date() == day }.map { it.session.name to it.load(known) } +
-                activities.filter { it.date() == day }.map { (if (it.isCommute) "Commute" else it.label) to it.load(sports.ftp) }
+            day to stats.sessions.filter { it.date() == day }.map { Triple(it.session.name, it.load(known), it.session.id as String?) } +
+                activities.filter { it.date() == day }.map { Triple(if (it.isCommute) "Commute" else it.label, it.load(sports.ftp), null) }
         }.filter { it.second.isNotEmpty() }
     }
     val history = remember(stats, activities, exercises, sports, today) { loadDays(stats.loadByDay(activities, exercises, sports.ftp), today) }
@@ -193,7 +193,7 @@ fun LoadScreen(stats: Stats, activities: List<Activity>, exercises: List<Exercis
         }
         days.forEach { (day, rows) ->
             item(key = "$day") { SectionLabel(when (day) { today -> "Today"; today.minusDays(1) -> "Yesterday"; else -> day.format(weekday) }) }
-            items(rows) { (name, amount) -> LineItem(name) { Text("${amount.roundToInt()}", style = type.titleMedium) } }
+            items(rows) { (name, amount, id) -> LineItem(name, if (id == null) Modifier else Modifier.clickable { nav.open("past", id) }) { Text("${amount.roundToInt()}", style = type.titleMedium) } }
         }
         item { Note("100 is about three hours of riding in the hills.", Modifier.padding(start = MARGIN, end = MARGIN, top = 16.dp)) }
     }
@@ -229,7 +229,7 @@ fun LogCardioScreen(start: Kind?, sports: Sports, toStrava: Boolean, nav: Naviga
             }
             Choices(Effort.entries.map { it.name }, effort.ordinal, "How hard", row) { effort = Effort.entries[it] }
             Choices(listOf("Today", "Yesterday"), if (yesterday) 1 else 0, "When", row) { yesterday = it == 1 }
-            if (toStrava) LineItem("Send to Strava") {
+            if (toStrava) LineItem("Send to Strava", Modifier.clickable { send = !send }) {
                 Box(Modifier.offset(x = TICK_INSET)) { Tick(send, false, "Send to Strava, ${if (send) "on" else "off"}") { send = !send } }
             }
         }

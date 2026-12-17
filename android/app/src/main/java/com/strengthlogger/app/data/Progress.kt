@@ -50,7 +50,7 @@ fun Stats.ready(exercise: String, templates: List<TemplateWithSets>, now: Long =
     val bodyLb = body.latest?.weightLb
     val top = last.sets.top(bodyLb) ?: return null
     val template = templates.find { it.template.id == last.session.templateId }
-    val planned = template?.sets?.filter { it.exercise == exercise && !it.warmup }?.maxByOrNull { it.strength(bodyLb, countLeft = false) }
+    val planned = template?.sets?.filter { it.exercise == exercise }?.maxByOrNull { it.strength(bodyLb, countLeft = false) }
     val bar = planned ?: top
     fun SessionSet.left(atLeast: Int) =
         repsLeft != null && repsLeft >= atLeast && load(bodyLb) >= bar.load(bodyLb) && reps >= bar.reps
@@ -66,7 +66,7 @@ fun Stats.ready(exercise: String, templates: List<TemplateWithSets>, now: Long =
 
 /** The set still to do in this workout that [ready] is about. Null if it already asks for that much. */
 fun List<SessionSet>.setFor(ready: Ready, bodyLb: Double?): SessionSet? {
-    val top = filter { !it.warmup }.maxByOrNull { it.strength(bodyLb, countLeft = false) } ?: return null
+    val top = maxByOrNull { it.strength(bodyLb, countLeft = false) } ?: return null
     val goal = top.copy(weightLb = ready.weightLb, reps = ready.reps)
     return top.takeIf { !it.done && it.startedAt == null && it.strength(bodyLb, false) < goal.strength(bodyLb, false) }
 }
@@ -82,7 +82,7 @@ data class Suggestion(val setId: String, val weightLb: Double, val reps: Int, va
  */
 fun Stats.suggestion(group: List<SessionSet>): Suggestion? {
     val last = group.working().maxByOrNull { it.completedAt!! } ?: return null
-    val next = group.firstOrNull { !it.done && !it.warmup }?.takeIf { it.startedAt == null && it.reps > 0 } ?: return null
+    val next = group.firstOrNull { !it.done }?.takeIf { it.startedAt == null && it.reps > 0 } ?: return null
     if (last.repsLeft == null || ExerciseLibrary.isAssisted(next.exercise)) return null
     val bodyLb = body.latest?.weightLb
     if (last.repsLeft == 0 && next.weightLb > last.weightLb) {

@@ -8,7 +8,7 @@ import java.util.UUID
  * Templates as text, to keep, edit by hand, or build into the app:
  *
  *     # Push day
- *     Bench Press: 45 x 10 warm-up, 3 sets of 135 x 8
+ *     Bench Press: 45 x 10, 3 sets of 135 x 8
  *     Push-Up: 2 sets of 15
  *     Sled Drag [Quads]: 90 x 20
  *     Bouldering: V4
@@ -18,7 +18,8 @@ import java.util.UUID
 object TemplateFile {
     class Planned(val name: String, val sets: List<SessionSet>, val exercises: List<CustomExercise>)
 
-    private val set = Regex("""(?:(\d+) sets? of )?(?:(\d+(?:\.\d+)?) ?(?:lb )?[x×] ?)?(\d+)( warm-up)?""", RegexOption.IGNORE_CASE)
+    // Sets used to be marked as warm-ups, which is skipped.
+    private val set = Regex("""(?:(\d+) sets? of )?(?:(\d+(?:\.\d+)?) ?(?:lb )?[x×] ?)?(\d+)(?: warm-up)?""", RegexOption.IGNORE_CASE)
     private val climb = Regex("""(?:(\d+) sets? of )?(\S+)""", RegexOption.IGNORE_CASE)
     private val minutes = Regex("""(\d+)(?: ?min(?:utes)?)?""", RegexOption.IGNORE_CASE)
     private val exercise = Regex("""(.+?)(?: *\[(.+)])?""")
@@ -63,10 +64,10 @@ object TemplateFile {
             } else line.substringAfterLast(':').split(',').flatMap { part ->
                 val match = set.matchEntire(part.trim())
                 check(match != null, "can't read “${part.trim()}” as a set")
-                val (count, weight, reps, warmup) = match!!.destructured
+                val (count, weight, reps) = match!!.destructured
                 val planned = SessionSet(
                     groupId = group, exercise = name, reps = reps.toIntOrNull() ?: 0,
-                    weightLb = weight.toDoubleOrNull() ?: 0.0, warmup = warmup.isNotEmpty(),
+                    weightLb = weight.toDoubleOrNull() ?: 0.0,
                 )
                 val times = if (count.isEmpty()) 1 else count.toIntOrNull() ?: 0
                 check(planned.reps in 1..999 && planned.weightLb < 10_000 && times in 1..50, "“${part.trim()}” is out of range")
@@ -102,7 +103,7 @@ object TemplateFile {
         set.grade?.let { return it }
         if (set.isYoga) return set.minutesLabel
         val weight = if (set.weightLb % 1 == 0.0) "${set.weightLb.toLong()}" else "${set.weightLb}"
-        return (if (set.weightLb > 0) "$weight x " else "") + set.reps + if (set.warmup) " warm-up" else ""
+        return (if (set.weightLb > 0) "$weight x " else "") + set.reps
     }
 }
 

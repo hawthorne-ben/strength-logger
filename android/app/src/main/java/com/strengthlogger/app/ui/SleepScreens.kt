@@ -72,8 +72,8 @@ fun SleepScreen(sleep: SleepLog, nav: Navigator) {
     val to = maxOf(from + 60, -(-(wakes.maxOrNull() ?: 0)).floorDiv(60) * 60)
     Page("Sleep", nav::back) {
         if (state != null) item {
-            BigFigure(if (state.debt == 0) "0h" else slept(state.debt), "of sleep debt from the last 7 days")
-            Note(if (sleep.learned(today)) "Your usual is ${slept(state.usual)} a night" else "Assumes ${slept(state.usual)} a night until there are $LEARN_FROM", Modifier.padding(horizontal = MARGIN), type.bodyLarge)
+            BigFigure(if (state.debt == 0) "0h" else slept(state.debt), "of sleep debt")
+            Note("${slept(ENOUGH.first)} to ${slept(ENOUGH.last)} a night is enough", Modifier.padding(horizontal = MARGIN), type.bodyLarge)
         }
         if (beds.isNotEmpty()) item {
             Row(Modifier.padding(start = MARGIN, end = MARGIN, top = 28.dp, bottom = 4.dp)) {
@@ -93,6 +93,10 @@ fun SleepScreen(sleep: SleepLog, nav: Navigator) {
                 Text(time(steady.at).format(clockFormat), style = type.titleMedium)
                 Note("± ${slept(steady.give)}", Modifier.width(72.dp), type.titleMedium.copy(textAlign = TextAlign.End))
             }
+        } else if (beds.isNotEmpty()) item {
+            SectionLabel("Usually")
+            val left = sleep.untilSteady(today)
+            Note("Shows after $left more night${if (left == 1) "" else "s"}", Modifier.padding(horizontal = MARGIN), type.bodyLarge)
         }
     }
 }

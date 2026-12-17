@@ -15,7 +15,7 @@ data class PastSession(
     val bestSends: Map<String, Int> = emptyMap(),
 ) {
     val volumeLb = sets.volumeLb()
-    val workingSets = sets.count { it.done && !it.warmup }
+    val workingSets = sets.count { it.done }
     val hardSets = sets.hardSets(bodyLb)
     private val lastDoneAt = sets.mapNotNull { it.completedAt }.maxOrNull()
 
@@ -69,7 +69,7 @@ data class ExerciseDay(val session: Session, val sets: List<SessionSet>, val bod
 data class PersonalRecord(val exercise: String, val set: SessionSet)
 
 /** The sets that say something about lifting. Everything about weight and reps goes by these, which keeps climbs out of it. */
-fun List<SessionSet>.working() = lifting().filter { it.done && !it.warmup && it.reps > 0 }
+fun List<SessionSet>.working() = lifting().filter { it.done && it.reps > 0 }
 
 fun List<SessionSet>.volumeLb() = working().sumOf { it.totalReps * it.weightLb }
 
@@ -127,8 +127,8 @@ class Stats(sessions: List<PastSession> = emptyList(), val body: BodyweightLog =
 
     /** The set from last time that lines up with [set]: first with first, and so on. */
     fun previous(set: SessionSet, group: List<SessionSet>): SessionSet? {
-        val index = group.filter { it.warmup == set.warmup }.indexOfFirst { it.id == set.id }
-        return last(set.exercise).filter { it.warmup == set.warmup }.getOrNull(index)
+        val index = group.indexOfFirst { it.id == set.id }
+        return last(set.exercise).getOrNull(index)
     }
 
     /**

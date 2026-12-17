@@ -85,6 +85,14 @@ class WorkoutTest {
         return id
     }
 
+    @Test fun weightsStepAsOnTheWatch() {
+        fun up(lb: Double, planned: Double = lb) = weightStepped(lb, true, planned)
+        fun down(lb: Double, planned: Double = lb) = weightStepped(lb, false, planned)
+        assertEquals(listOf(11.0, 27.5, 102.5, 105.0, 190.0), listOf(up(10.0), up(25.0), up(100.0, 72.5), up(100.0), up(185.0)))
+        assertEquals(listOf(95.0, 97.5, 24.0, 22.5, 0.0), listOf(down(100.0, 100.0) - 2.5, down(100.0), down(25.0), down(25.0, 12.5), down(0.0)))
+        for (lb in listOf(0.0, 10.0, 24.0, 25.0, 60.0, 97.5, 100.0, 102.5, 225.0)) assertEquals("$lb", lb, down(up(lb), lb), 0.0)
+    }
+
     @Test fun completingTwiceCountsOnce() = runBlocking {
         startPushDay()
         val id = sets()[0].id
@@ -128,8 +136,8 @@ class WorkoutTest {
         val sets = repo.activeNow()!!.sets
         assertEquals("typed before ticking is kept", listOf(3, 2, null, null), sets.map { it.repsLeft })
         assertTrue("next time starts blank", newExercise("Bench Press", sets).all { it.repsLeft == null })
-        repo.edit { it.withRepsLeft(a.id, null).withWarmup(b.id, true) }
-        assertTrue(repo.activeNow()!!.sets.all { it.repsLeft == null })
+        repo.edit { it.withRepsLeft(a.id, null) }
+        assertEquals(listOf(null, 2, null, null), repo.activeNow()!!.sets.map { it.repsLeft })
     }
 
     @Test fun startingTwiceKeepsTheFirstAndTemplatesStayIndependent() = runBlocking {
@@ -222,11 +230,10 @@ class WorkoutTest {
     }
 
     @Test fun restTargetGrowsWithTheSet() {
-        fun target(lb: Double, reps: Int, warmup: Boolean = false) =
-            restTargetSec(SessionSet(groupId = "", exercise = "", reps = reps, weightLb = lb, warmup = warmup))
+        fun target(lb: Double, reps: Int) =
+            restTargetSec(SessionSet(groupId = "", exercise = "", reps = reps, weightLb = lb))
         assertEquals(listOf(105, 150, 195, 240), listOf(target(30.0, 12), target(165.0, 8), target(315.0, 10), target(800.0, 10)))
         assertEquals("bodyweight goes by reps", listOf(120, 150), listOf(target(0.0, 6), target(0.0, 13)))
-        assertTrue(target(95.0, 8, warmup = true) < target(95.0, 8))
         assertEquals(60, target(0.0, 0))
     }
 
@@ -278,14 +285,13 @@ class WorkoutTest {
     }
 
     @Test fun heavySetsGetALongerRest() {
-        fun set(lb: Double, reps: Int, name: String = "Bench", done: Boolean = true, warmup: Boolean = false, left: Int? = null) =
-            SessionSet(groupId = "", exercise = name, reps = reps, weightLb = lb, completedAt = if (done) 1 else null, warmup = warmup, repsLeft = left)
+        fun set(lb: Double, reps: Int, name: String = "Bench", done: Boolean = true, left: Int? = null) =
+            SessionSet(groupId = "", exercise = name, reps = reps, weightLb = lb, completedAt = if (done) 1 else null, repsLeft = left)
         val top = set(225.0, 3)
         assertEquals("the top of a pyramid", listOf(165, 180), listOf(restTargetSec(set(135.0, 12), listOf(top)), restTargetSec(top)))
         assertEquals("few reps at a light weight", 120, restTargetSec(set(135.0, 5), listOf(top)))
         assertEquals("only if that was done", 180, restTargetSec(set(135.0, 5), listOf(set(225.0, 3, done = false), set(225.0, 3, "Squat"))))
         assertEquals("stopping early isn't heavy", 120, restTargetSec(set(225.0, 3, left = 3)))
-        assertTrue("nor is a warm-up", restTargetSec(set(225.0, 3, warmup = true)) < 120)
         assertEquals("even without a rep", 180, restTargetSec(set(225.0, 0), listOf(top)))
     }
 
@@ -335,22 +341,41 @@ class WorkoutTest {
         assertEquals(140.0, stats.last("Bench").single().weightLb, 0.0)
     }
 
-    @Test fun warmupsStayOutOfTheNumbers() = runBlocking {
+    @Test fun doingAnotherExerciseNext() = runBlocking {
+        fun List<SessionSet>.names() = map { it.exercise.take(1) + it.reps }
         repo.start(null)
-        repo.edit { (it + plan("Squat", 225.0, 5, 5)).let { s -> s.withWarmup(s[0].id, true) } }
-        sets().forEach { repo.complete(it.id) }
-        assertEquals(5 * 225.0, sets().volumeLb(), 0.0)
-        repo.finish()
-        assertEquals(1, stats().sessions.single().workingSets)
+        repo.edit { plan("Bench", 135.0, 8, 7) + plan("Fly", 50.0, 12, 11) + plan("Press", 95.0, 6, 5, 4) }
+        repo.edit { it.withNext(it.find { s -> s.reps == 6 }!!.id) }
+        assertEquals("nothing done yet", listOf("P6", "P5", "P4", "B8", "B7", "F12", "F11"), sets().names())
+        repo.complete(sets()[0].id)
+        repo.startSet(sets()[1].id)
+        repo.edit { it.withNext(it.find { s -> s.reps == 11 }!!.id) }
+        assertEquals(listOf("F11", "F12", "P6", "P5", "P4", "B8", "B7"), sets().names())
+        assertEquals("what is under way is finished first", "P5", listOf(sets().current()!!).names().single())
+        assertEquals(PebbleDictionaryItem.Text("Fly"), WatchProtocol.state(active())[21u])
+        repo.complete(sets()[3].id)
+        assertEquals("F11", listOf(sets().current()!!).names().single())
+        assertEquals("the watch goes on from there", PebbleDictionaryItem.Text(sets().current()!!.id), WatchProtocol.state(active())[WatchProtocol.SET_ID])
+        sets().take(2).forEach { repo.complete(it.id) }
+        assertEquals("then back to what was skipped", "P4", listOf(sets().current()!!).names().single())
+        repo.edit { it.withNext(it.last().id) }
+        assertEquals("done sets stay where they were", listOf("F11", "F12", "B7", "B8", "P6", "P5", "P4"), sets().names())
+        assertEquals("not if it is done", sets(), sets().withNext(sets()[0].id))
+    }
+
+    @Test fun aTemplateKeepsItsOrder() {
+        val template = plan("Bench", 135.0, 8) + plan("Fly", 50.0, 12) + plan("Press", 95.0, 6)
+        val did = plan("Press", 100.0, 6) + plan("Bench", 135.0, 8) + plan("Dip", 0.0, 9)
+        assertEquals(listOf("Bench", "Dip", "Press"), did.forTemplate(template).map { it.exercise })
+        assertEquals(listOf("Press", "Bench", "Dip"), did.forTemplate().map { it.exercise })
     }
 
     @Test fun previousLinesUpSetBySet() = runBlocking {
         repo.start(null)
-        repo.edit { (it + plan("Squat", 225.0, 8, 5, 4)).let { s -> s.withWarmup(s[0].id, true) } }
+        repo.edit { it + plan("Squat", 225.0, 8, 5, 4) }
         sets().forEach { repo.complete(it.id) }
         repo.finish()
         val group = newExercise("Squat", stats().last("Squat"))
-        assertEquals(listOf(true, false, false), group.map { it.warmup })
         assertEquals(listOf(8, 5, 4), group.map { stats().previous(it, group)!!.reps })
         val longer = group.withSetAdded(group[0].groupId)
         assertNull(stats().previous(longer.last(), longer))
@@ -395,15 +420,14 @@ class WorkoutTest {
 
     @Test fun stateMatchesTheWatchProtocol() = runBlocking {
         startPushDay()
-        repo.edit { it.withWarmup(it[3].id, true) }
         repo.complete(sets()[0].id)
         val s = WatchProtocol.state(active())
         assertEquals(PebbleDictionaryItem.UInt8(4), s[WatchProtocol.SET_COUNT])
         assertEquals("Set 2 of 3", s.string(30u))
         assertEquals(PebbleDictionaryItem.Int32(13500) to PebbleDictionaryItem.Int32(8), s[60u] to s[70u])
         assertEquals("Press", s.string(22u))
-        assertEquals("Warm-up", s.string(32u))
-        assertEquals("Set 1 of 1", s.string(33u))
+        assertEquals("Set 1 of 2", s.string(32u))
+        assertEquals("Set 2 of 2", s.string(33u))
         assertEquals(PebbleDictionaryItem.UInt16(restTargetSec(sets()[1])), s[50u])
         assertEquals(PebbleDictionaryItem.UInt32(1000), s[WatchProtocol.REST_START])
         assertEquals(PebbleDictionaryItem.UInt16(restTargetSec(sets()[0])), s[WatchProtocol.REST_TARGET])

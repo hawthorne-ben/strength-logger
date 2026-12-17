@@ -35,8 +35,16 @@ fun List<SessionSet>.withoutExercise(groupId: String) = filter { it.groupId != g
 fun List<SessionSet>.withNumbers(setId: String, weightLb: Double? = null, reps: Int? = null) =
     map { if (it.id == setId) it.copy(weightLb = weightLb ?: it.weightLb, reps = reps ?: it.reps) else it }
 
-fun List<SessionSet>.withWarmup(setId: String, warmup: Boolean) =
-    map { if (it.id == setId) it.copy(warmup = warmup, repsLeft = it.repsLeft.takeIf { !warmup }) else it }
+/**
+ * The next weight up or down, as on the watch: 5 lb from 100 up, 2.5 lb from 25, and 1 lb below that. A set that was
+ * [planned] in half pounds goes by 2.5 throughout. Going down from a boundary uses the smaller step, so that up and
+ * down always undo each other.
+ */
+fun weightStepped(lb: Double, up: Boolean, planned: Double = lb): Double {
+    val from = if (up) lb else lb - 0.01
+    val step = if (planned % 1 == 0.5 || lb % 1 == 0.5) 2.5 else if (from >= 100) 5.0 else if (from >= 25) 2.5 else 1.0
+    return (if (up) lb + step else lb - step).coerceIn(0.0, 9999.0)
+}
 
 /** Null takes the answer back. */
 fun List<SessionSet>.withRepsLeft(setId: String, repsLeft: Int?) =
@@ -61,6 +69,18 @@ fun List<SessionSet>.withExerciseMoved(groupId: String, direction: Int): List<Se
     return groups.flatten()
 }
 
-/** "W" for warm-ups, otherwise the number among the working sets. */
-fun List<SessionSet>.setLabel(set: SessionSet): String =
-    if (set.warmup) "W" else "${filter { !it.warmup }.indexOfFirst { it.id == set.id } + 1}"
+/**
+ * Does this set next, for when a machine is taken: it goes first of what is left of its exercise, and that before any
+ * other exercise with sets left. So what was skipped comes after it. A set under way is still finished first.
+ */
+fun List<SessionSet>.withNext(setId: String): List<SessionSet> {
+    val next = find { it.id == setId && !it.done } ?: return this
+    val (own, others) = groups().partition { it.first().groupId == next.groupId }
+    val group = own.single().filter { it.id != setId }.toMutableList().apply { add(own.single().indexOfFirst { !it.done }, next) }
+    val skipped = others.indexOfFirst { sets -> sets.any { !it.done } }
+    val at = minOf(groups().indexOf(own.single()), if (skipped < 0) Int.MAX_VALUE else skipped)
+    return (others.take(at) + listOf(group) + others.drop(at)).flatten()
+}
+
+/** The number of the set in its exercise. */
+fun List<SessionSet>.setLabel(set: SessionSet) = "${indexOfFirst { it.id == set.id } + 1}"

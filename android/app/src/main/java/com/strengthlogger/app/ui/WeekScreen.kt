@@ -26,6 +26,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -34,10 +35,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.strengthlogger.app.Writer
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
@@ -133,34 +137,45 @@ private fun WeekPage(
         }
         item {
             LogCardioRow(nav)
-            if (stats.sessions.isEmpty()) return@item
-            ActionRow(if (stats.sessions.size == 1) "All workouts" else "All ${stats.sessions.size} workouts") { nav.open("log") }
+            val all = stats.sessions.size + activities.count { !it.isCommute }
+            if (all == 0) return@item
+            ActionRow("All ${if (all == 1) "" else "$all "}${if (activities.isEmpty()) "workouts" else "activities"}") { nav.open("log") }
             Rule(Modifier.padding(horizontal = MARGIN))
         }
     }
 }
 
-/** Every workout there is, by month. Searching for an exercise also shows what you did of it. */
+/** A workout, with the [sets] that were searched for, or something done elsewhere. */
+private class Found(val past: PastSession? = null, val sets: List<SessionSet> = emptyList(), val activity: Activity? = null) {
+    val at get() = activity?.startedAt ?: past!!.session.startedAt
+}
+
+/** Everything there is but commutes, by month. Searching for an exercise also shows what you did of it. */
 @Composable
-fun LogScreen(stats: Stats, nav: Navigator) {
+fun LogScreen(stats: Stats, nav: Navigator, activities: List<Activity> = emptyList(), onCommute: (Activity, Boolean) -> Unit = { _, _ -> }, onDelete: (Cardio) -> Unit = {}) {
     var query by rememberSaveable { mutableStateOf("") }
     val found = remember(stats, query) {
-        if (query.isBlank()) stats.sessions.map { it to emptyList<SessionSet>() }
+        if (query.isBlank()) stats.sessions.map { Found(it) }
         else stats.sessions.mapNotNull { past ->
             val sets = past.sets.filter { it.done && ExerciseLibrary.matches(it.exercise, query) }
-            if (sets.isNotEmpty() || ExerciseLibrary.matches(past.session.name, query)) past to sets else null
+            if (sets.isNotEmpty() || ExerciseLibrary.matches(past.session.name, query)) Found(past, sets) else null
         }
     }
+    val others = remember(activities, query) { activities.filter { !it.isCommute && (query.isBlank() || ExerciseLibrary.matches(it.label, query) || it.title?.let { title -> ExerciseLibrary.matches(title, query) } == true) } }
+    val rows = remember(found, others) { (found + others.map { Found(activity = it) }).sortedByDescending { it.at } }
     SearchPage(
-        "Workouts", nav::back,
+        if (activities.isEmpty()) "Workouts" else "Activities", nav::back,
         search = { LineField(query, { query = it }, "Search by name or exercise", Modifier.padding(horizontal = MARGIN), capitals = KeyboardCapitalization.Words) },
     ) {
-            if (found.isEmpty()) item { Note("No workouts with that.", Modifier.padding(horizontal = MARGIN, vertical = 20.dp), type.bodyLarge) }
-            found.groupBy { YearMonth.from(it.first.date()) }.forEach { (month, rows) ->
+            if (rows.isEmpty()) item { Note("Nothing with that.", Modifier.padding(horizontal = MARGIN, vertical = 20.dp), type.bodyLarge) }
+            rows.groupBy { YearMonth.from(Instant.ofEpochSecond(it.at).atZone(ZoneId.systemDefault())) }.forEach { (month, rows) ->
                 stickyLabel(month.format(if (month.year == LocalDate.now().year) thisYear else otherYears))
-                items(rows, key = { it.first.session.id }) { (past, sets) ->
-                    val records = remember(stats, past) { stats.records(past.session.id).size }
-                    PastRow(past, records, sets) { nav.open("past", past.session.id) }
+                items(rows, key = { it.activity?.key ?: it.past!!.session.id }) { one ->
+                    one.activity?.let { ActivityRow(it, onCommute, onDelete) }
+                    one.past?.let { past ->
+                        val records = remember(stats, past) { stats.records(past.session.id).size }
+                        PastRow(past, records, one.sets) { nav.open("past", past.session.id) }
+                    }
                 }
             }
     }
@@ -183,7 +198,7 @@ private fun shortSet(set: SessionSet) = if (set.isYoga) listOf(set).yogaText() ?
 private fun WeekPicker(text: String, onEarlier: (() -> Unit)?, onLater: (() -> Unit)?) {
     @Composable
     fun arrow(glyph: Glyph, what: String, go: (() -> Unit)?) = Box(
-        Modifier.size(38.dp, 44.dp).clickable(go != null, role = Role.Button) { go?.invoke() }.semantics { contentDescription = what }.alpha(if (go == null) 0.25f else 1f),
+        Modifier.size(44.dp, 48.dp).clickable(go != null, role = Role.Button) { go?.invoke() }.semantics { contentDescription = what }.alpha(if (go == null) 0.25f else 1f),
         contentAlignment = Alignment.Center,
     ) { GlyphMark(glyph) }
     Text(text, Modifier.width(122.dp), style = type.bodyLarge, maxLines = 1)
@@ -199,7 +214,7 @@ private fun WeeklyStats(weeks: List<Week>, picked: Int, measure: Measure, onMeas
         Row(Modifier.fillMaxWidth().padding(start = MARGIN, end = MARGIN, top = 16.dp).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
             Note("Last $WEEKS weeks", Modifier.weight(1f))
             if (onShow != null) Text(
-                "Show ${if (picked == weeks.lastIndex) "last 7 days" else week.text()}", Modifier.clickable(role = Role.Button, onClick = onShow).padding(vertical = 12.dp),
+                "Show ${if (picked == weeks.lastIndex) "last 7 days" else week.text()}", Modifier.clickable(role = Role.Button, onClick = onShow).padding(start = 16.dp, top = 12.dp, bottom = 12.dp),
                 style = type.bodyMedium.copy(textDecoration = TextDecoration.Underline),
             )
         }
@@ -233,7 +248,7 @@ private val otherYears = DateTimeFormatter.ofPattern("MMMM yyyy")
 /** What was done on each day. */
 private fun Week.kinds(others: List<Activity>): Map<LocalDate, List<Kind>> {
     val here = sessions.flatMap { past -> past.sets.filter { it.done }.map { past.date() to if (it.isYoga) Kind.Yoga else if (it.isClimb) Kind.Climb else Kind.Lift } }
-    return (here + others.map { it.date() to it.kind }).groupBy({ it.first }, { it.second }).mapValues { it.value.distinct().sorted() }
+    return (here + others.filter { !it.isCommute }.map { it.date() to it.kind }).groupBy({ it.first }, { it.second }).mapValues { it.value.distinct().sorted() }
 }
 
 /** What the marks below it mean, at the end of the line. */
@@ -248,7 +263,7 @@ private fun Legend(kinds: List<Kind>, modifier: Modifier) = FlowRow(modifier, ho
     }
 }
 
-/** A mark for everything that was done on each of the seven days, from margin to margin. The list below has the rest. */
+/** A mark for everything but commutes that was done on each of the seven days, from margin to margin. The list below has the rest. */
 @Composable
 private fun DayStrip(week: Week, kinds: Map<LocalDate, List<Kind>>) {
     Row(Modifier.fillMaxWidth().padding(start = MARGIN, end = MARGIN, top = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -297,35 +312,60 @@ private fun Mark(kind: Kind, side: Dp) {
 /** Something from Strava, which also has the rest of it, or something you typed in. */
 @Composable
 private fun ActivityRow(activity: Activity, onCommute: (Activity, Boolean) -> Unit, onDelete: (Cardio) -> Unit) {
-    val context = LocalContext.current
     val mine = activity.logged
-    val open = Modifier.clickable {
+    DayRow(activity.date(), Modifier.opening(activity)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(activity.heading, Modifier.weight(1f), style = type.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Worded and underlined as Strava asks for.
+            if (mine == null) Text("View on Strava", Modifier.padding(start = 12.dp), style = type.bodySmall.copy(textDecoration = TextDecoration.Underline), color = colors.onSurfaceVariant)
+            else Box(Modifier.padding(start = 12.dp).tucked()) { ActionMenu("Options for ${activity.label}", "Delete" to { onDelete(mine) }) }
+        }
+        Row {
+            Column(Modifier.weight(1f)) {
+                activity.title?.let { Note(it) }
+                Note(activity.figures().joinToString("  ·  "))
+                mine?.error?.let { Note(it) }
+            }
+            if (activity.isCommute || activity.canBeCommute && (activity.ownCommute != null || activity.meters < COMMUTE_MAYBE && activity.movingSec < 3600)) Note(
+                if (activity.isCommute) "Not a commute" else "Mark as commute",
+                Modifier.reaching(13.dp).clickable(role = Role.Button) { onCommute(activity, !activity.isCommute) }.padding(start = 16.dp, top = 1.dp, bottom = 13.dp),
+                type.bodySmall.copy(textDecoration = TextDecoration.Underline),
+            )
+        }
+    }
+}
+
+/** A tap shows it on Strava, if that is where it is from. */
+@Composable
+internal fun Modifier.opening(activity: Activity): Modifier {
+    val context = LocalContext.current
+    if (activity.logged != null) return this
+    return clickable(onClickLabel = "View on Strava") {
         try {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.strava.com/activities/${activity.id}")))
         } catch (_: ActivityNotFoundException) {
             // No browser and no Strava app.
         }
     }
-    DayRow(activity.date(), if (mine == null) open else Modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (activity.isCommute) "Commute" else activity.label, Modifier.weight(1f), style = type.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            // Worded and underlined as Strava asks for.
-            if (mine == null) Text("View on Strava", Modifier.padding(start = 12.dp), style = type.bodySmall.copy(textDecoration = TextDecoration.Underline), color = colors.onSurfaceVariant)
-            else ActionMenu("Options for ${activity.label}", "Delete" to { onDelete(mine) })
-        }
-        activity.title?.let { Note(it) }
-        Note(activity.figures().joinToString("  ·  "))
-        mine?.error?.let { Note(it) }
-        if (activity.isCommute || activity.canBeCommute && activity.meters < COMMUTE_MAYBE) Text(
-            if (activity.isCommute) "Count as training" else "Count as a commute",
-            Modifier.clickable(role = Role.Button) { onCommute(activity, !activity.isCommute) }.padding(top = 8.dp, bottom = 4.dp),
-            style = type.labelLarge.copy(textDecoration = TextDecoration.Underline),
-        )
-    }
 }
 
-/** Nobody commutes further than this, in meters. */
-private const val COMMUTE_MAYBE = 32_000
+private val Activity.heading get() = if (isCommute) "Commute" else label
+
+/** Can be tapped so far below what it takes up, where there is space anyway. */
+private fun Modifier.reaching(below: Dp) = layout { measurable, constraints ->
+    val all = measurable.measure(constraints)
+    layout(all.width, all.height - below.roundToPx()) { all.place(0, 0) }
+}
+
+/** A three dot button that takes up no more than its dots, so that it fits a line of text and ends where the line does. It can still be tapped all around them. */
+private fun Modifier.tucked() = layout { measurable, constraints ->
+    val all = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0, maxHeight = Constraints.Infinity))
+    val around = 13.dp.roundToPx()
+    layout(all.width - around - 16.dp.roundToPx(), all.height - 2 * around) { all.place(-around, -around) }
+}
+
+/** A ride this long in meters, or an hour, is hardly one. */
+private const val COMMUTE_MAYBE = 24_000
 
 /** With [found], the sets that were searched for, it shows those instead of everything that was done. */
 @Composable
@@ -375,7 +415,7 @@ private fun ConditionPicker(condition: Condition?, onPick: (Condition?) -> Unit)
             (listOf(null) + Condition.entries).forEach { one ->
                 val chosen = one == condition
                 Box(
-                    Modifier.height(40.dp).clip(BoxShape)
+                    Modifier.height(44.dp).clip(BoxShape)
                         .then(if (chosen) Modifier.background(colors.primary) else Modifier.border(1.dp, colors.outlineVariant, BoxShape))
                         .selectable(chosen, role = Role.RadioButton) { onPick(one) }.padding(horizontal = 14.dp),
                     contentAlignment = Alignment.Center,
@@ -390,7 +430,7 @@ private fun ConditionPicker(condition: Condition?, onPick: (Condition?) -> Unit)
 /** A finished workout. Straight after finishing it also offers to keep the template up to date. */
 @Composable
 fun WorkoutDetail(
-    id: String, justFinished: Boolean, stats: Stats, templates: List<TemplateWithSets>,
+    id: String, justFinished: Boolean, stats: Stats, templates: List<TemplateWithSets>, exercises: List<Exercise>,
     connections: ConnectionsState, sync: Sync, repository: WorkoutRepository, write: Writer, nav: Navigator, sleep: SleepLog = SleepLog(),
 ) {
     val past = stats.sessions.find { it.session.id == id } ?: return
@@ -416,9 +456,10 @@ fun WorkoutDetail(
     ) {
         item {
             if (!justFinished) Note(dayText(past.session.startedAt), Modifier.padding(start = MARGIN, bottom = 20.dp))
-            if (past.onlyYoga) Figures("Time" to minutesText(past.minutes), "Effort" to (past.sets.yoga().mapNotNull { it.effort }.maxOrNull() ?: Yoga.usual).name)
+            val load = "Load" to "${past.load(remember(exercises) { exercises.associateBy { it.name.lowercase() } }).roundToInt()}"
+            if (past.onlyYoga) Figures("Time" to minutesText(past.minutes), load, "Effort" to (past.sets.yoga().mapNotNull { it.effort }.maxOrNull() ?: Yoga.usual).name)
             else Figures(
-                "Time" to minutesText(past.minutes), (if (past.hardSets.size == 1) "Hard set" else "Hard sets") to "${past.hardSets.size}",
+                "Time" to minutesText(past.minutes), load, (if (past.hardSets.size == 1) "Hard set" else "Hard sets") to "${past.hardSets.size}",
                 if (past.volumeLb > 0 || past.sets.none { it.isClimb && it.done }) "Volume" to WatchProtocol.formatVolume(past.volumeLb)
                 else countText(past.sets.count { it.isClimb && it.done }, "climb").split(" ").let { (count, noun) -> noun.replaceFirstChar { it.uppercase() } to count },
             )
@@ -452,7 +493,7 @@ fun WorkoutDetail(
         }
         if (records.isNotEmpty()) {
             item { SectionLabel(if (records.size == 1) "New record" else "New records") }
-            items(records, key = { "record-${it.exercise}" }) { LineItem(it.exercise) { Tag(setText(it.set)) } }
+            items(records, key = { "record-${it.exercise}" }) { LineItem(it.exercise, Modifier.clickable { nav.open("exercise", it.exercise) }) { Tag(setText(it.set)) } }
         }
         if (next.isNotEmpty()) {
             item { SectionLabel("Next time") }
@@ -506,7 +547,8 @@ private fun TemplateOffer(
 ) {
     val done = past.sets.filter { it.done }
     val template = templates.find { it.template.id == past.session.templateId }
-    fun plan(sets: List<SessionSet>) = sets.lifting().map { listOf(it.exercise, it.reps, it.weightLb, it.warmup) } to (sets.climbing() + sets.yoga()).map { it.exercise }.distinct()
+    // Not the order, as that may only be about which machine was free.
+    fun plan(sets: List<SessionSet>) = sets.lifting().groupingBy { listOf(it.exercise, it.reps, it.weightLb) }.eachCount() to (sets.climbing() + sets.yoga()).map { it.exercise }.toSet()
     var message by remember { mutableStateOf<String?>(null) }
     var name by remember { mutableStateOf("") }
     val differs = template != null && justFinished && plan(past.sets) != plan(template.sets)

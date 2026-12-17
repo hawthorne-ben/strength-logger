@@ -642,13 +642,12 @@ static void focus_changed(bool in_focus) {
 }
 
 // Whatever comes next: start the set, confirm the reps, then say how many were left. That
-// last one starts from a guess, and isn't asked after a warm-up. Finishing takes a hold.
+// last one starts from a guess. Finishing takes a hold.
 static void select_clicked(ClickRecognizerRef recognizer, void *context) {
   if (s_select_used || now_ms() < s_locked_until || !workout_active()) return;
   if (s_edit != EDIT_NONE) {
     save_draft();
-  } else if (workout_finished_at() && !workout_asking_reps_left() && (workout_finished_reps() > 0 || workout_active()->climb) &&
-             strcmp(workout_active()->label, "Warm-up") != 0) {
+  } else if (workout_finished_at() && !workout_asking_reps_left() && (workout_finished_reps() > 0 || workout_active()->climb)) {
     workout_ask_reps_left();
     changed_here(SHORT_COOLDOWN_MS);
   } else if (workout_finished_at()) {

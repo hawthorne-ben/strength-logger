@@ -65,8 +65,7 @@ class StravaWorkout(past: PastSession, private val zone: ZoneId = ZoneId.systemD
     private fun lines(sets: List<SessionSet>) = sets.groups().map { group ->
         "${group.first().exercise}: " + group.joinToString(", ") {
             if (it.isYoga) listOf(it).yogaText().orEmpty() else if (it.isClimb) listOfNotNull(it.grade, it.effortText()).joinToString(" ") else (if (it.weightLb > 0) "${WatchProtocol.formatWeight(it.weightLb)} lb × ${it.reps}" else "${it.reps}") +
-                (if (it.eachSide) "/side" else "") +
-                if (it.warmup) " (warm-up)" else ""
+                if (it.eachSide) "/side" else ""
         }
     }
 

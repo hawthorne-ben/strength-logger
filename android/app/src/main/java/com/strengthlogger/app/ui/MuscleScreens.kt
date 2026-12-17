@@ -42,7 +42,8 @@ private fun Goal.text() = if (heavy == null) "${hard.text()} hard sets" else "${
 
 /**
  * What each muscle got that week of one figure, most first. All but the top few are folded away. Goals are
- * for hard sets, so they and body weight only show there, and the muscles furthest from theirs come first.
+ * for hard sets, so they and body weight only show there. Each line is full at the goal then, and they go from the
+ * emptiest to the fullest, with the muscles without a goal last.
  * [onFold] gets the height that is about to go.
  */
 @Composable
@@ -58,10 +59,10 @@ fun MuscleLedger(week: Week, measure: Measure, stats: Stats, exercises: List<Exe
         if (week.start.plusDays(6) == LocalDate.now()) stats.neglected(goals, exercises) else emptySet()
     }
     val sets = measure == Measure.Sets
-    val muscles = ExerciseLibrary.muscles.filter { it in amounts || sets && it in goals }.sortedWith(compareBy<String> { muscle ->
-        val goal = if (sets) goals[muscle] else null
-        if (goal == null) 1.0 else minOf(1.0, (amounts[muscle] ?: 0.0) / goal.hard.first)
-    }.thenByDescending { it in goals && sets }.thenByDescending { amounts[it] ?: 0.0 })
+    val aimed = sets && goals.isNotEmpty()
+    fun filled(muscle: String) = goals[muscle]?.let { minOf(1.0, (amounts[muscle] ?: 0.0) / it.hard.first) } ?: 2.0
+    val muscles = ExerciseLibrary.muscles.filter { it in amounts || sets && it in goals }
+        .sortedWith(compareBy<String> { if (aimed) filled(it) else 0.0 }.thenByDescending { if (aimed) goals[it]?.hard?.first ?: 0 else 0 }.thenByDescending { amounts[it] ?: 0.0 })
     val most = amounts.values.maxOrNull() ?: 1.0
     var unfolded by rememberSaveable { mutableStateOf(false) }
     var rowsPx by remember { mutableIntStateOf(0) }
@@ -79,7 +80,7 @@ fun MuscleLedger(week: Week, measure: Measure, stats: Stats, exercises: List<Exe
             if (sets) {
                 val credit = credits[muscle].total()
                 val goal = goals[muscle]
-                BarLine(amount / MOST_SETS, Modifier.weight(1f), goal?.let { it.hard.first / MOST_SETS..it.hard.last / MOST_SETS })
+                if (!aimed) BarLine(amount / most, Modifier.weight(1f)) else if (goal == null) Spacer(Modifier.weight(1f)) else BarLine(filled(muscle), Modifier.weight(1f))
                 Column(Modifier.width(84.dp), horizontalAlignment = Alignment.End) {
                     Row {
                         Text(setCount(amount), style = type.titleMedium, color = if (muscle in neglected) attention else colors.onSurface)
@@ -122,9 +123,6 @@ private fun Week.shares(measure: Measure, exercises: List<Exercise>): Map<String
     Measure.Volume -> sessions.volumeByExercise().byMuscle(exercises)
     Measure.Load -> emptyMap()  // not all of it is from lifting
 }
-
-/** Where the line for hard sets ends. */
-private const val MOST_SETS = 20.0
 
 /** Filled up to [filled], where 1 is all of it, on a line that is thicker where the [goal] is. */
 @Composable
@@ -270,6 +268,12 @@ fun BodyweightScreen(body: BodyweightLog, nav: Navigator, repository: WorkoutRep
                 }
             }
         }
+        if (body.entries.size >= 2) item(key = "trend") {
+            ProgressChart(body.entries.map { entry ->
+                ProgressPoint(LocalDate.parse(entry.day).atStartOfDay(ZoneId.systemDefault()).toEpochSecond(), entry.weightLb, "${WatchProtocol.formatWeight(entry.weightLb)} lb")
+            }, null) { "${it.toInt()}" }
+            Spacer(Modifier.height(16.dp))
+        }
         items(body.entries.reversed(), key = { it.day }) { entry ->
             LineItem(dayText(entry)) {
                 Text("${WatchProtocol.formatWeight(entry.weightLb)} lb", style = type.bodyLarge)
@@ -318,7 +322,7 @@ fun SharesScreen(exercise: Exercise?, changed: Boolean, nav: Navigator, onEachSi
         if (changed) item { ActionRow("Undo my changes") { onChange(null) } }
         if (exercise.name !in Climbing.exercises && exercise.name != Yoga.NAME) item {
             Spacer(Modifier.height(24.dp))
-            LineItem("Reps are per side") {
+            LineItem("Reps are per side", Modifier.clickable { onEachSide(!exercise.eachSide) }) {
                 Box(Modifier.offset(x = TICK_INSET)) {
                     Tick(exercise.eachSide, false, "Reps are per side, ${if (exercise.eachSide) "on" else "off"}") { onEachSide(!exercise.eachSide) }
                 }

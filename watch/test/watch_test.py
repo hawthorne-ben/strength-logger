@@ -317,9 +317,6 @@ if wanted("guess"):
     u = make("Row", 1, 1, 165, 8, 60); push([u], best=220); inbox.clear(); press(); hold("select"); press(); push([], "Workout done")
     check("a guess nobody confirmed isn't logged", LEFT not in done(u[0])); ack(u[0])
 
-    w = (str(uuid.uuid4()), "Squat", "Warm-up", 95, 5, 60); push([w]); inbox.clear(); press(); hold("select"); press()
-    check("a warm-up isn't asked how many were left", done_ids()[:1] == [w[0]] and LEFT not in done(w[0]))
-    ack(w[0])
     push([make("Single Arm Cable Row Wide", 10, 10, 1002.5, 12, 90)]); shot("21_widest"); press(); hold("select"); press("down"); shot("21b_widest_check")
 
 if wanted("close"):

@@ -42,16 +42,22 @@ data class TodayPlan(
     val strain: Activity?,
     /** How you slept, if that was short enough to go by it. */
     val sleep: SleepState? = null,
+    /** When lifting last tired your legs, if they still are. */
+    val legDay: LocalDate? = null,
 )
 
 /** How far back rides say something about the next one. */
 private const val HARD_DAYS = 2L
 private const val RIDES = 3
+
+/** What a ride needs rested to be more than an easy one. */
+private val LIFTED_LEGS = setOf("Quads", "Glutes")
 private const val RIDES_DAYS = 14L
 
 /**
  * What to do today. Lifting comes first, as in [nextUp], with another sport next to it. The sport comes
- * first once it has been as long as your goal allows, or if everything you lift is still tired.
+ * first once it has been as long as your goal allows, or if everything you lift is still tired. Not if it would only
+ * be an easy ride because of your legs, though, while there is something to lift with the rest of you.
  *
  * After a lot in the last three days there is something easy or a rest day instead of a sport. Short sleep makes
  * rides easy, and leaves out other sports until they are due. After very little there is only something easy.
@@ -78,7 +84,7 @@ fun Stats.todayPlan(
         return when {
             heavy -> EasyBecause.Load
             short -> EasyBecause.Sleep
-            "Quads" in resting || "Glutes" in resting -> EasyBecause.Legs
+            LIFTED_LEGS.any { it in resting } -> EasyBecause.Legs
             last?.effort(sports.ftp) == Effort.Hard -> if (last.knowsEffort(sports.ftp)) EasyBecause.LastRide else EasyBecause.BigRide
             efforts.size == RIDES && Effort.Easy !in efforts -> EasyBecause.LastRides
             else -> null
@@ -113,12 +119,15 @@ fun Stats.todayPlan(
     )
     val (first, second) = when {
         slept?.level == SleepLevel.Severe -> rest to null
-        sport?.due == true -> Proposal.Sport(sport) to null
+        sport?.due == true && !(sport.easy == EasyBecause.Legs && lift != null && lift.need > 0) -> Proposal.Sport(sport) to null
         lift != null -> Proposal.Lift(lift) to if (heavy) rest else sport?.let { Proposal.Sport(it) } ?: rest.takeIf { short }
         sport != null && !heavy -> Proposal.Sport(sport) to null
         heavy || sports.goals.isNotEmpty() && ranked.isNotEmpty() -> rest to null
         else -> ranked.firstOrNull()?.let { Proposal.Lift(it) } to null
     }
     val used = listOfNotNull(first, second).map { (it as? Proposal.Lift)?.next ?: (it as? Proposal.Sport)?.up?.template }
-    return TodayPlan(first, second, ranked.filter { it !in used }, strains.maxByOrNull { it.first.startedAt }?.first, slept?.takeIf { short })
+    val legDay = listOf(today, today.minusDays(1)).find { day ->
+        sessions.filter { it.session.day(zone) == day }.credits(exercises).let { did -> LIFTED_LEGS.any { did[it].total().hard > 0 } }
+    }?.takeIf { LIFTED_LEGS.any { it in justTrained(exercises, today, zone) } }
+    return TodayPlan(first, second, ranked.filter { it !in used }, strains.maxByOrNull { it.first.startedAt }?.first, slept?.takeIf { short }, legDay)
 }

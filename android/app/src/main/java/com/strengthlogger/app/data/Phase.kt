@@ -31,7 +31,6 @@ fun restTargetSec(set: SessionSet, others: List<SessionSet> = emptyList(), bodyL
     val load = set.load(bodyLb)
     val volume = set.totalReps * if (load > 0) load else BODYWEIGHT_REP_LB
     val full = 60 + 2.5 * sqrt(volume)
-    if (set.warmup) return roundTo15(full / 2).coerceIn(30, 120)
     val max = (others.working().filter { it.exercise == set.exercise } + set).maxOf { it.estimatedMax(bodyLb) }
     val heavy = max > 0 && load >= HEAVY * max
     return roundTo15(full).coerceIn(if (heavy) HEAVY_REST_SEC else 60, 240)

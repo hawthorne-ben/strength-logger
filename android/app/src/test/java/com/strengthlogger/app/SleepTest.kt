@@ -77,38 +77,52 @@ class SleepTest {
 
     @Test fun usualIsLearned() {
         fun usual(nights: Int, minutes: Int) = SleepLog(List(nights) { night(it, minutes) }).usual(today)
-        assertEquals(460, usual(13, 500))
-        assertEquals(500, usual(14, 500))
+        assertEquals(450, usual(13, 470))
+        assertEquals(470, usual(14, 470))
+        assertEquals("sleeping in isn't what you need", 480, usual(14, 560))
         assertEquals("to five minutes", 455, usual(14, 453))
-        assertEquals("never low, or the debt would go away by itself", 435, usual(30, 360))
+        assertEquals("never low, or the debt would go away by itself", 450, usual(30, 360))
         assertEquals("one night changes little", 460, SleepLog(List(20) { night(it, if (it == 0) 200 else 460) }).usual(today))
-        assertEquals("only the last 30 days", 460, SleepLog(List(14) { night(it + 25, 500) }).usual(today))
+        assertEquals("only the last 30 days", 450, SleepLog(List(14) { night(it + 25, 475) }).usual(today))
     }
 
     @Test fun debtIsPaidBack() {
-        assertEquals(0, state(460, 460, 460).debt)
-        assertEquals(180, state(400, 400, 400).debt)
-        assertEquals("a long night pays some of it", 100, state(400, 400, 400, 540).debt)
-        assertEquals("but not ahead of time", 60, state(600, 600, 400).debt)
-        assertEquals("a missing night counts for nothing", 120, state(400, null, 400).debt)
-        assertEquals("only seven days", 60, state(100, 460, 460, 460, 460, 460, 460, 400).debt)
-        assertEquals("a nap does too", 30, SleepLog(listOf(night(1, 400), night(0, 460, nap = 30))).on(today)!!.debt)
-        assertEquals("also of a day without a night", 30, SleepLog(listOf(night(1, 400), night(0, null, nap = 30))).on(today)!!.debt)
+        assertEquals("anything from 7h 30m to 8 hours is enough", 0, state(450, 465, 480, 450).debt)
+        assertEquals("only what is missing from that", 60, state(390).debt)
+        assertEquals("yours this week", listOf(80, 105, 112, 65), (3L downTo 0).map { log(370, 414, 429, 512).on(today.minusDays(it))!!.debt })
+        assertEquals("enough only lets it fade", listOf(130, 130), listOf(450, 480).map { state(300, it).debt })
+        assertEquals("more than that pays some back", 100, state(300, 510).debt)
+        assertEquals("but not ahead of time", 60, state(600, 600, 390).debt)
+        assertEquals("a night that isn't known was enough", state(360, 465, 360).debt, state(360, null, 360).debt)
+        assertEquals("a nap pays back too", 100, SleepLog(listOf(night(1, 300), night(0, 470, nap = 40))).on(today)!!.debt)
+        assertEquals("also on a day without a night", 100, SleepLog(listOf(night(1, 300), night(0, null, nap = 45))).on(today)!!.debt)
+        assertEquals("and saves a short night", 0, SleepLog(listOf(night(0, 420, nap = 30))).on(today)!!.debt)
+        assertEquals("what is usual for you doesn't change it", listOf(480, 60), SleepLog(List(20) { night(it, if (it == 0) 390 else 480) }).on(today)!!.let { listOf(it.usual, it.debt) })
         assertNull(SleepLog(listOf(night(8, 300))).on(today))
         assertNull(SleepLog().on(today))
+    }
+
+    @Test fun debtFades() {
+        fun after(days: Int) = state(180, *IntArray(days) { 465 }.toTypedArray()).debt
+        assertEquals("without dropping off after a week", listOf(270, 115, 99, 37, 0), listOf(0, 6, 7, 14, 28).map(::after))
+        fun nights(minutes: Int) = listOf(120, 180, 300).map { most -> (1..30).firstOrNull { state(*Array(it) { minutes }).debt >= most } }
+        assertEquals("of 6 hours", listOf(2, 3, 5), nights(360))
+        assertEquals("of 6 and a half", listOf(3, 4, 8), nights(390))
+        assertEquals("of 7", listOf(6, 12, null), nights(420))
+        assertEquals("of 7 and a quarter", listOf(null, null, null), nights(435))
     }
 
     @Test fun levels() {
         fun last(minutes: Int) = state(460, 460, minutes).level
         assertEquals(listOf(391, 390, 389, 361, 360, 301, 300).map { it to when { it >= 390 -> SleepLevel.Fine; it > 360 -> SleepLevel.Mild; it > 300 -> SleepLevel.Short; else -> SleepLevel.Severe } },
             listOf(391, 390, 389, 361, 360, 301, 300).map { it to last(it) })
-        fun debt(minutes: Int) = SleepState(460, 0, 460, minutes).level
+        fun debt(minutes: Int) = SleepState(450, 0, 450, minutes).level
         assertEquals(listOf(SleepLevel.Fine, SleepLevel.Mild, SleepLevel.Mild, SleepLevel.Short, SleepLevel.Short, SleepLevel.Severe), listOf(120, 121, 179, 180, 299, 300).map(::debt))
-        assertEquals("the same distance from another usual", listOf(SleepLevel.Mild, SleepLevel.Short, SleepLevel.Severe), listOf(401, 400, 340).map { SleepState(it, 0, 500, 0).level })
-        assertEquals("a nap helps the same day", SleepLevel.Mild, SleepState(330, 45, 460, 85).level)
+        assertEquals("the same distance from another usual", listOf(SleepLevel.Mild, SleepLevel.Short, SleepLevel.Severe), listOf(391, 390, 330).map { SleepState(it, 0, 480, 0).level })
+        assertEquals("a nap helps the same day", SleepLevel.Mild, SleepState(330, 45, 450, 45).level)
         assertEquals("the watch was off", SleepLevel.Fine, state(460, null).level)
-        assertEquals("five nights of 6h 15m", SleepLevel.Severe, state(375, 375, 375, 375, 375).level)
-        assertTrue(state(375, 375, 375, 375, 375).byDebt)
+        assertEquals("five nights of 5h 30m", SleepLevel.Severe, state(330, 330, 330, 330, 330).level)
+        assertTrue(state(330, 330, 330, 330, 330).byDebt)
         assertFalse(state(460, 320).byDebt)
     }
 
@@ -181,7 +195,7 @@ class SleepTest {
     }
 
     @Test fun severeLeavesOnlyRecovery() {
-        for (sleep in listOf(log(460, 290), log(375, 375, 375, 375, 375))) {
+        for (sleep in listOf(log(460, 290), log(330, 330, 330, 330, 330))) {
             val plan = plan(sleep, goals(Kind.Ride, Kind.Climb), listOf(ride(9)), listOf(lift(9, "Bench Press")), upper, legs)
             assertEquals("even with all of them overdue", Proposal.Rest(true, RestBecause.Sleep), plan.first)
             assertNull(plan.second)

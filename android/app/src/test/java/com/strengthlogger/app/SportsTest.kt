@@ -127,6 +127,19 @@ class SportsTest {
         assertEquals("no goals", "Upper" to null, plan(past, listOf(ride(9, 60)), upper, sports = Sports()).let { it.first.name to it.second.name })
     }
 
+    @Test fun anOverdueRideWaitsForYourLegs() {
+        val past = listOf(lift(1, "Back Squat", "Leg Press"))
+        val tired = plan(past, listOf(ride(8, 60)), upper, legs)
+        assertEquals("Upper", (tired.first as Proposal.Lift).next.template.template.id)
+        assertEquals(EasyBecause.Legs, (tired.second as Proposal.Sport).up.easy)
+        assertEquals(today.minusDays(1), tired.legDay)
+        val onlyLegs = plan(past, listOf(ride(8, 60)), legs)
+        assertTrue("with nothing else to lift it is still an easy one", onlyLegs.first is Proposal.Sport)
+        val rested = plan(listOf(lift(3, "Back Squat", "Leg Press")), listOf(ride(8, 60)), upper, legs)
+        assertNull((rested.first as Proposal.Sport).up.easy)
+        assertNull(rested.legDay)
+    }
+
     @Test fun climbingNeedsRestedLatsAndStartsItsTemplate() {
         val only = goals.copy(goals = goals.goals - Kind.Ride)
         val due = plan(listOf(climbed(8, 5)), emptyList(), upper, climbs("Bouldering"), sports = only)

@@ -122,7 +122,7 @@ private fun ExerciseRow(name: String, muscle: String, stats: Stats, onPick: (Str
 fun ExerciseDetail(
     name: String, stats: Stats, exercises: List<Exercise>, templates: List<TemplateWithSets>, active: ActiveWorkout?, nav: Navigator, repository: WorkoutRepository, write: Writer,
 ) {
-    val upNext = active?.sets?.firstOrNull { it.exercise == name && !it.done && !it.warmup }
+    val upNext = active?.sets?.firstOrNull { it.exercise == name && !it.done }
     val days = stats.days(name)
     val climb = name in Climbing.exercises
     val working = days.flatMap { it.sets.working() }
@@ -219,7 +219,7 @@ fun ExerciseDetail(
                     exercise.shares.entries.sortedByDescending { it.value }
                         .joinToString(", ") { (muscle, share) -> if (share < 1) "${shareText(share)} ${muscle.lowercase()}" else muscle }
                         .ifEmpty { exercise.muscle },
-                    Modifier.fillMaxWidth().clickable(onClickLabel = "Change") { nav.open("shares", name) }.padding(horizontal = MARGIN, vertical = 4.dp),
+                    Modifier.fillMaxWidth().clickable(onClickLabel = "Change") { nav.open("shares", name) }.padding(horizontal = MARGIN, vertical = 12.dp),
                     style = type.bodyLarge,
                 )
             }
@@ -300,7 +300,7 @@ fun TimedSetLines(sets: List<SessionSet>, timings: Map<String, Timing>, modifier
         sets.forEach { set ->
             Row(Modifier.padding(top = 4.dp)) {
                 Text(setText(set), style = type.bodyLarge, color = if (set.id in grey) colors.onSurfaceVariant else colors.onSurface)
-                Note(if (set.warmup) "warm-up" else leftText(set).orEmpty(), Modifier.weight(1f).padding(start = 12.dp), type.bodyLarge)
+                Note(leftText(set).orEmpty(), Modifier.weight(1f).padding(start = 12.dp), type.bodyLarge)
                 val timing = timings[set.id]
                 listOf(timing?.restSec, timing?.liftSec).forEach {
                     Note(it?.let(::clock) ?: "–", Modifier.width(72.dp), type.bodyLarge.copy(textAlign = TextAlign.End))
@@ -318,8 +318,7 @@ fun SetLines(sets: List<SessionSet>, modifier: Modifier = Modifier, grey: Set<St
             Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(setText(run.first()), style = type.bodyLarge, color = if (run.first().id in grey) colors.onSurfaceVariant else colors.onSurface)
                 val count = if (run.size > 1) countText(run.size, if (run.first().isClimb) "climb" else "set") else ""
-                val warmup = if (run.first().warmup) "warm-up" else ""
-                Note(listOf(count, warmup, leftText(run.first()).orEmpty()).filter { it.isNotEmpty() }.joinToString(", "), style = type.bodyLarge)
+                Note(listOf(count, leftText(run.first()).orEmpty()).filter { it.isNotEmpty() }.joinToString(", "), style = type.bodyLarge)
             }
         }
     }
@@ -327,6 +326,6 @@ fun SetLines(sets: List<SessionSet>, modifier: Modifier = Modifier, grey: Set<St
 
 private fun List<SessionSet>.runs(grey: Set<String>): List<List<SessionSet>> = fold(emptyList()) { runs, set ->
     val last = runs.lastOrNull()
-    val same = last != null && last.first().let { it.reps == set.reps && it.weightLb == set.weightLb && it.warmup == set.warmup && it.repsLeft == set.repsLeft && it.grade == set.grade && it.effortText() == set.effortText() && it.effort == set.effort && (it.id in grey) == (set.id in grey) }
+    val same = last != null && last.first().let { it.reps == set.reps && it.weightLb == set.weightLb && it.repsLeft == set.repsLeft && it.grade == set.grade && it.effortText() == set.effortText() && it.effort == set.effort && (it.id in grey) == (set.id in grey) }
     if (same) runs.dropLast(1) + listOf(last!! + set) else runs + listOf(listOf(set))
 }

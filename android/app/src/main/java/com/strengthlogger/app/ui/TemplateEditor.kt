@@ -60,7 +60,7 @@ fun TemplateEditor(
                 focus.clearFocus()  // takes in a number still being typed
                 val (title, rows) = name.trim() to sets
                 write { repository.saveTemplate(id, title, rows) }
-                nav.back()
+                nav.backTo("workout", id)
             }
         },
         large = { moving ->

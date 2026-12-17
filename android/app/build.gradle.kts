@@ -22,8 +22,8 @@ android {
         applicationId = "com.strengthlogger.app"
         minSdk = 30  // for SQLite's VACUUM INTO
         targetSdk = 36
-        versionCode = 25
-        versionName = "0.14.2"
+        versionCode = 29
+        versionName = "0.18.0"
         for ((field, key) in listOf("STRAVA_CLIENT_ID" to "strava.clientId", "STRAVA_CLIENT_SECRET" to "strava.clientSecret")) {
             buildConfigField("String", field, "\"${local.getProperty(key, "").trim()}\"")
         }
@@ -45,6 +45,23 @@ android {
     buildFeatures { compose = true; buildConfig = true }
     testOptions { unitTests.isIncludeAndroidResources = true }
 }
+
+/** Makes the guess at the reps left, which the watch compiles as C, a class here. */
+abstract class SharedCode : DefaultTask() {
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val code: RegularFileProperty
+    @get:OutputDirectory abstract val into: DirectoryProperty
+
+    @TaskAction fun write() {
+        into.file("com/strengthlogger/app/data/RepsLeft.java").get().asFile.apply { parentFile.mkdirs() }.writeText("""
+            |package com.strengthlogger.app.data;
+            |final class RepsLeft {
+            |static final int LEFT_MAX = EntitiesKt.MORE_REPS_LEFT, LEFT_UNKNOWN = 15;
+            |static int guess(int weight, int best, int reps) { return guess_reps_left(weight, best, reps); }
+            |""".trimMargin() + code.get().asFile.readText() + "}\n")
+    }
+}
+val sharedCode = tasks.register<SharedCode>("sharedCode") { code = rootProject.file("../shared/guess_reps_left.c") }
+androidComponents.onVariants { it.sources.java!!.addGeneratedSourceDirectory(sharedCode, SharedCode::into) }
 
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 

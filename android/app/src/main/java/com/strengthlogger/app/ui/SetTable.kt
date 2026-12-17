@@ -1,6 +1,21 @@
 package com.strengthlogger.app.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.border
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+import kotlinx.coroutines.delay
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -24,6 +39,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -59,11 +79,12 @@ private val TICK_WIDTH = 48.dp
 val TICK_INSET = 11.dp  // lines the square up with the margin, not its touch area
 
 internal val ROW = 54.dp
+private const val DO_NEXT = "Do next"
 
 /** One exercise with its sets, under a name that sticks. [onToggle] is null in a template, where nothing can be ticked off. */
 fun LazyListScope.exerciseSets(
     state: LazyListState, group: List<SessionSet>, stats: Stats, next: String?, edit: EditSets, timings: Map<String, Timing>,
-    onSwap: () -> Unit, onDetails: (() -> Unit)?, onToggle: ((SessionSet) -> Unit)?, advice: @Composable () -> Unit = {},
+    onSwap: () -> Unit, onDetails: (() -> Unit)?, onToggle: ((SessionSet) -> Unit)?, onNext: (SessionSet) -> Unit = {}, advice: @Composable () -> Unit = {},
 ) {
     val id = group.first().groupId
     val name = group.first().exercise
@@ -86,8 +107,10 @@ fun LazyListScope.exerciseSets(
                     name, Modifier.weight(1f).clickable(enabled = onDetails != null) { onDetails?.invoke() }.padding(vertical = 8.dp),
                     style = type.headlineSmall,
                 )
+                val todo = group.firstOrNull { !it.done }.takeIf { onToggle != null && group.none { it.id == next } }
                 ActionMenu(
                     "Options for $name",
+                    *listOfNotNull(todo?.let { DO_NEXT to { onNext(it) } }).toTypedArray(),
                     "Move up" to { edit { it.withExerciseMoved(id, -1) } },
                     "Move down" to { edit { it.withExerciseMoved(id, 1) } },
                     "Swap exercise" to onSwap,
@@ -113,7 +136,7 @@ fun LazyListScope.exerciseSets(
             RestRule(timings[set.id]?.restSec)
             if (climbs) ClimbRow(set, group, set.id == next, edit, onToggle)
             else if (yoga) YogaRow(set, set.id == next, edit, onToggle)
-            else SetRow(set, group, stats.previous(set, group), set.id == next, edit, onToggle)
+            else SetRow(set, group, stats, set.id == next, edit, onToggle, onNext)
         }
     }
     item(key = "add-$id") {
@@ -182,12 +205,13 @@ private fun ColumnLabel(text: String, modifier: Modifier, align: TextAlign = Tex
 
 @Composable
 private fun SetRow(
-    set: SessionSet, group: List<SessionSet>, previous: SessionSet?, isNext: Boolean,
-    edit: EditSets, onToggle: ((SessionSet) -> Unit)?,
+    set: SessionSet, group: List<SessionSet>, stats: Stats, isNext: Boolean,
+    edit: EditSets, onToggle: ((SessionSet) -> Unit)?, onNext: (SessionSet) -> Unit,
 ) {
     val focus = LocalFocusManager.current
+    val previous = stats.previous(set, group)
     val label = group.setLabel(set)
-    val spoken = "${set.exercise} ${if (set.warmup) "warm-up" else "set $label"}"
+    val spoken = "${set.exercise} set $label"
     var menu by remember { mutableStateOf(false) }
     // Planned sets are in pencil. The next one, and the ones you've done, are in ink.
     val ink by animateColorAsState(
@@ -204,8 +228,7 @@ private fun SetRow(
             ) { Text(label, style = type.bodyLarge, color = ink) }
             Menu(
                 menu, { menu = false },
-                (if (set.warmup) "Make it a working set" else "Make it a warm-up") to
-                    { edit { it.withWarmup(set.id, !set.warmup) } },
+                *listOfNotNull((DO_NEXT to { onNext(set) }).takeIf { onToggle != null && !set.done && !isNext }).toTypedArray(),
                 "Remove set" to { edit { it.withoutSet(set.id) } },
             )
         }
@@ -229,25 +252,17 @@ private fun SetRow(
         NumberCell(
             if (set.weightLb > 0) WatchProtocol.formatWeight(set.weightLb) else "", "$spoken weight",
             KeyboardType.Decimal, WEIGHT_WIDTH, ink, !set.done,
+            stepped = { text, planned, up -> WatchProtocol.formatWeight(weightStepped(text.toLb() ?: 0.0, up, planned.toLb() ?: 0.0)) },
         ) { text ->
-            val lb = if (text.isBlank()) 0.0 else text.replace(',', '.').toDoubleOrNull()
+            val lb = if (text.isBlank()) 0.0 else text.toLb()
             if (lb != null && lb in 0.0..9999.0) edit { it.withNumbers(set.id, weightLb = lb) }
         }
-        NumberCell("${set.reps}", "$spoken reps", KeyboardType.Number, REPS_WIDTH, ink, !set.done) { text ->
+        NumberCell("${set.reps}", "$spoken reps", KeyboardType.Number, REPS_WIDTH, ink, !set.done, stepped = byOne) { text ->
             text.toIntOrNull()?.takeIf { it in 0..999 }?.let { reps -> edit { it.withNumbers(set.id, reps = reps) } }
         }
         if (onToggle != null) {
             // How many more there could have been. There is no plan for it, so it starts empty.
-            if (set.warmup) {
-                Spacer(Modifier.width(LEFT_WIDTH))
-            } else {
-                NumberCell(leftNumber(set).orEmpty(), "$spoken reps left", KeyboardType.Number, LEFT_WIDTH, ink, !set.done) { text ->
-                    val left = text.removeSuffix("+").toIntOrNull()
-                    if (text.isBlank() || left != null) edit {
-                        it.withRepsLeft(set.id, if (text.endsWith("+")) MORE_REPS_LEFT else left?.coerceIn(0, MORE_REPS_LEFT))
-                    }
-                }
-            }
+            LeftCell(set, "$spoken reps left", ink, { stats.guessLeft(set, group) }) { left -> edit { it.withRepsLeft(set.id, left) } }
             Tick(set.done, isNext, "$spoken ${if (set.done) "done" else "not done"}") {
                 focus.clearFocus()  // saves what was being typed first
                 onToggle(set)
@@ -285,11 +300,105 @@ fun Tick(done: Boolean, isNext: Boolean, description: String, onClick: () -> Uni
     }
 }
 
-/** Selects everything on tap, so typing replaces the number. Saves when you leave it. */
+private fun String.toLb() = replace(',', '.').toDoubleOrNull()
+
+/** For whole numbers: one at a time. */
+private val byOne = { text: String, _: String, up: Boolean -> "${((text.toIntOrNull() ?: 0) + if (up) 1 else -1).coerceIn(0, 999)}" }
+
+/**
+ * How many reps were left: opens a list over the sets around it, which is the answer in one tap. The same one again
+ * takes it back. Without an answer yet, the likely one is the one under your finger.
+ */
+@Composable
+private fun LeftCell(set: SessionSet, description: String, ink: Color, guess: () -> Int?, onPick: (Int?) -> Unit) {
+    val focus = LocalFocusManager.current
+    var open by remember { mutableStateOf(false) }
+    val now = leftNumber(set)
+    val faint = colors.outline
+    Box(
+        Modifier.size(LEFT_WIDTH, ROW).clickable(role = Role.DropdownList) { focus.clearFocus(); open = true }
+            .semantics { contentDescription = description }.drawBehind { if (!set.done) dotted(faint) },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (now == null) Note("–") else Text(now, style = type.titleLarge, color = ink)
+        if (open) Popup(remember(set) { Over((set.repsLeft ?: guess() ?: 2).coerceAtMost(MORE_REPS_LEFT)) }, { open = false }, PopupProperties(focusable = true)) {
+            Column(Modifier.raised().width(LEFT_WIDTH + 8.dp)) {
+                (0..MORE_REPS_LEFT).forEach { left ->
+                    val text = if (left == MORE_REPS_LEFT) "$MAX_REPS_LEFT+" else "$left"
+                    val chosen = text == now
+                    Box(
+                        Modifier.fillMaxWidth().height(ROW).background(if (chosen) colors.onSurface.copy(alpha = 0.14f) else Color.Transparent)
+                            .selectable(chosen, role = Role.RadioButton) { open = false; onPick(left.takeIf { !chosen }) }
+                            .semantics { contentDescription = "$text left" },
+                        contentAlignment = Alignment.Center,
+                    ) { Text(text, style = type.titleLarge, color = colors.onSurface) }
+                }
+            }
+        }
+    }
+}
+
+/** A list with rows as high as the sets, with its row [at] right over what it is for. */
+private class Over(private val at: Int) : PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize) = IntOffset(
+        anchorBounds.center.x - popupContentSize.width / 2,
+        (anchorBounds.top - at * anchorBounds.height).coerceIn(0, maxOf(0, windowSize.height - popupContentSize.height)),
+    )
+}
+
+private class Beside(private val above: Boolean) : PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize) =
+        IntOffset(anchorBounds.center.x - popupContentSize.width / 2, if (above) anchorBounds.top - popupContentSize.height else anchorBounds.bottom)
+}
+
+/** Something small that lies over the page for a moment. */
+@Composable
+private fun Modifier.raised() = clip(BoxShape).background(colors.surface).border(1.dp, colors.onSurface, BoxShape)
+
+/** More above the number and less below it, over the sets next to it. Holding one goes on, as on the watch. */
+@Composable
+private fun Steppers(description: String, onStep: (up: Boolean) -> Unit) {
+    val step by rememberUpdatedState(onStep)
+    for (up in listOf(true, false)) Popup(remember { Beside(up) }, properties = PopupProperties(focusable = false, dismissOnClickOutside = false)) {
+        val touch = remember { MutableInteractionSource() }
+        val held by touch.collectIsPressedAsState()
+        var repeated by remember { mutableStateOf(false) }
+        LaunchedEffect(held) {
+            if (!held) return@LaunchedEffect
+            repeated = false
+            delay(400)
+            repeated = true
+            while (true) { step(up); delay(120) }
+        }
+        Box(
+            // Easier to hit than it looks, and it hides the number it lies over.
+            Modifier.size(64.dp, 48.dp).clickable(touch, null, role = Role.Button) { if (!repeated) step(up) }
+                .semantics { contentDescription = "$description, ${if (up) "more" else "less"}" }.padding(vertical = 2.dp).background(colors.surface),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.raised().size(44.dp, 34.dp).indication(touch, LocalIndication.current), contentAlignment = Alignment.Center) {
+                Text(if (up) "+" else "−", style = type.titleMedium)
+            }
+        }
+    }
+}
+
+/** A dotted line to write on, until it's done. */
+private fun DrawScope.dotted(ink: Color) {
+    val y = size.height - 13.dp.toPx()
+    val inset = 10.dp.toPx()
+    drawLine(ink, Offset(inset, y), Offset(size.width - inset, y), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(1.dp.toPx(), 3.dp.toPx())))
+}
+
+/**
+ * Selects everything on tap, so typing replaces the number. Saves when you leave it. With [stepped] there is also
+ * a plus and a minus meanwhile, which save at once. It gets what is there, what was there at first, and whether to go up.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun NumberCell(
     value: String, description: String, keyboard: KeyboardType, width: Dp, ink: Color, underlined: Boolean,
-    onSave: (String) -> Unit,
+    stepped: ((String, String, Boolean) -> String)? = null, onSave: (String) -> Unit,
 ) {
     val focus = LocalFocusManager.current
     val strong = colors.onSurface
@@ -302,38 +411,55 @@ internal fun NumberCell(
         text = if (focused) text.copy(selection = TextRange(0, text.text.length)) else TextFieldValue(value)
     }
     fun commit() { if (text.text != shown) save(text.text) }
+    val planned = remember(focused) { value }
+    val asking = remember { FocusRequester() }
+    val keys = LocalSoftwareKeyboardController.current
     DisposableEffect(Unit) { onDispose { if (focused) commit() } }
-    BasicTextField(
-        text, { new -> if (new.text.length <= 6 && new.text.all { it.isDigit() || it in ".,+" }) text = new },
-        Modifier.width(width)
-            .semantics { contentDescription = description }
-            .onFocusChanged {
-                if (focused && !it.isFocused) commit()
-                focused = it.isFocused
-            },
-        singleLine = true,
-        textStyle = type.titleLarge.copy(color = ink, textAlign = TextAlign.Center),
-        cursorBrush = SolidColor(colors.onSurface),
-        keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = ImeAction.Next),
-        keyboardActions = KeyboardActions(onNext = { if (!focus.moveFocus(FocusDirection.Next)) focus.clearFocus() }),
-        decorationBox = { field ->
-            Box(
-                Modifier.height(54.dp).drawBehind {
-                    // A dotted line to write on, until it's done.
-                    val y = size.height - 13.dp.toPx()
-                    val inset = 10.dp.toPx()
-                    val dots = PathEffect.dashPathEffect(floatArrayOf(1.dp.toPx(), 3.dp.toPx()))
-                    if (focused) {
-                        drawLine(strong, Offset(inset, y), Offset(size.width - inset, y), 2.dp.toPx())
-                    } else if (underlined) {
-                        drawLine(faint, Offset(inset, y), Offset(size.width - inset, y), 1.dp.toPx(), pathEffect = dots)
-                    }
+    if (focused) {
+        // Putting the keyboard away is being done too.
+        val typing = WindowInsets.isImeVisible
+        var typed by remember { mutableStateOf(false) }
+        LaunchedEffect(typing) { if (typing) typed = true else if (typed) focus.clearFocus() }
+    }
+    Box {
+        BasicTextField(
+            text, { new -> if (new.text.length <= 6 && new.text.all { it.isDigit() || it in ".,+" }) text = new },
+            Modifier.width(width).focusRequester(asking)
+                .semantics { contentDescription = description }
+                .onFocusChanged {
+                    if (focused && !it.isFocused) commit()
+                    focused = it.isFocused
                 },
-                contentAlignment = Alignment.Center,
-            ) {
-                if (text.text.isEmpty()) Note("–")
-                field()
-            }
-        },
-    )
+            singleLine = true,
+            textStyle = type.titleLarge.copy(color = ink, textAlign = TextAlign.Center),
+            cursorBrush = SolidColor(colors.onSurface),
+            keyboardOptions = KeyboardOptions(keyboardType = keyboard, imeAction = ImeAction.Next),
+            keyboardActions = KeyboardActions(onNext = { if (!focus.moveFocus(FocusDirection.Next)) focus.clearFocus() }),
+            decorationBox = { field ->
+                Box(
+                    Modifier.height(54.dp).drawBehind {
+                        if (focused) {
+                            val y = size.height - 13.dp.toPx()
+                            drawLine(strong, Offset(10.dp.toPx(), y), Offset(size.width - 10.dp.toPx(), y), 2.dp.toPx())
+                        } else if (underlined) dotted(faint)
+                    },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (text.text.isEmpty()) Note("–")
+                    field()
+                    if (focused && stepped != null) Steppers(description) { up ->
+                        val next = stepped(text.text, planned, up)
+                        text = TextFieldValue(next, TextRange(0, next.length))
+                        save(next)
+                    }
+                }
+            },
+        )
+        // Takes the taps, as Android would put the handles of the selection over the minus.
+        Box(Modifier.matchParentSize().focusProperties { canFocus = false }.clickable(remember { MutableInteractionSource() }, null) {
+            asking.requestFocus()
+            keys?.show()
+            text = text.copy(selection = TextRange(0, text.text.length))
+        }.clearAndSetSemantics {})
+    }
 }

@@ -62,6 +62,11 @@ data class Activity(
         kilojoules?.roundToInt()?.takeIf { it > 0 }?.let { "%,d kJ".format(it) },
         logged?.effort?.name?.lowercase(),
     )
+
+    /** How far and how long, for where there is little space. */
+    fun shortFigures(): List<String> = listOfNotNull(
+        (meters / 1609.344).takeIf { it >= 0.05 }?.let { "%.1f mi".format(it) }, minutesText(movingSec / 60), logged?.effort?.name?.lowercase(),
+    )
 }
 
 private val automatic = Regex("(Early Morning|Morning|Lunch|Afternoon|Evening|Night) (.* )?(Ride|Run|Hike|Walk|Rock Climb|Activity|Workout|Weight Training)")

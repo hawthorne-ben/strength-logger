@@ -1,4 +1,5 @@
 #include "workout.h"
+#include "../../../shared/guess_reps_left.c"
 
 #define KEY_VERSION 1
 #define KEY_META 2
@@ -249,27 +250,10 @@ void workout_set_finished_reps(int reps) {
   save_meta();
 }
 
-// The reps the best set says are possible at this weight, turning the phone's Epley estimate
-// (Stats.kt) around, less those done. Rounds down, so that accepting a guess can never raise
-// the estimate it came from. Beyond 12 reps the estimate means nothing.
-static int guess_reps_left(void) {
-  const SetInfo *set = &s_sets[0];
-  int possible;
-  if (set->weight > 0 && set->best > 0 && s_meta.finished_reps <= 12) {
-    // The twentieth of a rep makes up for the estimate arriving rounded.
-    possible = (30 * (set->best - set->weight) + set->weight / 20) / set->weight;
-  } else if (set->weight == 0 && set->best < 0) {
-    possible = -set->best;
-  } else {
-    return LEFT_UNKNOWN;
-  }
-  int left = possible - s_meta.finished_reps;
-  return left < 0 ? 0 : left > LEFT_MAX ? LEFT_MAX : left;
-}
-
 void workout_ask_reps_left(void) {
   s_meta.asking_left = s_meta.left_guessed = true;
-  s_meta.reps_left = s_sets[0].climb == YOGA ? YOGA_MODERATE : s_sets[0].climb ? EFFORT_HARD : guess_reps_left();
+  s_meta.reps_left = s_sets[0].climb == YOGA ? YOGA_MODERATE : s_sets[0].climb ? EFFORT_HARD
+                   : guess_reps_left(s_sets[0].weight, s_sets[0].best, s_meta.finished_reps);
   save_meta();
 }
 

@@ -20,14 +20,41 @@ import kotlinx.coroutines.flow.Flow
 @Database(
     entities = [Template::class, TemplateSet::class, Session::class, SessionSet::class, CustomExercise::class, StravaUpload::class, Bodyweight::class, MuscleGoal::class, OwnShares::class, OwnSide::class,
         SportGoal::class, Cardio::class, OwnCommute::class, Setting::class, SleepNight::class],
-    version = 12,
+    version = 13,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): WorkoutDao
 
     companion object {
         fun builder(context: Context, name: String) = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
+
+        /** No more warm-up sets. Those there were become sets with more than 3 reps left, which don't count as hard either. */
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("UPDATE SessionSet SET repsLeft = 4 WHERE warmup = 1 AND completedAt IS NOT NULL")
+                // Android 11 can't drop a column yet.
+                fun rebuild(table: String, columns: String, keys: String, vararg indices: String) {
+                    val names = columns.split(", ").joinToString { it.substringBefore(' ') }
+                    db.execSQL("CREATE TABLE New ($columns, PRIMARY KEY(id), $keys)")
+                    db.execSQL("INSERT INTO New ($names) SELECT $names FROM $table")
+                    db.execSQL("DROP TABLE $table")
+                    db.execSQL("ALTER TABLE New RENAME TO $table")
+                    for (index in indices) db.execSQL("CREATE INDEX index_${table}_$index ON $table ($index)")
+                }
+                rebuild(
+                    "SessionSet", "id TEXT NOT NULL, sessionId TEXT NOT NULL, groupId TEXT NOT NULL, position INTEGER NOT NULL, exercise TEXT NOT NULL, " +
+                        "reps INTEGER NOT NULL, weightLb REAL NOT NULL, startedAt INTEGER, completedAt INTEGER, removed INTEGER NOT NULL, repsLeft INTEGER, " +
+                        "eachSide INTEGER NOT NULL DEFAULT 0, grade TEXT, climbEffort TEXT, climbProgressPct INTEGER, effort TEXT",
+                    "FOREIGN KEY(sessionId) REFERENCES Session(id) ON UPDATE NO ACTION ON DELETE CASCADE", "sessionId", "exercise",
+                )
+                rebuild(
+                    "TemplateSet", "id TEXT NOT NULL, templateId TEXT NOT NULL, groupId TEXT NOT NULL, position INTEGER NOT NULL, exercise TEXT NOT NULL, " +
+                        "reps INTEGER NOT NULL, weightLb REAL NOT NULL, eachSide INTEGER NOT NULL DEFAULT 0, grade TEXT",
+                    "FOREIGN KEY(templateId) REFERENCES Template(id) ON UPDATE NO ACTION ON DELETE CASCADE", "templateId",
+                )
+            }
+        }
 
         /** Yoga, and sleep. */
         val MIGRATION_11_12 = object : Migration(11, 12) {

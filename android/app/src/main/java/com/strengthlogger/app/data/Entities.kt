@@ -25,7 +25,6 @@ data class TemplateSet(
     val exercise: String,
     val reps: Int,
     val weightLb: Double,
-    val warmup: Boolean,
     /** See [SessionSet.eachSide]. */
     @ColumnInfo(defaultValue = "0") val eachSide: Boolean = false,
     /** See [SessionSet.grade]. */
@@ -69,8 +68,6 @@ data class SessionSet(
     val completedAt: Long? = null,
     /** Hidden rather than deleted: the watch may still report it as done. */
     val removed: Boolean = false,
-    /** Left out of volume and records. */
-    @ColumnInfo(defaultValue = "0") val warmup: Boolean = false,
     /** Reps in reserve: how many more there would have been, or [MORE_REPS_LEFT]. Null if not answered. */
     val repsLeft: Int? = null,
     /** Done one side at a time: [reps] and [weightLb] are for one side, and the other did the same. Set by the repository, from [OwnSide] and [ExerciseLibrary]. */
@@ -198,9 +195,9 @@ const val MAX_REPS_LEFT = 3
 const val MORE_REPS_LEFT = MAX_REPS_LEFT + 1
 
 fun SessionSet.toTemplateSet(templateId: String, position: Int) =
-    TemplateSet(newId(), templateId, groupId, position, exercise, reps, weightLb, warmup, eachSide, grade)
+    TemplateSet(newId(), templateId, groupId, position, exercise, reps, weightLb, eachSide, grade)
 
 fun TemplateSet.toSet() = SessionSet(
     id = id, groupId = groupId, position = position, exercise = exercise,
-    reps = reps, weightLb = weightLb, warmup = warmup, eachSide = eachSide, grade = grade,
+    reps = reps, weightLb = weightLb, eachSide = eachSide, grade = grade,
 )

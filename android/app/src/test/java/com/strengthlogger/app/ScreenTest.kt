@@ -55,7 +55,6 @@ import com.strengthlogger.app.data.AppDatabase
 import com.strengthlogger.app.data.SessionSet
 import com.strengthlogger.app.data.newExercise
 import com.strengthlogger.app.data.withNumbers
-import com.strengthlogger.app.data.withWarmup
 import com.strengthlogger.app.data.WorkoutRepository
 import com.strengthlogger.app.sync.Drive
 import com.strengthlogger.app.sync.Strava
@@ -93,11 +92,36 @@ class ScreenTest {
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    /** Also clear of the bars that float over the end of the page, like a thumb would scroll it. */
+    private fun SemanticsNodeInteraction.inSight(): SemanticsNodeInteraction {
+        performScrollTo()
+        val under = fetchSemanticsNode().boundsInRoot.bottom - (view.height - 360)
+        if (under > 0) ui.onAllNodes(hasScrollToNodeAction()).onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) { it(0f, under) }
+        ui.waitForIdle()
+        return this
+    }
+
     /** Dialogs and menus live in windows of their own. */
     private fun topWindow(name: String) {
         ui.waitForIdle()
         ui.runOnUiThread { view = WindowInspector.getGlobalWindowViews().last() }
         picture(name)
+    }
+
+    /** The page with the small things that lie over it, which are windows of their own. */
+    private fun withPopups(name: String) {
+        ui.waitForIdle()
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        ui.runOnUiThread {
+            val canvas = Canvas(bitmap)
+            view.draw(canvas)
+            WindowInspector.getGlobalWindowViews().forEach { window ->
+                val at = window.layoutParams as? android.view.WindowManager.LayoutParams ?: return@forEach
+                if (window === view.rootView) return@forEach
+                canvas.save(); canvas.translate(at.x.toFloat(), at.y.toFloat()); window.draw(canvas); canvas.restore()
+            }
+        }
+        File("build/screens/$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     @Test fun inLight() = planStartLogAndFinish("light")
@@ -235,6 +259,8 @@ class ScreenTest {
 
         // Changes to a template are asked about before going to the workout.
         ui.onAllNodesWithText("Push day")[1].performClick()
+        ui.waitUntilExactlyOneExists(hasText("Edit"), 5000)
+        ui.onNodeWithText("Edit").performClick()
         ui.waitUntilExactlyOneExists(hasText("Save"), 5000)
         ui.waitUntilExactlyOneExists(hasText("Bench Press"), 5000)
         ui.onAllNodesWithText("Add set").onFirst().performClick()
@@ -246,10 +272,12 @@ class ScreenTest {
         picture("light_20c_template")
         ui.onNodeWithContentDescription("Back").performClick()
         ui.onNodeWithText("Discard").performClick()
+        ui.waitUntilExactlyOneExists(hasText("Edit"), 5000)
+        ui.onNodeWithContentDescription("Back").performClick()
 
         // The title makes way, and the search stays.
         ui.onNode(hasText("Lifts") and isSelectable()).performClick()
-        ui.onNodeWithText("All exercises, or add your own").performScrollTo().performClick()
+        ui.onNodeWithText("All exercises, or add your own").inSight().performClick()
         ui.waitUntilExactlyOneExists(hasText("Recent"), 5000)
         swipe(up = true, times = 2)
         ui.onNode(hasSetTextAction()).assertIsDisplayed()
@@ -321,6 +349,7 @@ class ScreenTest {
         val writer = Writer(CoroutineScope(Dispatchers.Default))
         var shown by mutableStateOf("today")
         var gone = 0L..0L
+        var extra by mutableStateOf(emptyList<Activity>())
         var new by mutableStateOf(false)
         var asked = 0
         val stack = androidx.compose.runtime.mutableStateListOf<String>()
@@ -329,9 +358,9 @@ class ScreenTest {
             view = LocalView.current
             val sports by repo.sports.collectAsState(Sports())
             val templates by repo.templates.collectAsState(emptyList())
-            val all = strava.filter { it.id !in gone }.withOwn(sports)
+            val all = (extra + strava.filter { it.id !in gone }).withOwn(sports)
             StrengthTheme { Surface { key(shown) { when (shown) {
-                "today" -> TodayScreen(templates, stats, ExerciseLibrary.builtIn, emptyMap(), false, {}, nav, repo, writer, all, sports, onRefresh = { asked++ })
+                "today" -> TodayScreen(templates, stats, ExerciseLibrary.builtIn, emptyMap(), false, {}, nav, all, sports, onRefresh = { asked++ })
                 "week" -> WeekScreen(stats, ExerciseLibrary.builtIn, mapOf("Chest" to com.strengthlogger.app.data.Goal.Size, "Lats" to com.strengthlogger.app.data.Goal.Maintain, "Quads" to com.strengthlogger.app.data.Goal.Size, "Triceps" to com.strengthlogger.app.data.Goal.Maintain), nav, all, sports = sports, onCommute = { ride, commute -> writer { repo.setCommute(ride.id, commute) } }, onDelete = { writer { repo.deleteCardio(it.id) } })
                 "sport" -> SportScreen(Kind.Ride, sports, nav, { writer { repo.setSportGoal(Kind.Ride, it) } }) { writer { repo.setFtp(it) } }
                 "load" -> LoadScreen(if (new) Stats(stats.sessions.take(1)) else stats, all, ExerciseLibrary.builtIn, sports, nav)
@@ -345,16 +374,21 @@ class ScreenTest {
 
         shown = "week"
         ui.onNodeWithText("Lifting").assertExists()
+        // A commute has no mark, until it isn't one.
+        val commuted = LocalDate.now().minusDays(2).dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
+        ui.onNodeWithContentDescription("$commuted: Lift").assertExists()
         picture("${look}_31_week")
         val list = ui.onNode(hasScrollToNodeAction())
-        list.performScrollToNode(hasText("Count as training"))
+        list.performScrollToNode(hasText("Not a commute"))
         picture("${look}_31b_week")
-        ui.onNodeWithText("Count as training").performClick()
+        ui.onNodeWithText("Not a commute").performClick()
         ui.waitUntilDoesNotExist(hasText("Commute"), 5000)
         assertEquals(mapOf(2L to false), runBlocking { repo.sports.first().commutes })
+        list.performScrollToIndex(0)
+        ui.onNodeWithContentDescription("$commuted: Lift, Ride").assertExists()
 
         list.performScrollToNode(hasText("Last 12 weeks"))
-        ui.onNode(hasText("Load") and isSelectable()).performScrollTo().performClick()
+        ui.onNode(hasText("Load") and isSelectable()).inSight().performClick()
         ui.waitUntilExactlyOneExists(hasText("Load by sport"), 5000)
         picture("${look}_31c_week")
         // Scrolling over the chart picks nothing, also if it isn't quite straight.
@@ -416,13 +450,35 @@ class ScreenTest {
         runBlocking { repo.sports.first().cardio.single() }.let { assertEquals(listOf(Kind.Ride, true, 45, Effort.Hard, true), listOf(it.kind, it.indoor, it.minutes, it.effort, it.toStrava)) }
         shown = "today"
         picture("${look}_36_after")
+        shown = "week"
+        ui.waitForIdle()
+        ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription("Options for Indoor ride"))
+        ui.onNode(hasScrollToNodeAction()).performTouchInput { swipeUp(height * 0.6f, height * 0.3f, 600) }
+        ui.waitForIdle()
+        picture("${look}_36b_week")
+        ui.onNodeWithContentDescription("Options for Indoor ride").performClick()
+        ui.onNodeWithText("Delete").assertExists()
+        ui.onNodeWithText("Delete").performClick()
+        ui.waitUntil(5000) { runBlocking { repo.sports.first().cardio.isEmpty() } }
 
         // Without yesterday's ride, the one before that was too long ago.
-        runBlocking { repo.deleteCardio(repo.sports.first().cardio.single().id) }
         gone = 1L..2L
         shown = "week"; ui.waitForIdle(); shown = "today"
         ui.waitUntilAtLeastOneExists(hasText("4 days ago", substring = true), 5000)
         picture("${look}_37_due")
+
+        // What was done today is above what is next, but not a commute.
+        gone = 0L..0L
+        extra = listOf(
+            Activity(90, "Hike", "Dipsea", noon(0), 168 * 60, 6.1 * 1609.344, 555.0), Activity(91, "Run", "Morning Run", noon(0) - 9000, 27 * 60, 3.0 * 1609.344, 20.0),
+            Activity(92, "Ride", "Morning Ride", noon(0) - 12_000, 16 * 60, 3.1 * 1609.344, 18.0),
+        )
+        ui.waitUntilExactlyOneExists(hasText("6.1 mi  ·  2h 48m"), 5000)
+        ui.onNodeWithText(LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d"))).assertExists()
+        ui.onNodeWithText("3.0 mi  ·  27m").assertExists()
+        ui.onNodeWithText("Next").assertExists()
+        ui.onNodeWithText("3.1 mi", substring = true).assertDoesNotExist()
+        picture("${look}_38_done")
     }
 
     @Test fun climbsCanBePlanned() {
@@ -437,8 +493,9 @@ class ScreenTest {
             StrengthApp(repo, link, Writer(scope), sync)
         }
         runBlocking { repo.saveTemplate("t", "Gym", newExercise("Bouldering", emptyList())) }
-        ui.waitUntilExactlyOneExists(hasContentDescription("Options for Gym"), 5000)
-        ui.onNodeWithContentDescription("Options for Gym").performClick()
+        ui.waitUntilExactlyOneExists(hasText("Gym"), 5000)
+        ui.onNodeWithText("Gym").performClick()
+        ui.waitUntilExactlyOneExists(hasText("1 exercise, 1 climb", substring = true), 5000)
         ui.onNodeWithText("Edit").performClick()
         ui.waitUntilExactlyOneExists(hasText("Add climb"), 5000)
         ui.onNodeWithText("Add climb").performClick()
@@ -451,9 +508,43 @@ class ScreenTest {
         ui.waitForIdle()
         runBlocking {
             assertEquals(listOf("V2", "V3", "V4"), repo.templatesNow().single().sets.map { it.grade })
-            repo.start("t")
         }
+        ui.waitUntilExactlyOneExists(hasText("V2, V3, V4"), 5000)
+        picture("light_26_workout")
+        ui.onNodeWithContentDescription("Back").performClick()
         ui.waitForIdle()
+        ui.onNodeWithText("Edit").assertDoesNotExist()
+
+        // A new one lands on its page too, ready to start or delete.
+        ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("New template"))
+        ui.onNodeWithText("New template").inSight().performClick()
+        ui.onNode(hasSetTextAction()).performTextInput("Short")
+        ui.onNodeWithText("Add exercise").performClick()
+        ui.onNode(hasSetTextAction()).performTextInput("leg press")
+        ui.waitUntilExactlyOneExists(hasText("Leg Press"), 5000)
+        ui.onNodeWithText("Leg Press").performClick()
+        ui.onNodeWithText("Save").performClick()
+        ui.waitUntilExactlyOneExists(hasText("3 sets of 10 reps"), 5000)
+        ui.onNodeWithContentDescription("Options for Short").performClick()
+        ui.onNodeWithText("Delete").performClick()
+        ui.onAllNodesWithText("Delete").onLast().performClick()
+        ui.waitUntil(5000) { runBlocking { repo.templatesNow().size == 1 } }
+        ui.waitForIdle()
+        ui.onNodeWithText("Short").assertDoesNotExist()
+
+        ui.onNode(hasScrollToNodeAction()).performScrollToIndex(0)
+        ui.onNodeWithText("Gym").performClick()
+        ui.onAllNodesWithText("Start").onLast().performClick()
+        ui.waitUntil(5000) { runBlocking { repo.activeNow()?.session?.templateId == "t" } }
+        // Meanwhile there is nothing to start, only the way back to it.
+        ui.waitUntilExactlyOneExists(hasContentDescription("Minimize workout"), 5000)
+        ui.onNodeWithContentDescription("Minimize workout").performClick()
+        ui.waitUntilDoesNotExist(hasContentDescription("Minimize workout"), 5000)
+        ui.onAllNodesWithText("Gym").onFirst().performClick()
+        ui.waitUntilExactlyOneExists(hasText("Edit"), 5000)
+        ui.waitForIdle()
+        ui.onNodeWithText("Start").assertDoesNotExist()
+        picture("light_27_meanwhile")
     }
 
     @Test fun climbingInLight() = climbing("light")
@@ -620,12 +711,19 @@ class ScreenTest {
             StrengthApp(repo, link, Writer(scope), sync)
         }
 
-        // With one template, that is what to do. What is different this time is below it, and can go into the plan.
-        ui.waitUntilExactlyOneExists(hasText("160 lb × 8"), 5000)
-        ui.onNodeWithText("No progress in 5 weeks").assertExists()
+        // With one template, that is what to do. Its page has what is in it and what is different this time, which can go into the plan.
+        ui.waitUntilExactlyOneExists(hasText("2 exercises, 5 sets"), 5000)
         picture("${look}_1a_home")
+        ui.onNodeWithText("Push day").performClick()
+        ui.waitUntilExactlyOneExists(hasText("Ready for 160 lb × 8"), 5000)
+        ui.onNodeWithText("3 sets of 155 × 8").assertExists()
+        ui.onNodeWithText("No progress in 5 weeks").assertExists()
+        ui.waitForIdle()
+        picture("${look}_1b_workout")
         ui.onNodeWithText("Use it").performClick()
-        ui.waitUntilDoesNotExist(hasText("Use it"), 5000)
+        ui.waitUntilExactlyOneExists(hasText("160 × 8, 2 sets of 155 × 8"), 5000)
+        ui.onNodeWithText("Use it").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Back").performClick()
         runBlocking {
             val top = repo.template("push")!!.sets.first()
             assertEquals(160.0, top.weightLb, 0.0)
@@ -670,15 +768,38 @@ class ScreenTest {
         ui.waitUntilExactlyOneExists(hasText("1/5 sets  ·  1,320 lb", substring = true), 5000)
         ui.waitUntilExactlyOneExists(hasText("Start set"), 5000)
         runBlocking { assertEquals(listOf(165.0, 155.0, 155.0, 95.0, 95.0), repo.activeNow()!!.sets.map { it.weightLb }) }
-        fun rate(set: Int, typed: String, kept: Int?) {
-            ui.onNodeWithContentDescription("Bench Press set $set reps left").performTextReplacement(typed)
-            ui.onNodeWithContentDescription("Bench Press set $set reps left").performImeAction()
+        fun rate(set: Int, picked: String, kept: Int?) {
+            ui.onNodeWithContentDescription("Bench Press set $set reps left").performClick()
+            if (picked == "2") withPopups("${look}_2g_left")
+            if (kept == null) withPopups("${look}_2h_left")
+            ui.onNodeWithContentDescription("$picked left").performClick()
             ui.waitUntil(5000) { runBlocking { repo.activeNow()!!.sets[set - 1].repsLeft == kept } }
         }
-        rate(1, "7", com.strengthlogger.app.data.MORE_REPS_LEFT)
+        rate(1, "3+", com.strengthlogger.app.data.MORE_REPS_LEFT)
         ui.waitUntilExactlyOneExists(hasText("3+"), 5000)
-        rate(1, "", null)
+        rate(1, "3+", null)  // the same one again takes it back
         rate(1, "2", 2)
+        // Plus and minus next to the number, which save at once, and what is typed still replaces it.
+        fun kept(set: Int) = runBlocking { repo.activeNow()!!.sets[set - 1].let { it.weightLb to it.reps } }
+        ui.onNodeWithContentDescription("Bench Press set 2 weight, more").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Bench Press set 2 weight").performClick()
+        withPopups("${look}_2f_steppers")
+        ui.onAllNodesWithText("Last time").onFirst().performTouchInput { click() }  // nothing to tap there
+        ui.onNodeWithContentDescription("Bench Press set 2 weight, more").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Bench Press set 2 weight").performClick()
+        repeat(2) { ui.onNodeWithContentDescription("Bench Press set 2 weight, more").performClick() }
+        ui.waitUntil(5000) { kept(2) == 165.0 to 8 }
+        repeat(2) { ui.onNodeWithContentDescription("Bench Press set 2 weight, less").performClick() }
+        ui.waitUntil(5000) { kept(2) == 155.0 to 8 }
+        ui.onNodeWithContentDescription("Bench Press set 2 reps").performClick()
+        ui.onNodeWithContentDescription("Bench Press set 2 weight, more").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Bench Press set 2 reps, more").performClick()
+        ui.waitUntil(5000) { kept(2) == 155.0 to 9 }
+        ui.onNodeWithContentDescription("Bench Press set 2 reps").performTextInput("8")
+        ui.onNodeWithContentDescription("Bench Press set 2 weight").performClick()
+        ui.waitUntil(5000) { kept(2) == 155.0 to 8 }
+        ui.onNodeWithContentDescription("Bench Press set 2 weight").performImeAction()
+        ui.onNodeWithContentDescription("Bench Press set 2 reps").performImeAction()
         ui.mainClock.advanceTimeBy(2000)
         ui.onNodeWithText("165 × 8", substring = true).assertExists()
         picture("${look}_2_session")
@@ -709,7 +830,7 @@ class ScreenTest {
                         1 -> set.copy(startedAt = now - sec - 44, completedAt = now - sec)
                         else -> set
                     }
-                }.withWarmup(sets[3].id, true)
+                }
             }
             repo.edit(restingFor(55))
             ui.waitUntil(5000) { ui.onAllNodesWithText("2:57 rest").fetchSemanticsNodes().isNotEmpty() }
@@ -728,11 +849,19 @@ class ScreenTest {
             ui.waitUntil(5000) { ui.onAllNodesWithText("−0:", substring = true).fetchSemanticsNodes().isNotEmpty() }
         }
         val screen = view
-        ui.onNodeWithContentDescription("Options for Bench Press set 3").performClick()
+        ui.onNodeWithContentDescription("Options for Overhead Press set 2").performClick()
         topWindow("${look}_9_menu")
         view = screen
-        ui.onNodeWithText("Make it a warm-up").performClick()
-        ui.waitForIdle()
+        ui.onNodeWithText("Do next").performClick()
+        ui.waitUntil(5000) { runBlocking { repo.activeNow()!!.sets.first().exercise == "Overhead Press" } }
+        fun top(of: String) = ui.onNodeWithContentDescription("Options for $of").fetchSemanticsNode().boundsInRoot.top
+        ui.waitUntil(5000) { ui.mainClock.advanceTimeBy(100); top("Overhead Press") < top("Bench Press") }
+        ui.mainClock.advanceTimeBy(3000)
+        picture("${look}_9b_next")
+        ui.onNodeWithContentDescription("Options for Overhead Press").performClick()
+        ui.onNodeWithText("Do next").assertDoesNotExist()
+        ui.onNodeWithText("Move down").performClick()
+        ui.waitUntil(5000) { runBlocking { repo.activeNow()!!.sets.first().exercise == "Bench Press" } }
         ui.onNodeWithText("Finish").performClick()
         val main = view
         topWindow("${look}_8_dialog")
@@ -751,10 +880,10 @@ class ScreenTest {
         ui.waitForIdle()
         picture("${look}_5_history")
         ui.onNodeWithText("Body weight").assertDoesNotExist()
-        ui.onNodeWithText("Show more").performScrollTo().performClick()
+        ui.onNodeWithText("Show more").inSight().performClick()
         ui.waitUntilExactlyOneExists(hasText("Set goals"), 5000)
         ui.onNodeWithText("Body weight").assertExists()
-        ui.onNodeWithText("Set goals").performScrollTo().performClick()
+        ui.onNodeWithText("Set goals").inSight().performClick()
         ui.waitUntilExactlyOneExists(hasText("Hard sets in the last 7 days", substring = true), 5000)
         ui.onNodeWithText("Chest").performClick()
         ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Size and strength"))
@@ -765,16 +894,16 @@ class ScreenTest {
         ui.onNodeWithContentDescription("Back").performClick()
         picture("${look}_13_goals")
         ui.onNodeWithContentDescription("Back").performClick()
-        ui.onNodeWithText("Show less").performScrollTo().performClick()
+        ui.onNodeWithText("Show less").inSight().performClick()
         runBlocking { repo.setGoal("Quads", com.strengthlogger.app.data.Goal.Both); repo.setGoal("Triceps", com.strengthlogger.app.data.Goal.Size) }
         ui.waitUntilAtLeastOneExists(hasText("Quads"), 5000)
         ui.onNodeWithText("Quads").assertExists()  // nothing for it yet, so it leads
         ui.onNode(hasScrollToNodeAction()).performScrollToIndex(0)
         picture("${look}_5d_history")
-        ui.onNodeWithText("Show more").performScrollTo().performClick()
+        ui.onNodeWithText("Show more").inSight().performClick()
         ui.waitUntilExactlyOneExists(hasText("Show less"), 5000)
         picture("${look}_5c_history")
-        ui.onNodeWithText("Body weight").performScrollTo().performClick()
+        ui.onNodeWithText("Body weight").inSight().performClick()
         ui.onNode(hasSetTextAction()).performTextInput("182.5")
         ui.onNodeWithText("Save").performClick()
         ui.waitUntilExactlyOneExists(hasText("182.5 lb"), 5000)
@@ -796,7 +925,7 @@ class ScreenTest {
         ui.onNodeWithText("Last 7 days").assertIsDisplayed()
         ui.onNode(hasText("Load") and isSelectable()).assertIsSelected()
         ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Last 12 weeks"))
-        ui.onNode(hasText("Time") and isSelectable()).performScrollTo().performClick()
+        ui.onNode(hasText("Time") and isSelectable()).inSight().performClick()
         ui.onNodeWithContentDescription("Time by week", substring = true).performScrollTo().performTouchInput { click(Offset(width * 0.75f, height * 0.5f)) }
         ui.waitForIdle()
         picture("${look}_5b_history")
@@ -805,14 +934,14 @@ class ScreenTest {
         ui.waitUntilExactlyOneExists(hasText("Volume by muscle"), 5000)
         picture("${look}_5e_history")
         // A muscle opens with the same figure and week, and going back changes neither.
-        ui.onAllNodesWithText("Chest").onFirst().performScrollTo().performClick()
+        ui.onAllNodesWithText("Chest").onFirst().inSight().performClick()
         ui.waitUntilExactlyOneExists(hasText("volume, ", substring = true), 5000)
         ui.onNodeWithText("Goal for 7 days").assertDoesNotExist()
         picture("${look}_12b_muscle")
         ui.onNodeWithContentDescription("Back").performClick()
         ui.waitUntilExactlyOneExists(hasText("Volume by muscle"), 5000)
-        ui.onNode(hasText("Time") and isSelectable()).performScrollTo().performClick()
-        ui.onAllNodesWithText("Triceps").onFirst().performScrollTo().performClick()
+        ui.onNode(hasText("Time") and isSelectable()).inSight().performClick()
+        ui.onAllNodesWithText("Triceps").onFirst().inSight().performClick()
         ui.waitUntilExactlyOneExists(hasText("lifting and rest, ", substring = true), 5000)
         picture("${look}_12c_muscle")
         ui.onNodeWithContentDescription("Back").performClick()
@@ -896,7 +1025,7 @@ class ScreenTest {
         picture("${look}_11_connected")
 
         ui.onNodeWithContentDescription("Back").performClick()
-        ui.onAllNodesWithText("Start").onLast().performScrollTo().performClick()
+        ui.onAllNodesWithText("Start").onLast().inSight().performClick()
         ui.waitUntilExactlyOneExists(hasText("Start set"), 5000)
         runBlocking {
             val workout = repo.activeNow()!!

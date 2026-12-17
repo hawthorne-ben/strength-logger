@@ -143,11 +143,11 @@ class SyncTest {
     private suspend fun connect() =
         strava.finishConnecting(Uri.parse("${Strava.REDIRECT}?state=${state(strava.authorizeUrl())}&code=c&scope=read,activity:write,activity:read_all"))
 
-    /** Two bench sets, a warm-up and an exercise of the user's own. Returns its id. */
+    /** Two bench sets and an exercise of the user's own. Returns its id. */
     private suspend fun workout(): String {
         repo.start(null)
         repo.edit {
-            newExercise("Bench Press", listOf(SessionSet(groupId = "", exercise = "", reps = 10, weightLb = 45.0, warmup = true), SessionSet(groupId = "", exercise = "", reps = 8, weightLb = 135.0))) +
+            newExercise("Bench Press", listOf(SessionSet(groupId = "", exercise = "", reps = 10, weightLb = 45.0), SessionSet(groupId = "", exercise = "", reps = 8, weightLb = 135.0))) +
                 newExercise("Sled Drag", listOf(SessionSet(groupId = "", exercise = "", reps = 4, weightLb = 90.5)))
         }
         val workout = repo.activeNow()!!
@@ -212,7 +212,7 @@ class SyncTest {
         sites.answer("POST /api/v3/uploads", 400, """{"error":"json not allowed"}""")
         assertTrue(sync.run())
         val created = sites.made("POST /api/v3/activities").single().form
-        assertTrue("spells the sets out instead", "Bench Press: 45 lb × 10 (warm-up), 135 lb × 8" in created["description"]!!)
+        assertTrue("spells the sets out instead", "Bench Press: 45 lb × 10, 135 lb × 8" in created["description"]!!)
         assertEquals(9000000002, repo.upload(id)!!.activityId)
 
         id = workout()

@@ -3,9 +3,14 @@
 Plan workouts on an Android phone and log them from a Pebble Round 2. Press once to start a set and once to finish it,
 and the app records how long you lifted, how long you rested, and what to beat next time.
 
-![The watch: ready, editing, lifting, confirming reps, reps left, resting, and past the rest target](docs/watch.png)
+The phone also says what to do today, weighing your lifting goals against rides, climbs, runs and hikes from Strava,
+the load of the last few days, and how you slept.
 
-![The phone: home, a set under way, resting, past the rest target, history, and an exercise's progress](docs/phone.png)
+![The watch: warming up, ready, editing, lifting, confirming reps, reps left, past the rest target, after a climb, and cooling down](docs/watch.png)
+
+![The phone: Today, a workout's page, a set under way, resting, past the rest target, and a finished workout](docs/phone.png)
+
+![Looking back: Week, load, sleep, Lifts, an exercise's progress, and a muscle's goal](docs/phone-week.png)
 
 *Pictures use made-up data.*
 
@@ -34,7 +39,7 @@ Select does whatever its icon shows: start the set, finish it, confirm the reps,
 - The cooldown runs from finishing the last set to finishing the workout. It shows the weight lifted and the time from the first set to the last, for this workout and the last one from the same template. Adding a set turns it into a rest.
 - During a set, Select and Down have to be held for a second, while a disc over the icon unwinds. Letting go early does nothing.
 - Back does nothing during a workout, because a bent wrist presses it. Hold it to leave the app.
-- Reps left starts from a guess, so often Select is enough. It shows "?" for an exercise with no history, and there Select skips it. Warm-ups don't ask.
+- Reps left starts from a guess, so often Select is enough. It shows "?" for an exercise with no history, and there Select skips it.
 - Weights change by 5 lb from 100 up, 2.5 lb from 25, and 1 lb below that. A weight that ends in .5 always changes by 2.5.
 - One short tap on the wrist means a new screen, and two longer buzzes mean the rest is up. Four mean the watch can't hold any more sets until the phone is back.
 - Finishing a set starts the rest at once, so time spent confirming doesn't count.
@@ -59,7 +64,7 @@ update has to come from the same computer.
 
 ## Connecting Strava, Google Drive and sleep
 
-All are optional. Set up the ones you want, then connect them under "Connections" on the app's home screen.
+All are optional. Set up the ones you want, then connect them under "Connections" on Today.
 
 **Sleep** comes from Health Connect and needs no setup here: turn on syncing with Health Connect in the Pebble app.
 
@@ -87,7 +92,7 @@ What they do:
 
 - A workout goes to Strava about two minutes after it is finished, so sets still on the watch can arrive first. Only workouts finished after connecting are sent. Older ones have "Send to Strava" in their menu.
 - On Strava they are visible to followers only and muted, so they stay out of feeds. That needs the permission to read activities too. If your own default audience is Only You, they stay that way, as apps can't widen it. Later edits in the app are not sent.
-- Your other activities of the last 90 days show up on Week, when you open the app (at most every 15 minutes), when you pull that page or Today down, and once a day. What this app sent itself is left out.
+- Your other activities of the last 90 days show up on Week, and today's on Today, when you open the app (at most every 15 minutes), when you pull that page or Today down, and once a day. What this app sent itself is left out.
   Strava lets apps keep its data for [seven days](https://www.strava.com/legal/api_policy), so they are read again each time, go after a week without a connection, and are not in the Drive backup.
 - A workout with only climbs goes to Strava as rock climbing, with the grades in the description, and one with only yoga as yoga. One that has lifts too goes as weight training.
 - Strava only takes exercises it has a name for, listed in `sync/StravaWorkout.kt`. Your own exercises go in the description.
@@ -101,7 +106,7 @@ What they do:
 Put them in `android/templates/templates.txt`, which git ignores, and they are on the phone after the next install:
 
     # Push day
-    Bench Press: 45 x 10 warm-up, 3 sets of 135 x 8, 140 x 6
+    Bench Press: 45 x 10, 3 sets of 135 x 8, 140 x 6
     Push-Up: 2 sets of 15
     Sled Drag [Quads]: 90 x 20
     Bouldering: V2, 2 sets of V4
@@ -151,9 +156,10 @@ Keys are in `watch/package.json` and mirrored in `WatchProtocol.kt`.
 
 The feature set follows what Strong and Hevy have in common:
 
-- Sets are edited in place, next to what you did last time. Tap "Last time" to copy it. Tap a set's number to mark it as a warm-up or remove it.
+- Sets are edited in place, next to what you did last time. Tap "Last time" to copy it. Tap a set's number to do it next or remove it.
 - A new weight or rep count changes only that set.
-- Warm-ups are left out of volume, hard sets and records.
+- When a machine is taken, "Do next" in the menu of a set or an exercise moves it ahead of what is left, on the watch too. What was skipped comes after it. The order says nothing about the template, which keeps its own.
+- There are no warm-up sets. A light one is a set with 3+ left, which doesn't count as hard.
 - Reps are what each muscle does. Two dumbbells count together, for the reps of one arm, also when you alternate. What you do one side at a time is logged as the weight and reps of one side, shown as "40 lb x 12/side", and the volume and rest target count both. That is already on for exercises like lunges and one-arm rows, and can be changed behind the muscles on an exercise's page.
 - "Left" is how many more reps there could have been, or empty if you didn't say. Type over it like the other numbers: anything above 3 becomes 3+.
 - One-rep maxes are Epley estimates, with reps capped at 12. On an exercise's page they count the reps left too, so 165 x 8 with 2 left is judged as 10 reps. "3+" counts as 3.
@@ -161,15 +167,15 @@ The feature set follows what Strong and Hevy have in common:
 
 The app has three tabs, one for each thing you open it for:
 
-- **Today:** the workout to do next, why, and what is different this time. That is the template that does the most for the muscles furthest from their goals. Variations that train the same muscles take turns, and those that are mostly for muscles trained today or yesterday come last (`data/Next.kt`). Other sports with a goal are weighed against it (see below). Your other templates are below it, mostly by how long ago you did them. During a workout, the app opens to that instead.
-- **Week:** whether you are doing enough. The arrows at the top choose the week. Lifting there is the hard sets of every muscle with a goal, each counted up to its goal. How much you did of each sport and what each muscle got, next to your goals with those furthest from theirs first. Between the two are load and sleep and the last twelve weeks, and below them that week's workouts, with the rides, hikes and runs from Strava between them and a searchable list of all of them behind it.
+- **Today:** the workout to do next, and why. Its name opens what is in it and what is different this time, with Start, and Edit one page further (`ui/WorkoutPage.kt`). What to do next is the template that does the most for the muscles furthest from their goals. Variations that train the same muscles take turns, and those that are mostly for muscles trained today or yesterday come last (`data/Next.kt`). Other sports with a goal are weighed against it (see below). Your other templates are below it, mostly by how long ago you did them. What you already did today is above it, also from Strava, but not commutes. During a workout, the app opens to that instead.
+- **Week:** whether you are doing enough. The arrows at the top choose the week. Lifting there is the hard sets of every muscle with a goal, each counted up to its goal. How much you did of each sport and what each muscle got, next to your goals. The line of a muscle is full at its goal, and they go from the emptiest to the fullest. Between the two are load and sleep and the last twelve weeks, and below them that week's workouts, with the rides, hikes and runs from Strava between them and a searchable list of everything but commutes behind it. What Strava has is in there for the last 90 days.
 - **Lifts:** whether it is working. Every exercise you have done with its trend, where those ready for more weight or without progress come first.
 
 ### Other sports
 
 Goals for riding, climbing, running, hiking and yoga are behind "Show more" and "All muscles and goals" on Week: so much in 7 days, and at most so many days between.
 
-- Lifting leads on Today, with another sport next to it. The sport comes first once its days are up, or when everything you lift is still tired (`data/Plan.kt`).
+- Lifting leads on Today, with another sport next to it. The sport comes first once its days are up, or when everything you lift is still tired (`data/Plan.kt`). A ride whose days are up but that your legs are too tired for lets a workout for the rest of you go first.
 - A ride over 800 kJ or 1,500 ft leaves the legs tired for that day, and one over 1,400 kJ or 3,000 ft for the next day too. Long and flat doesn't count. Runs of 45 minutes and hikes of 1,500 ft or two hours do (`data/Sports.kt`). They never count as hard sets.
 - A ride under 10 miles, 45 minutes, 1,000 ft and 400 kJ is a commute, unless you or Strava say otherwise. Commutes count for your hours, but not as a ride you are due, and they don't tire the legs.
 - Load is one number for everything you did, where 100 is about the most for a day (`data/Load.kt`). A hard set counts by how much muscle it works, from 1 for a tibialis raise to 6 for a leg press, whatever the weight and reps. The last three days are compared to the four weeks before, once there are two weeks of workouts. After a heavy three days Today offers an easy ride or a rest day. Its page, behind "3-day load" on Week and the squares on Today, has the 7-day average of the last twelve weeks.
@@ -178,12 +184,13 @@ Goals for riding, climbing, running, hiking and yoga are behind "Show more" and 
 - What nothing recorded, like an indoor ride, can be typed in, and sent to Strava the same quiet way as workouts. If something recorded it after all, it isn't counted twice.
 
 Every page is built from the same few parts (`ui/Page.kt`). A top bar keeps Back, the title and what finishes the page. Section names stick
-only in lists long enough to lose track of them. The footer is the live workout if there is one, then the page's main button, then the tabs.
+only in lists long enough to lose track of them. The footer is the live workout if there is one, then the page's main button, then the tabs, all floating over the end of the page.
+In a workout, tapping a weight or reps selects it to type over, with a plus and a minus next to it that go by the same steps as the watch. Reps left is a list to pick from.
 Motion only shows where something went, and Android's setting to remove animations turns it off.
 
 Week charts load, hard sets, time or volume in twelve bars of 7 days
 each, counted back from today, and under it what each muscle got of that, or each sport for load. Tapping a bar only reads it there, and "Show" turns the page to that week. Time and volume are divided over the muscles an exercise works
-in the same proportions as its sets, so they add up to the whole. Time there is lifting and the rest after it. Warm-ups and body weight add nothing to the volume.
+in the same proportions as its sets, so they add up to the whole. Time there is lifting and the rest after it. Body weight adds nothing to the volume.
 
 **Hard sets** (`data/HardSets.kt`) are the ones with up to 3 reps left. Where that wasn't answered, every set counts except
 ramp-up sets: those before the best set of that exercise, with less than 70% of its estimated max. Lighter sets after it count,
@@ -198,14 +205,19 @@ that misses its goal in the last 7 days and in the 7 before turns ochre.
 **Yoga** (`data/Yoga.kt`) is started from Today and timed, and then was easy, moderate or hard. An hour is 12, 24 or 36 of load. It does nothing for
 muscle goals and tires no muscles, so it is also what Today offers when you should take it easy. One done elsewhere can be typed in like a ride.
 
-**Sleep** (`data/Sleep.kt`) is read from Health Connect whenever the app opens, up to 30 days back. Usual is 7h 40m until there are 14 nights in 30 days, and
-then their median, but at least 7h 15m. Debt is what the last seven days fell short of that. Long nights and naps pay it back, and a night that wasn't recorded counts for nothing.
+**Sleep** (`data/Sleep.kt`) is read from Health Connect whenever the app opens, up to 30 days back. Usual is 7h 30m until there are 14 nights in 30 days, and
+then their median, between 7h 30m and 8h. Last night is compared with that.
+
+Debt says how much recent short nights still matter. Under 7h 30m adds to it, over 8h pays it back, and anything between is enough. That range isn't
+learned, because how much you usually sleep doesn't say how much you need. Naps are
+counted in, and an eighth of what is left fades every day, so that nothing drops out at once after a week. That pace is from a model that fits
+performance after short nights in several labs ([Ramakrishnan et al. 2016](https://pmc.ncbi.nlm.nih.gov/articles/PMC4678351/)), but how much debt is too much is a guess. A night that wasn't recorded counts as enough.
 
 | | Last night | or debt | Today |
 | --- | --- | --- | --- |
-| Mild | 70 minutes under usual | 2 hours | Heavier workouts count for a little less |
-| Short | 100 minutes under | 3 hours | Less again, rides are easy, and other sports wait until they are due |
-| Severe | 160 minutes under | 5 hours | Only something easy: a ride, yoga or rest |
+| Mild | 60 minutes under usual | 2 hours | Heavier workouts count for a little less |
+| Short | 90 minutes under | 3 hours | Less again, rides are easy, and other sports wait until they are due |
+| Severe | 150 minutes under | 5 hours | Only something easy: a ride, yoga or rest |
 
 A nap counts the same day. Any workout can still be started. Week has the average and the debt, with the last 14 nights behind them, and a finished workout says so if it came after short sleep.
 
@@ -223,7 +235,7 @@ After a workout you can mark it as **fatigued** or **limited**. Those are left o
 **Progress** (`data/Progress.kt`) goes by the top set of an exercise: the one with the highest estimated max, counting the reps left and
 without the cap at 12 reps. The other sets of a pyramid only lead up to it. The app never changes a number by itself:
 
-- **Ready for more:** the top set reached the planned weight and reps with 2 or more left, or with 1 left in two workouts running. The next step is about 2.5%, in steps of 5 lb (2.5 lb under 50), or twice that for a pair of dumbbells. One tap changes that set, in the workout or in the template.
+- **Ready for more:** the top set reached the planned weight and reps with 2 or more left, or with 1 left in two workouts running. The next step is about 2.5%, in steps of 5 lb (2.5 lb under 50), or twice that for a pair of dumbbells. "Use it" changes that set, in the workout or on the template's page.
 - **The next set:** lighter, if the last set had nothing left and a heavier one is planned. Heavier, if the last set left at least 2 more than last time at the same weight and reps.
 - **No progress:** the top set gained 1% or less in the last eight weeks, going by at least five workouts over five weeks. Anything shorter mostly picks up good and bad days. Only workouts where you said how many reps were left count. If that is usually 2 or more, it says to push harder, and otherwise it offers three similar exercises you haven't done in six weeks, one of them a lesser-known one with a line on how to do it. Those also come first when you swap an exercise.
 - **Stronger than usual:** a finished workout compared with the six weeks before it, where a workout counts half as much for every two weeks it is older. An exercise needs three earlier workouts, and the total needs two such exercises. A difference of 1% is called the same.
@@ -235,7 +247,7 @@ so does the length of a workout that was left running.
 
 The rest target after a set is `60 + 2.5 * sqrt(weight * reps)` seconds, rounded to 15 and kept between 1:00 and 4:00
 (`data/Phase.kt`). Sets at 85% or more of your estimated max get at least 3:00, so the heavy end of a pyramid isn't rushed.
-Warm-ups get half, and bodyweight reps count as 100 lb. It is a rule of thumb: the timer runs past it
+Bodyweight reps count as 100 lb. It is a rule of thumb: the timer runs past it
 and the rest actually taken is what gets logged. After 30 minutes it no longer counts as a rest.
 
 Two more stats are worked out in `data/Insights.kt`:
@@ -247,7 +259,8 @@ The watch's guess at the reps left turns that estimate around: the reps it says 
 reps done. It goes by the last set of the exercise you rated today, since that one knows how tired you are, or else by your
 best ever. It rounds down, so accepting guesses can't push the estimate up. Bodyweight sets go by the most reps instead,
 and weighted sets of more than 12 reps get no guess. The phone sends what to judge each set against (`BEST`) and the watch
-does the sum, as the weight and reps may change there.
+does the sum, as the weight and reps may change there. On the phone, the list for the reps left opens with the same guess under your finger.
+Both compile that sum from one file, `shared/guess_reps_left.c`, which is C and Java at once.
 
 The look is a training logbook, set up in `ui/Theme.kt`:
 

@@ -10,13 +10,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import com.strengthlogger.app.Writer
+import kotlin.math.roundToInt
 import com.strengthlogger.app.data.*
 import java.time.Instant
 import java.time.LocalDate
@@ -24,37 +26,39 @@ import java.time.ZoneId
 import java.time.format.TextStyle
 import java.util.Locale
 
-/** What to do today: one workout, why that one, and what is different this time. The others are below it. */
+/** What to do today: one workout and why that one. The others are below it. Each opens to a page with what is in it. */
 @Composable
 fun TodayScreen(
     templates: List<TemplateWithSets>, stats: Stats, exercises: List<Exercise>, goals: Map<String, Goal>, busy: Boolean,
-    onStart: (String?) -> Unit, nav: Navigator, repository: WorkoutRepository, write: Writer,
+    onStart: (String?) -> Unit, nav: Navigator,
     activities: List<Activity> = emptyList(), sports: Sports = Sports(), sleep: SleepLog = SleepLog(),
     refreshing: Boolean = false, problem: String? = null, onRefresh: (() -> Unit)? = null,
 ) = Refreshable(refreshing, onRefresh) { asked ->
-    var deleting by remember { mutableStateOf<Template?>(null) }
     val today = LocalDate.now()
     val plan = remember(stats, templates, exercises, goals, activities, sports, sleep, today) { stats.todayPlan(templates, exercises, goals, activities, sports, today, sleep = sleep) }
-    val doneToday = remember(stats, today) { stats.sessions.filter { it.date() == today } }
-    val loggedToday = remember(activities, today) { activities.filter { it.logged != null && it.date() == today } }
-    val nothingYet = doneToday.isEmpty() && loggedToday.isEmpty()
+    // Here, on Strava or typed in, but getting somewhere isn't one.
+    val doneToday = remember(stats, activities, today) {
+        (stats.sessions.filter { it.date() == today }.map { it.session.startedAt to it } + activities.filter { !it.isCommute && it.date() == today }.map { it.startedAt to it })
+            .sortedByDescending { it.first }.map { it.second }
+    }
+    val nothingYet = doneToday.isEmpty()
     val tired = plan.strain?.let(::strainText)
-    @Composable
-    fun options(t: Template) = ActionMenu(
-        "Options for ${t.name}",
-        "Edit" to { nav.open("template", t.id) },
-        "Delete" to { deleting = t },
-    )
+
+    // All of a proposal leads to what it is about, around its own button.
+    fun open(one: Proposal) = when {
+        one.template != null -> nav.open("workout", one.template!!.template.id)
+        one is Proposal.Sport -> nav.open("sport", "${one.up.goal.sport}")
+        one is Proposal.Rest && one.why == RestBecause.Sleep -> nav.open("sleep")
+        else -> nav.open("load")
+    }
 
     Page("Today", moves = false, large = { Days(stats, activities, exercises, sports, sleep, today, nav) }) {
         if (asked && problem != null) item { Text(problem, Modifier.padding(start = MARGIN, end = MARGIN, bottom = 16.dp), style = type.bodyLarge) }
-        items(doneToday, key = { it.session.id }) { past ->
-            LineItem(past.session.name, Modifier.clickable { nav.open("past", past.session.id) }, note = timeText(past.session.startedAt)) {
-                Note(if (past.sets.lifting().none { it.done } && past.isYoga) past.sets.yogaText().orEmpty() else countText(past.hardSets.size, "hard set"))
-            }
-        }
-        items(loggedToday, key = { it.key }) { one ->
-            LineItem(one.label, note = timeText(one.startedAt)) { Note(one.figures().joinToString("  ·  ")) }
+        if (!nothingYet) item(key = "done") { Rule(Modifier.padding(horizontal = MARGIN)) }
+        items(doneToday, key = { if (it is PastSession) it.session.id else (it as Activity).key }) { one ->
+            if (one is PastSession) LineItem(one.session.name, Modifier.clickable { nav.open("past", one.session.id) }, note = timeText(one.session.startedAt)) {
+                Note(if (one.sets.lifting().none { it.done } && one.isYoga) one.sets.yogaText().orEmpty() else countText(one.hardSets.size, "hard set"))
+            } else (one as Activity).let { LineItem(it.label, Modifier.opening(it), note = timeText(it.startedAt)) { Note(it.shortFigures().joinToString("  ·  ")) } }
         }
         if (templates.isEmpty()) {
             item {
@@ -68,26 +72,23 @@ fun TodayScreen(
         }
         val first = plan.first
         if (first != null) item(key = "next") {
-            Column(Modifier.padding(top = if (nothingYet) 12.dp else 28.dp, bottom = 12.dp)) {
+            Column(Modifier.clickable { open(first) }.padding(top = if (nothingYet) 12.dp else 28.dp, bottom = 12.dp)) {
                 if (!nothingYet) Note("Next", Modifier.padding(horizontal = MARGIN))
                 val below = Modifier.padding(start = MARGIN, end = MARGIN, top = 8.dp)
                 val wide = Modifier.fillMaxWidth().padding(start = MARGIN, end = MARGIN, top = 20.dp)
                 val t = first.template
-                Row(Modifier.padding(start = MARGIN, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        first.title, Modifier.weight(1f).then(if (t == null) Modifier else Modifier.clickable { nav.open("template", t.template.id) }),
-                        style = type.displaySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    )
-                    if (t != null) options(t.template)
-                }
+                val holds: @Composable () -> Unit = { if (t != null) Note(t.sets.summary(), Modifier.padding(start = MARGIN, end = MARGIN, top = 4.dp), type.bodyLarge) }
+                Text(first.title, Modifier.padding(horizontal = MARGIN), style = type.displaySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 when (first) {
                     is Proposal.Lift -> {
                         val next = first.next
                         Text(next.reason(tired, plan.sleep), below, style = type.bodyLarge)
+                        holds()
                         BoxButton("Start", wide, solid = true, enabled = !busy, height = 56.dp) { onStart(next.template.template.id) }
                     }
                     is Proposal.Sport -> {
-                        Text(first.up.reason(plan.strain, plan.sleep), below, style = type.bodyLarge)
+                        Text(first.up.reason(plan), below, style = type.bodyLarge)
+                        holds()
                         if (first.up.goal.sport.startsHere) BoxButton("Start", wide, solid = true, enabled = !busy, height = 56.dp) { onStart(t?.template?.id ?: first.up.goal.sport.start) }
                         else BoxButton("Log it", wide, height = 56.dp) { nav.open("cardio", "${first.up.goal.sport}") }
                     }
@@ -99,19 +100,16 @@ fun TodayScreen(
                 }
             }
         }
-        if (first is Proposal.Lift) item(key = "changes") {
-            Changes(first.next.template, stats, templates, nav) { set, ready -> write { repository.setTemplateNumbers(set.id, ready.weightLb, ready.reps) } }
-        }
         val second = plan.second
         if (second != null || plan.others.isNotEmpty()) item { SectionLabel("Or") }
         if (second != null) item(key = "second") {
-            Column {
+            Column(Modifier.clickable { open(second) }) {
                 Rule(Modifier.padding(horizontal = MARGIN))
-                Row(Modifier.padding(start = MARGIN, end = if (second.template == null) MARGIN else 8.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(horizontal = MARGIN, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(second.title, style = type.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         when (second) {
-                            is Proposal.Sport -> Note(second.up.reason(plan.strain, plan.sleep))
+                            is Proposal.Sport -> Note(second.up.reason(plan))
                             is Proposal.Rest -> Note(second.reason(plan.sleep))
                             is Proposal.Lift -> {}
                         }
@@ -121,21 +119,19 @@ fun TodayScreen(
                         if (sport.startsHere) BoxButton("Start", Modifier.padding(start = 12.dp), enabled = !busy) { onStart(second.template?.template?.id ?: sport.start) }
                         else BoxButton("Log it", Modifier.padding(start = 12.dp)) { nav.open("cardio", "$sport") }
                     }
-                    second.template?.let { options(it.template) }
                 }
             }
         }
         items(plan.others, key = { it.template.template.id }) { one ->
             val t = one.template
-            Column(Modifier.clickable { nav.open("template", t.template.id) }) {
+            Column(Modifier.clickable { nav.open("workout", t.template.id) }) {
                 Rule(Modifier.padding(horizontal = MARGIN))
-                Row(Modifier.padding(start = MARGIN, end = 8.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(horizontal = MARGIN, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(t.template.name, style = type.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Note(if (one.strained && tired != null) tired else if (one.tired) "Mostly muscles you've just trained" else lastDone(one.lastUsed))
                     }
                     BoxButton("Start", Modifier.padding(start = 12.dp), enabled = !busy) { onStart(t.template.id) }
-                    options(t.template)
                 }
             }
         }
@@ -153,11 +149,6 @@ fun TodayScreen(
             ActionRow("New template") { nav.open("template", newId()) }
             Rule(Modifier.padding(horizontal = MARGIN))
             ActionRow("Connections") { nav.open("connections") }
-        }
-    }
-    deleting?.let { t ->
-        Confirm("Delete ${t.name}?", "Workouts you did with it stay in your history.", "Delete", { deleting = null }) {
-            write { repository.deleteTemplate(t.id) }
         }
     }
 }
@@ -185,10 +176,10 @@ private fun Proposal.Rest.reason(sleep: SleepState?) = when (why) {
     RestBecause.Tired -> "What you train is still tired"
 }
 
-private fun easyText(why: EasyBecause, strain: Activity?, sleep: SleepState?) = when (why) {
-    EasyBecause.Sleep -> sleep?.text().orEmpty()
+private fun easyText(why: EasyBecause, plan: TodayPlan) = when (why) {
+    EasyBecause.Sleep -> plan.sleep?.text().orEmpty()
     EasyBecause.Load -> "The last 3 days were heavy"
-    EasyBecause.Legs -> strain?.let(::strainText) ?: "Your legs might be tired"
+    EasyBecause.Legs -> plan.strain?.let(::strainText) ?: "Your legs might be tired" + plan.legDay?.let { " from ${if (it == LocalDate.now()) "today" else "yesterday"}'s lifting" }.orEmpty()
     EasyBecause.LastRide -> "Your last ride was hard"
     EasyBecause.BigRide -> "Your last ride was a big one"
     EasyBecause.LastRides -> "None of your last 3 rides were easy"
@@ -212,45 +203,33 @@ private fun NextUp.reason(legs: String?, sleep: SleepState?): String {
     return if (but == null) why else "$why. $but."
 }
 
-/** Why it should be easy, else how long it has been if it is due, else how much there was this week. */
-private fun SportUp.reason(strain: Activity?, sleep: SleepState?): String = easy?.let { easyText(it, strain, sleep) }
-    ?: days?.takeIf { due }?.let { "Last ${goal.sport.name.lowercase()} " + if (it == 1L) "yesterday" else "$it days ago" }
-    ?: sleep?.takeIf { goal.sport == Kind.Yoga }?.text()
-    ?: "${setCount(done)} of ${goal.amountText()} in 7 days"
-
-private fun lastDone(at: Long?) = if (at == null) "Not done yet" else "Last done ${dayText(at).replace("Today", "today").replace("Yesterday", "yesterday")}"
-
-/** The exercises in it that are ready for more weight, or that have been standing still. */
-@Composable
-private fun Changes(t: TemplateWithSets, stats: Stats, templates: List<TemplateWithSets>, nav: Navigator, onUse: (SessionSet, Ready) -> Unit) {
-    val bodyLb = stats.body.latest?.weightLb
-    val (ready, flat) = remember(t, stats, templates) {
-        val groups = t.sets.groups().distinctBy { it.first().exercise }
-        val ready = groups.mapNotNull { group ->
-            stats.ready(group.first().exercise, templates)?.let { ready -> group.setFor(ready, bodyLb)?.let { it to ready } }
-        }
-        val names = ready.map { it.first.exercise }
-        ready to groups.map { it.first().exercise }.filter { it !in names }.mapNotNull { name -> stats.plateau(name)?.let { name to it } }
-    }
-    if (ready.isEmpty() && flat.isEmpty()) return
-    Column {
-        SectionLabel("This time")
-        ready.forEach { (set, more) ->
-            LineItem(set.exercise, Modifier.clickable { nav.open("exercise", set.exercise) }) {
-                Text(readyText(more), style = type.bodyMedium)
-                Text(
-                    "Use it", Modifier.clickable(role = Role.Button) { onUse(set, more) }.padding(vertical = 12.dp),
-                    style = type.labelLarge.copy(textDecoration = TextDecoration.Underline),
-                )
-            }
-        }
-        flat.forEach { (name, plateau) ->
-            LineItem(name, Modifier.clickable { nav.open("exercise", name) }) { Text(flatText(plateau), style = type.bodyMedium, color = attention) }
-        }
-    }
+/** How long it has been if it is due, and why it should be easy. Without either, how much there was this week. */
+private fun SportUp.reason(plan: TodayPlan): String {
+    val last = days?.takeIf { due }?.let { "Last ${goal.sport.name.lowercase()} " + if (it == 1L) "yesterday" else "$it days ago" }
+    val gentle = easy?.let { easyText(it, plan) }
+    return if (last != null && gentle != null) "$last. $gentle." else last ?: gentle
+        ?: plan.sleep?.takeIf { goal.sport == Kind.Yoga }?.text()
+        ?: "${setCount(done)} of ${goal.amountText()} in 7 days"
 }
 
+internal fun lastDone(at: Long?) = if (at == null) "Not done yet" else "Last done ${dayText(at).replace("Today", "today").replace("Yesterday", "yesterday")}"
+
 fun PastSession.date(): LocalDate = Instant.ofEpochSecond(session.startedAt).atZone(ZoneId.systemDefault()).toLocalDate()
+
+private val SQUARE = 16.dp
+private val SQUARES_MIDDLE = 26.dp
+private val SQUARES_BELOW = 18.dp
+private val dateFormat = java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d")
+
+/** Puts a line of text, as tall as it is given, with the middle of its capitals at [middle] from the top, which the letters under the squares don't move. */
+private fun Modifier.capsOn(middle: Dp, size: TextUnit) = layout { measurable, constraints ->
+    val line = measurable.measure(constraints.copy(minHeight = 0))
+    val y = middle.roundToPx() + (size.toPx() * CAPS / 2).roundToInt() - line[FirstBaseline]
+    layout(line.width, if (constraints.hasBoundedHeight) constraints.maxHeight else maxOf(0, y + line.height)) { line.place(0, y) }
+}
+
+/** How tall capitals are, for the size of a font. */
+private const val CAPS = 0.7f
 
 /** The least that something done is shaded, so that it doesn't look like a day off. */
 private const val FAINTEST = 0.15f
@@ -267,24 +246,28 @@ private fun Days(stats: Stats, activities: List<Activity>, exercises: List<Exerc
     val night = sleep[today]?.minutes
     val state = remember(stats, activities, exercises, sports.ftp, today) { stats.load(activities, exercises, sports.ftp, today).state }
     Row(
-        Modifier.fillMaxWidth().padding(start = MARGIN, end = MARGIN, top = 24.dp, bottom = 16.dp).heightIn(min = 52.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp).height(IntrinsicSize.Min),
     ) {
+        // The date is on the line of the letters under the squares.
         @Composable
-        fun figure(value: String, meaning: String, route: String) = Row(Modifier.clickable { nav.open(route) }.padding(vertical = 12.dp)) {
-            Text(value, Modifier.alignByBaseline(), style = type.titleLarge, maxLines = 1)
-            Note(meaning, Modifier.alignByBaseline().padding(start = 6.dp))
+        fun RowScope.figure(value: String?, meaning: String, route: String) = Box(
+            Modifier.weight(1f).fillMaxHeight().then(if (value == null) Modifier else Modifier.clickable { nav.open(route) }).padding(start = MARGIN),
+        ) {
+            if (value != null) Row(Modifier.fillMaxHeight().capsOn(SQUARES_MIDDLE, type.titleLarge.fontSize)) {
+                Text(value, Modifier.alignByBaseline(), style = type.titleLarge, maxLines = 1)
+                Note(meaning, Modifier.alignByBaseline().padding(start = 6.dp))
+            }
+            Note(today.format(dateFormat), Modifier.align(Alignment.BottomStart).padding(bottom = SQUARES_BELOW), type.labelSmall)
         }
-        if (night != null) figure("%d:%02d".format(night / 60, night % 60), "sleep", "sleep") else if (state != null) figure(state.name, "3-day load", "load")
-        Spacer(Modifier.weight(1f))
+        if (night != null) figure("%d:%02d".format(night / 60, night % 60), "sleep", "sleep") else figure(state?.name, "3-day load", "load")
         Row(
-            Modifier.clickable { nav.open("load") }.clearAndSetSemantics { contentDescription = "Load of the last 7 days" }, horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Modifier.clickable { nav.open("load") }.clearAndSetSemantics { contentDescription = "Load of the last 7 days" }.padding(start = 16.dp, end = MARGIN, top = SQUARES_MIDDLE - SQUARE / 2, bottom = SQUARES_BELOW), horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             days.forEach { day ->
                 val load = loads[day]
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(
-                        Modifier.size(16.dp)
+                        Modifier.size(SQUARE)
                             .then(if (load == null) Modifier else Modifier.background(colors.primary.copy(alpha = maxOf(FAINTEST, (load / most).toFloat()))))
                             .then(if (load != null && day != today) Modifier else Modifier.border(1.dp, if (day == today) colors.onSurface else colors.outlineVariant))
                     )

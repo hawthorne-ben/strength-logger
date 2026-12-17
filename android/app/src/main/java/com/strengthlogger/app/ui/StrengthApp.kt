@@ -2,7 +2,13 @@ package com.strengthlogger.app.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -17,7 +23,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -63,6 +68,12 @@ class Navigator(private val stack: SnapshotStateList<String>) {
     fun open(kind: String, arg: String = "") { stack += "$kind/$arg" }
     fun replace(kind: String, arg: String = "") { stack.clear(); open(kind, arg) }
     fun clear() = stack.clear()
+
+    /** From the top page to what it was about, which may be the one it was opened from. */
+    fun backTo(kind: String, arg: String) {
+        stack.removeLastOrNull()
+        if (top != "$kind/$arg") open(kind, arg)
+    }
 
     /** Set by a page with something to lose, to ask before leaving it for the workout. */
     var guard: ((() -> Unit) -> Unit)? = null
@@ -136,21 +147,28 @@ fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, 
             }
 
             AnimatedContent(
-                nav.place, Modifier.fillMaxSize().safeDrawingPadding(), transitionSpec = { turn() }, label = "page",
+                nav.place, Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)).imePadding(), transitionSpec = { turn() }, label = "page",
             ) { place ->
                 val arg = place.arg
-                pages.SaveableStateProvider(place.key) { Column(Modifier.fillMaxSize().background(colors.surface)) {
-                    Box(Modifier.weight(1f)) { when (place.kind) {
+                val bars: @Composable ColumnScope.() -> Unit = {
+                    Column(Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))) {
+                        if (place.kind != "session") active?.let { ActiveBar(it, nav::toSession) }
+                        if (place.route == null) Tabs(tab) { tab = it }
+                    }
+                }
+                pages.SaveableStateProvider(place.key) { Floats(bars, Modifier.fillMaxSize().background(colors.surface)) {
+                    Box(Modifier.fillMaxSize()) { when (place.kind) {
                         "session" -> SessionScreen(active, stats, exercises, repository, watch, write, nav, templates, addCustom)
+                        "workout" -> WorkoutPage(arg, templates, stats, active != null, start, nav, repository, write)
                         "template" -> TemplateEditor(arg, stats, exercises, repository, write, nav, addCustom)
-                        "done" -> WorkoutDetail(arg, true, stats, templates, connections, sync, repository, write, nav, sleep)
-                        "past" -> WorkoutDetail(arg, false, stats, templates, connections, sync, repository, write, nav, sleep)
+                        "done" -> WorkoutDetail(arg, true, stats, templates, exercises, connections, sync, repository, write, nav, sleep)
+                        "past" -> WorkoutDetail(arg, false, stats, templates, exercises, connections, sync, repository, write, nav, sleep)
                         "exercise" -> ExerciseDetail(arg, stats, exercises, templates, active, nav, repository, write)
                         "exercises" -> ExerciseList(exercises, stats, "Exercises", nav::back, addCustom) { nav.open("exercise", it) }
                         "shares" -> SharesScreen(exercises.find { it.name == arg }, changed = arg in ownShares, nav, { write { repository.setEachSide(arg, it) } }) {
                             write { repository.setShares(arg, it) }
                         }
-                        "log" -> LogScreen(stats, nav)
+                        "log" -> LogScreen(stats, nav, activities, { ride, commute -> write { repository.setCommute(ride.id, commute) } }) { write { repository.deleteCardio(it.id) } }
                         "goals" -> GoalsScreen(stats, exercises, goals, sports, nav)
                         "sport" -> Kind.valueOf(arg).let { sport -> SportScreen(sport, sports, nav, { write { repository.setSportGoal(sport, it) } }) { write { repository.setFtp(it) } } }
                         "sleep" -> SleepScreen(sleep, nav)
@@ -173,7 +191,7 @@ fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, 
                             ) { shown ->
                                 Box(Modifier.fillMaxSize().background(colors.surface)) {
                                     when (shown) {
-                                        Tab.Today -> TodayScreen(templates, stats, exercises, goals, active != null, start, nav, repository, write, activities, sports, sleep,
+                                        Tab.Today -> TodayScreen(templates, stats, exercises, goals, active != null, start, nav, activities, sports, sleep,
                                             strava.busy, strava.problem, if (connections.strava.connected || resting?.connected == true) ({ sync.refreshNow(); scope.launch { health?.refresh() }; Unit }) else null)
                                         Tab.Week -> WeekScreen(stats, exercises, goals, nav, activities, strava.busy, strava.problem, if (connections.strava.connected) ({ sync.refreshNow(); Unit }) else null, sports, sleep,
                                             { ride, commute -> write { repository.setCommute(ride.id, commute) } }) { write { repository.deleteCardio(it.id) } }
@@ -183,8 +201,6 @@ fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, 
                             }
                         }
                     } }
-                    if (place.kind != "session") active?.let { ActiveBar(it, nav::toSession) }
-                    if (place.route == null) Tabs(tab) { tab = it }
                 } }
             }
         }
@@ -211,15 +227,22 @@ private fun AnimatedContentTransitionScope<Place>.turn(): ContentTransform {
 }
 
 @Composable
-private fun Tabs(tab: Tab, onPick: (Tab) -> Unit) = Column {
-    Rule()
-    Row {
+private fun Tabs(tab: Tab, onPick: (Tab) -> Unit) {
+    val at by animateFloatAsState(tab.ordinal.toFloat(), tween(Motion.MOVE, easing = Motion.ease), label = "at")
+    val mark = colors.outlineVariant
+    Row(
+        Modifier.floating().drawBehind {
+            val inset = 5.dp.toPx()
+            val each = (size.width - 2 * inset) / Tab.entries.size
+            val high = size.height - 2 * inset
+            drawRoundRect(mark, Offset(inset + at * each, inset), Size(each, high), CornerRadius(high / 2))
+        }.padding(horizontal = 5.dp),
+    ) {
         Tab.entries.forEach {
             val ink by animateColorAsState(if (tab == it) colors.onSurface else colors.onSurfaceVariant, tween(Motion.QUICK), label = "tab")
-            Text(
-                it.name, Modifier.weight(1f).selectable(tab == it, role = Role.Tab) { onPick(it) }.padding(vertical = 19.dp),
-                textAlign = TextAlign.Center, style = type.labelLarge, color = ink,
-            )
+            Box(Modifier.weight(1f).height(56.dp).clip(FloatShape).selectable(tab == it, role = Role.Tab) { onPick(it) }, contentAlignment = Alignment.Center) {
+                Text(it.name, style = type.labelLarge, color = ink)
+            }
         }
     }
 }
@@ -233,8 +256,7 @@ fun ActiveBar(workout: ActiveWorkout, onOpen: () -> Unit) {
     val ink = if (late) Color.White else colors.onPrimary
     val ground by animateColorAsState(if (late) Late else colors.primary, tween(Motion.COLOR), label = "ground")
     Row(
-        Modifier.fillMaxWidth().background(ground).clickable(onClick = onOpen)
-            .padding(horizontal = MARGIN, vertical = 12.dp),
+        Modifier.floating(ground).clickable(onClick = onOpen).padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {

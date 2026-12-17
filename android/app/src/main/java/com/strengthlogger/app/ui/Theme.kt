@@ -34,6 +34,9 @@ private val Sans = FontFamily(
 val MARGIN = 20.dp
 val BoxShape = RoundedCornerShape(3.dp)
 
+/** The bars that lie over the bottom of the page. */
+val FloatShape = RoundedCornerShape(28.dp)
+
 private fun scheme(dark: Boolean, ground: Color, raised: Color, ink: Color, pencil: Color, rule: Color) =
     (if (dark) darkColorScheme() else lightColorScheme()).copy(
         primary = ink, onPrimary = ground, background = ground, onBackground = ink,

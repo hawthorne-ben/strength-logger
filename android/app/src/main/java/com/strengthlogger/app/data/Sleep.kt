@@ -3,25 +3,44 @@ package com.strengthlogger.app.data
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /** What is usual until there are [LEARN_FROM] nights in [LEARN_DAYS] days to go by, in minutes. */
-const val USUAL_SLEEP = 460
-const val LEARN_FROM = 14
+private const val USUAL_SLEEP = 450
+private const val LEARN_FROM = 14
 private const val LEARN_DAYS = 30L
 
-/** However little you sleep, that isn't what is usual, or weeks of it would hide the debt. */
-private const val LEAST_USUAL = 435
+/** However little you sleep, that isn't what is usual, or weeks of it would make a short night look fine. Nor is sleeping in. */
+private val USUAL_WITHIN = 450..480
+
+/**
+ * A night's sleep that neither adds to debt nor pays it back, in minutes. Not learned: how much you
+ * usually sleep doesn't say how much you need, and sleeping badly for long enough would make it enough.
+ */
+val ENOUGH = 450..480
 
 /** Last night matters from so many minutes under usual, and is as bad as it gets at the second. */
-private const val UNDER_FROM = 70
-private const val UNDER_MOST = 160
+private const val UNDER_FROM = 60
+private const val UNDER_MOST = 150
 
-/** The same for the debt of the last [DEBT_DAYS] days. */
+/** The same for the debt. */
 private const val DEBT_FROM = 120
 private const val DEBT_MOST = 300
-private const val DEBT_DAYS = 7L
+
+/**
+ * What is left of debt a day later. Recent nights matter most, and fade with a time constant of a week in the
+ * model of Ramakrishnan et al. (Sleep 2016), which fits performance after short nights in several labs.
+ */
+private val FADE = exp(-1 / 7.0)
+
+/** How far back debt goes, when next to nothing is left of it, and how recent the last night has to be to say anything. */
+private const val DEBT_DAYS = 30L
+private const val DEBT_KNOWN = 7L
+
+/** Less than this, in minutes, is none. */
+private const val NO_DEBT = 10
 
 /** The severity from which it is [SleepLevel.Short]. */
 private const val SHORT = 1 / 3.0
@@ -130,23 +149,28 @@ class SleepLog(all: List<SleepNight> = emptyList()) {
     /** Those up to [day], without days that only had naps. */
     private fun before(day: LocalDate, days: Long) = (0 until days).mapNotNull { byDay[day.minusDays(it)] }.filter { it.minutes != null }
 
-    fun learned(day: LocalDate) = before(day, LEARN_DAYS).size >= LEARN_FROM
+    /** How many more nights it takes to know [bedtime] and [waking]. */
+    fun untilSteady(day: LocalDate) = maxOf(0, STEADY_FROM - before(day, SLEEP_SHOWN.toLong()).size)
 
     /** The night in the middle of the last 30 days, to 5 minutes. */
     fun usual(day: LocalDate): Int {
         val known = before(day, LEARN_DAYS).map { it.minutes!! }.sorted()
         if (known.size < LEARN_FROM) return USUAL_SLEEP
         val middle = (known[(known.size - 1) / 2] + known[known.size / 2]) / 2.0
-        return maxOf(LEAST_USUAL, (middle / 5).roundToInt() * 5)
+        return ((middle / 5).roundToInt() * 5).coerceIn(USUAL_WITHIN)
     }
 
     /** Null if there is nothing from the week before it. */
     fun on(day: LocalDate): SleepState? {
-        val week = (DEBT_DAYS - 1 downTo 0).mapNotNull { byDay[day.minusDays(it)] }.ifEmpty { return null }
-        val usual = usual(day)
-        // A long night pays back what was short before it, but not what is short after it.
-        val debt = week.fold(0) { debt, one -> maxOf(0, debt + (one.minutes?.let { usual - it } ?: 0) - one.napMinutes) }
-        return SleepState(byDay[day]?.minutes, byDay[day]?.napMinutes ?: 0, usual, debt)
+        if ((0 until DEBT_KNOWN).none { day.minusDays(it) in byDay }) return null
+        val debt = (DEBT_DAYS - 1 downTo 0).fold(0.0) { before, ago ->
+            val one = byDay[day.minusDays(ago)]
+            // A night that isn't known was probably enough.
+            val slept = (one?.minutes ?: ((ENOUGH.first + ENOUGH.last) / 2)) + (one?.napMinutes ?: 0)
+            // Never paid back ahead of time.
+            maxOf(0.0, before * FADE + maxOf(0, ENOUGH.first - slept) - maxOf(0, slept - ENOUGH.last))
+        }.roundToInt()
+        return SleepState(byDay[day]?.minutes, byDay[day]?.napMinutes ?: 0, usual(day), if (debt < NO_DEBT) 0 else debt)
     }
 
     /** Of the nights from [from] to [to], without naps. */

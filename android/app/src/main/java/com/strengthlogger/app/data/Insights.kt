@@ -1,6 +1,7 @@
 package com.strengthlogger.app.data
 
 import kotlin.math.floor
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 /** The smallest jump worth suggesting: 5 lb, or 2.5 lb for light weights. */
@@ -30,7 +31,7 @@ fun Stats.target(group: List<SessionSet>): RecordTarget? {
     if (before.isEmpty()) return null
     val bestMax = before.maxOf { it.oneRepMax(bodyLb) }
     val today = ExerciseDay(Session(name = "", startedAt = 0), group, bodyLb).best
-    val planned = group.firstOrNull { !it.done && !it.warmup }
+    val planned = group.firstOrNull { !it.done }
 
     if (today != null && today.beats(before, bodyLb)) return RecordTarget(today.weightLb, today.reps, true)
     if (planned == null || planned.reps < 1 || ExerciseLibrary.isAssisted(exercise)) return null
@@ -60,7 +61,6 @@ fun Stats.target(group: List<SessionSet>): RecordTarget? {
  * The watch only knows the weight added, so for a weighted pull-up the max is scaled down to that.
  */
 fun bestFor(set: SessionSet, today: List<SessionSet>, history: List<SessionSet>, bodyLb: Double? = null): Double? {
-    if (set.warmup) return null
     val weighted = set.weightLb > 0
     fun List<SessionSet>.alike() = working().filter { it.exercise == set.exercise && (it.weightLb > 0) == weighted }
     fun SessionSet.most() = reps + minOf(repsLeft ?: 0, MAX_REPS_LEFT)
@@ -72,4 +72,19 @@ fun bestFor(set: SessionSet, today: List<SessionSet>, history: List<SessionSet>,
     if (best == null || !weighted) return best
     val load = set.load(bodyLb)
     return if (load > 0) best * set.weightLb / load else null
+}
+
+/** [bestFor] the way both apps guess from it, see shared/guess_reps_left.c. 0 if there is nothing to go by. */
+fun guessFrom(set: SessionSet, today: List<SessionSet>, history: List<SessionSet>, bodyLb: Double?): Int {
+    val best = bestFor(set, today, history, bodyLb) ?: return 0
+    return if (set.weightLb > 0) best.toHundredths() else -best.toInt()
+}
+
+fun Double.toHundredths() = (this * 100).roundToInt()
+
+/** How many reps were probably left in [set], as the watch would guess. [group] are the sets of the exercise today. Null if there is nothing to go by. */
+fun Stats.guessLeft(set: SessionSet, group: List<SessionSet>): Int? {
+    val before = group.filter { it.id != set.id && (set.completedAt == null || (it.completedAt ?: Long.MAX_VALUE) <= set.completedAt) }
+    val from = guessFrom(set, before, days(set.exercise).flatMap { it.sets }, body.latest?.weightLb)
+    return RepsLeft.guess(set.weightLb.toHundredths(), from, set.reps).takeIf { it != RepsLeft.LEFT_UNKNOWN }
 }

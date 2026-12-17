@@ -190,6 +190,28 @@ class MigrationTest {
         db.close()
     }
 
+    @Test fun version12LosesWarmupSets() = runBlocking {
+        helper.createDatabase("m12.db", 12).use {
+            it.execSQL("INSERT INTO Session (id, name, startedAt, finishedAt) VALUES ('s', 'Push', 1000, 2000)")
+            fun row(id: String, at: Int, warmup: Int, left: String) = it.execSQL(
+                "INSERT INTO SessionSet (id, sessionId, groupId, position, exercise, reps, weightLb, startedAt, completedAt, removed, warmup, repsLeft, eachSide) " +
+                    "VALUES ('$id', 's', 'g', $at, 'Bench Press', 8, 135.0, 1050, ${1100 + at}, 0, $warmup, $left, 1)")
+            row("a", 0, 1, "NULL"); row("b", 1, 0, "1"); row("c", 2, 0, "NULL")
+            it.execSQL("INSERT INTO Template (id, name) VALUES ('t', 'Push')")
+            it.execSQL("INSERT INTO TemplateSet (id, templateId, groupId, position, exercise, reps, weightLb, warmup, grade) VALUES ('d', 't', 'g', 0, 'Bouldering', 1, 0, 1, 'V4')")
+        }
+        helper.runMigrationsAndValidate("m12.db", 13, true, AppDatabase.MIGRATION_12_13).close()
+        val db = open("m12.db")
+        val repo = WorkoutRepository(db)
+        val past = repo.stats.first().sessions.single()
+        assertEquals(listOf("a" to 4, "b" to 1, "c" to null), past.sets.map { it.id to it.repsLeft })
+        assertEquals(listOf(1050L, 1102L, 8, 135.0, true), past.sets.last().let { listOf(it.startedAt, it.completedAt, it.reps, it.weightLb, it.eachSide) })
+        assertEquals("V4", repo.template("t")!!.sets.single().grade)
+        repo.deleteTemplate("t")
+        assertEquals(null, repo.template("t"))
+        db.close()
+    }
+
     /** Give it a copy of a real database: REAL_DB=/path/to/strength.db */
     @Test fun realDatabase() = runBlocking {
         val source = System.getenv("REAL_DB")?.let(::File)

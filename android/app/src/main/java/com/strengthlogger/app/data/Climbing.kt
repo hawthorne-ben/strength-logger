@@ -96,9 +96,15 @@ fun List<SessionSet>.withEffort(setId: String, effort: ClimbEffort, progress: In
  * What to keep of a workout as a plan. Grades depend on what the gym has set that day, so climbs already planned in [before]
  * stay as they are.
  */
-fun List<SessionSet>.forTemplate(before: List<SessionSet> = emptyList()): List<SessionSet> = groups().flatMap { group ->
+fun List<SessionSet>.forTemplate(before: List<SessionSet> = emptyList()): List<SessionSet> = groups().inOrderOf(before).flatMap { group ->
     val planned = before.filter { it.isClimb && it.exercise == group.first().exercise }
     if (planned.isEmpty()) group.map { it.copy(climbEffort = null, climbProgressPct = null, effort = null) } else planned.map { it.copy(id = newId(), groupId = group.first().groupId) }
+}
+
+/** The order of the template [before] stays, and what is new in it goes after what it was done after. */
+private fun List<List<SessionSet>>.inOrderOf(before: List<SessionSet>): List<List<SessionSet>> {
+    var at = -1
+    return map { group -> before.indexOfFirst { it.exercise == group.first().exercise }.let { if (it >= 0) at = it }; at to group }.sortedBy { it.first }.map { it.second }
 }
 
 /** The sends of each grade in the last [SEND_DAYS] days, the highest first. */

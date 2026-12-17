@@ -7,8 +7,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class InsightsTest {
-    private fun set(lb: Double, reps: Int, at: Long? = null, warmup: Boolean = false, name: String = "Bench") =
-        SessionSet(groupId = "g", exercise = name, reps = reps, weightLb = lb, completedAt = at, startedAt = at, warmup = warmup)
+    private fun set(lb: Double, reps: Int, at: Long? = null, name: String = "Bench") =
+        SessionSet(groupId = "g", exercise = name, reps = reps, weightLb = lb, completedAt = at, startedAt = at)
 
     private fun stats(vararg workouts: List<SessionSet>) = Stats(
         workouts.mapIndexed { i, sets -> PastSession(Session(id = "$i", name = "W", startedAt = 10_000L - i, finishedAt = 20_000), sets) },
@@ -55,8 +55,8 @@ class InsightsTest {
         }
     }
 
-    @Test fun targetSkipsWarmupsAndFirstTimers() {
-        assertEquals(goal(165.0, 9), benched.target(listOf(set(95.0, 8, warmup = true), set(165.0, 8))))
+    @Test fun targetSkipsFirstTimers() {
+        assertEquals(goal(165.0, 9), benched.target(listOf(set(165.0, 8))))
         assertNull(stats().target(listOf(set(165.0, 8))))
         assertNull("nothing left to do", benched.target(listOf(set(135.0, 8, 5))))
         assertEquals(RecordTarget(170.0, 8, true), benched.target(listOf(set(170.0, 8, 5), set(170.0, 8))))
@@ -78,6 +78,18 @@ class InsightsTest {
         assertEquals(goal(165.0, 9), stats(listOf(easy)).target(listOf(set(165.0, 8))))
     }
 
+    @Test fun repsLeftAreGuessedForAnySet() {
+        val stats = stats(listOf(set(165.0, 8, 1).copy(repsLeft = 2), set(0.0, 20, 2)))
+        fun guess(next: SessionSet, vararg today: SessionSet) = stats.guessLeft(next, today.toList() + next)
+        assertEquals(listOf(2, 0, 4, 0), listOf(guess(set(165.0, 8)), guess(set(165.0, 11)), guess(set(95.0, 8)), guess(set(225.0, 5))))
+        assertEquals("tired by now", 0, guess(set(165.0, 8), set(165.0, 8, 10).copy(repsLeft = 0)))
+        assertEquals("what came after it says nothing", 2, guess(set(165.0, 8, 9), set(165.0, 8, 10).copy(repsLeft = 0)))
+        assertEquals("nor does its own answer", 2, guess(set(165.0, 8, 9).copy(repsLeft = 0)))
+        assertEquals("bodyweight", 3, guess(set(0.0, 17)))
+        assertNull(guess(set(50.0, 15)))
+        assertNull(guess(set(165.0, 8, name = "Squat")))
+    }
+
     @Test fun repsLeftAreGuessedFromTodayFirst() {
         val next = set(165.0, 8)
         val history = listOf(set(165.0, 8, 1).copy(repsLeft = 2), set(225.0, 9, 2, name = "Squat"), set(0.0, 30, 3))
@@ -88,6 +100,5 @@ class InsightsTest {
         assertEquals("unless unrated ones did better", 225 * 1.1, bestFor(next, listOf(set(225.0, 3, 9)), history)!!, 0.001)
         assertEquals("bodyweight goes by reps", 30.0, bestFor(set(0.0, 20), emptyList(), history)!!, 0.001)
         assertNull(bestFor(next, emptyList(), emptyList()))
-        assertNull(bestFor(next.copy(warmup = true), emptyList(), history))
     }
 }

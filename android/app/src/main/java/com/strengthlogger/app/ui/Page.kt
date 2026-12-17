@@ -8,7 +8,19 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -54,7 +66,7 @@ import kotlin.math.roundToInt
 // What stays on screen, the same on every page:
 //   top bar    Back, the title once the large one has scrolled away, and what finishes the page
 //   heading    sticks only in lists long enough to lose track of it
-//   footer     the live workout, else the one thing to do next, else the tabs
+//   footer     the live workout, the one thing to do next, or the tabs, floating over the end of the page
 
 /**
  * Motion shows where something went, and nothing else moves. In milliseconds. Android's setting
@@ -69,6 +81,47 @@ object Motion {
 }
 
 val BAR = 52.dp
+
+/** How much of the bottom of a page is under something that floats over it. */
+val LocalBelow = compositionLocalOf { 0.dp }
+
+/** A page that goes on under what floats over the bottom of it, down to the edge of the screen, where it is a little fainter. */
+@Composable
+fun Floats(bar: @Composable ColumnScope.() -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val under = LocalBelow.current
+    val ground = colors.surface
+    var height by remember { mutableIntStateOf(0) }
+    val below = under + with(LocalDensity.current) { height.toDp() }
+    Box(modifier) {
+        CompositionLocalProvider(LocalBelow provides below) { content() }
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().drawBehind {
+                if (size.height > 0) drawRect(Brush.verticalGradient(0.4f to ground.copy(alpha = 0f), 1f to ground.copy(alpha = 0.6f)))
+            }.padding(bottom = under).onSizeChanged { height = it.height },
+            content = bar,
+        )
+    }
+}
+
+/** Keeps what is being typed in clear of what floats below it and sticks above it, with room for the plus and minus next to it. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun InSight(content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    val below = LocalBelow.current
+    val spec = remember(density, below) {
+        val top = with(density) { 132.dp.toPx() }
+        val bottom = with(density) { (below + 56.dp).toPx() }
+        object : BringIntoViewSpec {
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = when {
+                offset + size > containerSize - bottom -> minOf(offset + size - containerSize + bottom, maxOf(0f, offset - top))
+                offset < top -> offset - top
+                else -> 0f
+            }
+        }
+    }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides spec, content = content)
+}
 
 /** The title in the bar. Spaced like the large one, so that one can shrink into the other. */
 private val barTitle @Composable get() =
@@ -143,11 +196,12 @@ class MovingTitle(
 private fun rememberMovingTitle(progress: () -> Float, distance: () -> Float, scrolled: () -> Float, vararg keys: Any): MovingTitle? =
     remember(*keys) { if (ValueAnimator.areAnimatorsEnabled()) MovingTitle(progress, distance, scrolled) else null }
 
-/** A page with its [title] drawn over it. */
+/** A page with its [title] drawn over it. A tap on nothing in particular ends what was being typed. */
 @Composable
 private fun Under(title: MovingTitle?, content: @Composable ColumnScope.() -> Unit) {
     val color = colors.onSurface
-    Box(Modifier.fillMaxSize().onPlaced { title?.page = it }) {
+    val focus = LocalFocusManager.current
+    Box(Modifier.fillMaxSize().onPlaced { title?.page = it }.pointerInput(focus) { detectTapGestures { focus.clearFocus() } }) {
         Column(Modifier.fillMaxSize(), content = content)
         if (title != null) Spacer(Modifier.matchParentSize().graphicsLayer().drawBehind { with(title) { draw(color, MARGIN.toPx()) } })
     }
@@ -226,16 +280,17 @@ fun Page(
     val settle = remember(state, distance) { Settle(state, distance) }
     Under(moving) {
         if (onBack != null) TopBar(title, scrolled, onBack, note = note, glyph = glyph, backText = backText, moving = moving, action = action)
-        Box(Modifier.weight(1f).then(if (moving == null) Modifier else Modifier.nestedScroll(settle))) {
-            LazyColumn(Modifier.fillMaxSize().then(listModifier), state, contentPadding = PaddingValues(bottom = 24.dp)) {
-                item(key = "title") { large(moving) }
-                content()
+        Floats({ footer() }, Modifier.weight(1f).then(if (moving == null) Modifier else Modifier.nestedScroll(settle))) {
+            InSight {
+                LazyColumn(Modifier.fillMaxSize().then(listModifier), state, contentPadding = PaddingValues(bottom = LocalBelow.current + 24.dp)) {
+                    item(key = "title") { large(moving) }
+                    content()
+                }
             }
             if (onBack == null) {
                 if (moving != null) TopBar(title, scrolled, null, moving = moving) else Appearing(scrolled) { TopBar(title, true, null) }
             }
         }
-        footer()
     }
 }
 
@@ -270,8 +325,9 @@ fun SearchPage(
         search()
         if (filters != null) Box(Modifier.shrunk({ away.filters }) { away.filtersPx = it.toFloat() }) { filters() }
         else SideEffect { away.filtersPx = 0f }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state, contentPadding = PaddingValues(bottom = 24.dp), content = content)
-        footer()
+        Floats({ footer() }, Modifier.weight(1f)) {
+            LazyColumn(Modifier.fillMaxSize(), state, contentPadding = PaddingValues(bottom = LocalBelow.current + 24.dp), content = content)
+        }
     } }
 }
 
@@ -334,9 +390,13 @@ fun LazyListScope.stickyLabel(text: String) {
 
 /** The one thing to do next on a page, always in reach. */
 @Composable
-fun FooterButton(text: String, height: Dp = 52.dp, onClick: () -> Unit) {
-    Column(Modifier.background(colors.surface)) {
-        Rule()
-        BoxButton(text, Modifier.fillMaxWidth().padding(horizontal = MARGIN, vertical = 12.dp), solid = true, height = height, onClick = onClick)
-    }
+fun FooterButton(text: String, height: Dp = 56.dp, onClick: () -> Unit) {
+    Box(
+        Modifier.floating(colors.primary).clickable(role = Role.Button, onClick = onClick).height(height), contentAlignment = Alignment.Center,
+    ) { Text(text, style = type.labelLarge, color = colors.onPrimary) }
 }
+
+/** Where the bars at the bottom are, and their shape. Without a [ground] of its own, one is raised a little off the page. */
+@Composable
+fun Modifier.floating(ground: Color? = null) = padding(horizontal = 12.dp).padding(top = 4.dp, bottom = 8.dp).fillMaxWidth().clip(FloatShape)
+    .then(if (ground != null) Modifier.background(ground) else Modifier.background(colors.surfaceContainer).border(1.dp, colors.outlineVariant, FloatShape))

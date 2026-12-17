@@ -34,11 +34,6 @@ class HardSetsTest {
         assertEquals(listOf(95.0 to 8, 205.0 to 8), hard(s(95, 8, 3), s(185, 8, MORE_REPS_LEFT), s(205, 8, 1)))
     }
 
-    @Test fun warmupsNeverCount() {
-        val sets = did("Bench Press", s(185, 8, 0), s(205, 8, 0))
-        assertEquals(1, sets.mapIndexed { i, set -> set.copy(warmup = i == 0) }.hardSets().size)
-    }
-
     @Test fun heavyGoesByTheLastSixWeeks() {
         fun heavy(vararg workouts: PastSession) = Stats(workouts.toList()).sessions.first().let { listOf(it).credits(ExerciseLibrary.builtIn)["Chest"].total().heavy }
         val light = workout(0, did("Bench Press", s(135, 5, 3), s(135, 5, 3)))
@@ -69,11 +64,11 @@ class HardSetsTest {
     }
 
     @Test fun timeAndVolumeAreDividedOverMuscles() {
-        // Bench from 100 to 140, rest to 240, bench to 300, rest to 360, fly to 400. A warm-up takes time but adds no volume.
-        fun set(name: String, lb: Double, from: Long, to: Long, warmup: Boolean = false) =
-            SessionSet(groupId = name, exercise = name, reps = 10, weightLb = lb, startedAt = from, completedAt = to, warmup = warmup)
+        // Bench from 100 to 140, rest to 240, bench to 300, rest to 360, fly to 400.
+        fun set(name: String, lb: Double, from: Long, to: Long) =
+            SessionSet(groupId = name, exercise = name, reps = 10, weightLb = lb, startedAt = from, completedAt = to)
         val week = listOf(
-            workout(0, listOf(set("Bench Press", 100.0, 100, 140, warmup = true), set("Bench Press", 200.0, 240, 300), set("Pec Deck", 50.0, 360, 400))),
+            workout(0, listOf(set("Bench Press", 100.0, 100, 140), set("Bench Press", 200.0, 240, 300), set("Pec Deck", 50.0, 360, 400))),
             workout(1, listOf(set("Thruster", 80.0, 0, 40), set("Burpee", 0.0, 50, 80), set("Mystery", 10.0, 90, 100))),
         )
         val sec = week.timeByExercise()
@@ -87,7 +82,7 @@ class HardSetsTest {
         assertEquals(10.0, time.getValue("Other"), 0.001)
         assertEquals("it adds up", sec.values.sum(), time.values.sum(), 0.001)
         val volume = week.volumeByExercise().byMuscle(ExerciseLibrary.builtIn).mapValues { it.value.values.sum() }
-        assertEquals(1000 + 500 / 1.5, volume.getValue("Chest"), 0.001)
+        assertEquals(1500 + 500 / 1.5, volume.getValue("Chest"), 0.001)
         assertEquals(week.sumOf { it.volumeLb }, volume.values.sum(), 0.001)
         assertNull("nothing to show", volume["Full body"])
     }

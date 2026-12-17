@@ -27,7 +27,7 @@ class TemplateFileTest {
 
     private val push = """
         # Push day
-        Bench Press: 45 x 10 warm-up, 3 sets of 135 x 8, 137.5 x 6
+        Bench Press: 45 x 10, 3 sets of 135 x 8, 137.5 x 6
         Sled Drag [Quads]: 90 x 20
         Push-Up: 2 sets of 15
     """.trimIndent() + "\n"
@@ -40,7 +40,7 @@ class TemplateFileTest {
         val sets = repo.templatesNow().single().sets
         assertEquals(listOf(10, 8, 8, 8, 6, 20, 15, 15), sets.map { it.reps })
         assertEquals(listOf(5, 1, 2), sets.groups().map { it.size })
-        assertTrue(sets.first().warmup)
+        assertEquals("from when they were marked", 10, TemplateFile.read("# A\nBench Press: 45 x 10 warm-up").single().sets.single().reps)
         assertEquals("Quads", repo.customExercises.first().single().muscle)
     }
 

@@ -70,7 +70,7 @@ class SleepScreenTest {
         }
         val before = listOf(462, 448, 471, 440, 455, 480, 431, 466, 452, 475, 444, 460, 470).mapIndexed { i, m -> night(i + 1, m, (i * 17) % 50, if (i == 3) 35 else 0) }.filterIndexed { i, _ -> i != 7 }
         val logs = mapOf("fine" to SleepLog(before + night(0, 458)), "short" to SleepLog(before + night(0, 320, 70)), "severe" to SleepLog(before + night(0, 272, 120)),
-            "debt" to SleepLog((0..5).map { night(it, 385 + it) }))
+            "debt" to SleepLog((0..5).map { night(it, 390 + it) }))
         runBlocking {
             for (sport in listOf(Kind.Ride, Kind.Climb, Kind.Yoga)) repo.setSportGoal(sport, usualGoal(sport))
             repo.saveTemplate("Upper", "Upper", newExercise("Bench Press", emptyList()) + newExercise("Barbell Row", emptyList()))
@@ -88,7 +88,7 @@ class SleepScreenTest {
             val templates by repo.templates.collectAsState(emptyList())
             val log = logs.getValue(shown.second)
             StrengthTheme { Surface { key(shown) { when (shown.first) {
-                "today" -> TodayScreen(templates, stats, ExerciseLibrary.builtIn, emptyMap(), false, { started += it }, nav, repo, writer, strava, sports, log)
+                "today" -> TodayScreen(templates, stats, ExerciseLibrary.builtIn, emptyMap(), false, { started += it }, nav, strava, sports, log)
                 "week" -> WeekScreen(stats, ExerciseLibrary.builtIn, emptyMap(), nav, strava, sports = sports, sleep = log)
                 "sleep" -> SleepScreen(log, nav)
                 "exercise" -> ExerciseDetail(Yoga.NAME, stats, ExerciseLibrary.builtIn, templates, null, nav, repo, writer)
@@ -100,9 +100,9 @@ class SleepScreenTest {
         ui.onNodeWithText("7:38").assertExists()
         picture("${look}_60_today_fine")
         shown = "today" to "short"; picture("${look}_61_today_short")
-        ui.onAllNodesWithText("You slept 2h 20m less than usual", substring = true).onFirst().assertExists()
+        ui.onAllNodesWithText("You slept 2h 10m less than usual", substring = true).onFirst().assertExists()
         shown = "today" to "severe"; picture("${look}_62_today_severe")
-        ui.onNodeWithText("You slept 3h 8m less than usual").assertExists()
+        ui.onNodeWithText("You slept 2h 58m less than usual").assertExists()
         ui.onAllNodesWithText("Start yoga").onFirst().performClick()
         assertEquals(listOf<String?>(YOGA), started)
         ui.onNodeWithText("Upper").assertExists()
@@ -116,6 +116,8 @@ class SleepScreenTest {
         ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Waking up"))
         picture("${look}_65b_sleep")
         shown = "sleep" to "debt"; picture("${look}_66_sleep_new")
+        ui.onNodeWithText("Shows after 1 more night").assertExists()
+        ui.onNodeWithText("7h 30m to 8h a night is enough").assertExists()
         shown = "exercise" to "fine"; picture("${look}_67_exercise")
         shown = "lifts" to "fine"; picture("${look}_68_lifts")
     }
@@ -144,7 +146,7 @@ class SleepScreenTest {
         ui.onAllNodesWithText("Finish").onLast().performClick()
         ui.waitUntil(5000) { runBlocking { repo.activeNow() == null } }
         runBlocking { repo.stats.first().sessions.single() }.let { past -> assertEquals("62 min, hard", past.sets.yogaText()) }
-        ui.waitUntilExactlyOneExists(hasText("Slept 5h 10m, 2h 30m less than usual"), 5000)
+        ui.waitUntilExactlyOneExists(hasText("Slept 5h 10m, 2h 20m less than usual"), 5000)
         picture("${look}_71_finished")
     }
 }

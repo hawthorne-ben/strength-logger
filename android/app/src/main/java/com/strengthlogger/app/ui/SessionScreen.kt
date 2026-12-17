@@ -42,6 +42,15 @@ fun SessionScreen(
     val list = rememberLazyListState()
     val sets = workout.sets
     val timings = remember(sets) { sets.timings() }
+    var moved by remember { mutableStateOf<String?>(null) }  // what to do next, until the page has gone to it
+    LaunchedEffect(sets, moved) {
+        val groups = sets.groups()
+        val at = groups.indexOfFirst { group -> group.any { it.id == moved } }
+        if (at < 0 || groups.firstNotNullOfOrNull { group -> group.find { !it.done && it.startedAt == null } }?.id != moved) return@LaunchedEffect
+        // The title comes before them, and each has a gap, a name and what is below its sets.
+        list.animateScrollToItem(1 + groups.take(at).sumOf { it.size + 3 })
+        moved = null
+    }
     val edit: EditSets = { change -> write { repository.edit(change) } }
     // Yoga that is still going is what you finished, and it would be lost otherwise.
     val practice = sets.find { it.isYoga && !it.done && it.startedAt != null }
@@ -92,6 +101,7 @@ fun SessionScreen(
                 onSwap = { picking = group.first().groupId },
                 onDetails = { nav.open("exercise", group.first().exercise) },
                 onToggle = { set -> write { if (set.done) repository.uncomplete(set.id) else repository.complete(set.id) } },
+                onNext = { set -> focus.clearFocus(); moved = set.id; edit { it.withNext(set.id) } },
                 advice = { Advice(group, stats, templates, edit) { nav.open("exercise", group.first().exercise) } },
             )
         }
@@ -173,8 +183,8 @@ private fun AdviceLine(text: String, action: String, ink: Color = colors.onSurfa
 
 @Composable
 private fun WatchRow(status: WatchStatus, onOpen: () -> Unit) {
-    Row(Modifier.padding(start = MARGIN, end = 8.dp).height(44.dp), verticalAlignment = Alignment.CenterVertically) {
-        val synced = status == WatchStatus.InSync
+    val synced = status == WatchStatus.InSync
+    Row(Modifier.clickable(!synced, role = Role.Button, onClick = onOpen).padding(start = MARGIN, end = 8.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             when (status) {
                 WatchStatus.InSync -> "Watch in sync"
@@ -188,7 +198,7 @@ private fun WatchRow(status: WatchStatus, onOpen: () -> Unit) {
         )
         if (!synced) {
             Text(
-                "Open on watch", Modifier.clickable(role = Role.Button, onClick = onOpen).padding(12.dp),
+                "Open on watch", Modifier.padding(12.dp),
                 style = type.bodyMedium.copy(textDecoration = TextDecoration.Underline),
             )
         }

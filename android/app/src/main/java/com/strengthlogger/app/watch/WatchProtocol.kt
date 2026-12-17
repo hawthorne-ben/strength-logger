@@ -7,7 +7,8 @@ import com.strengthlogger.app.data.gradeRank
 import com.strengthlogger.app.data.isClimb
 import com.strengthlogger.app.data.isYoga
 import com.strengthlogger.app.data.minutesLabel
-import com.strengthlogger.app.data.bestFor
+import com.strengthlogger.app.data.guessFrom
+import com.strengthlogger.app.data.toHundredths
 import com.strengthlogger.app.data.current
 import com.strengthlogger.app.data.lastDone
 import com.strengthlogger.app.data.lastSummary
@@ -18,7 +19,6 @@ import io.rebble.pebblekit2.common.model.PebbleDictionary
 import io.rebble.pebblekit2.common.model.PebbleDictionaryItem
 import java.util.Locale
 import java.util.UUID
-import kotlin.math.roundToInt
 
 /** Mirrors messageKeys in watch/package.json and the enum in watch/src/c/comm.c. */
 object WatchProtocol {
@@ -81,16 +81,14 @@ object WatchProtocol {
             val slot = i.toUInt()
             val group = sets.orEmpty().filter { it.groupId == set.groupId }
             // The watch draws its squares from this wording.
-            val label = if (set.isYoga) "Practice" else if (set.isClimb) "Climb ${group.setLabel(set)}" else if (set.warmup) "Warm-up" else "Set ${group.setLabel(set)} of ${group.count { !it.warmup }}"
+            val label = if (set.isYoga) "Practice" else if (set.isClimb) "Climb ${group.setLabel(set)}" else "Set ${group.setLabel(set)} of ${group.size}"
             out[SET_ID + slot] = PebbleDictionaryItem.Text(set.id)
             out[EXERCISE_NAME + slot] = text(set.exercise, MAX_TEXT)
             out[SET_LABEL + slot] = text(label, MAX_LABEL)
             out[WEIGHT + slot] = PebbleDictionaryItem.Int32(weight(set.weightLb))
             out[REPS + slot] = PebbleDictionaryItem.Int32(if (set.isClimb) set.gradeRank else set.reps)
             out[CLIMB + slot] = PebbleDictionaryItem.UInt8(if (set.isYoga) 3 else if (!set.isClimb) 0 else if (set.exercise == Climbing.BOULDERING) 1 else 2)
-            val best = bestFor(set, sets.orEmpty(), workout!!.history, workout.bodyLb)
-            out[BEST + slot] =
-                PebbleDictionaryItem.Int32(if (best == null) 0 else if (set.weightLb > 0) weight(best) else -best.toInt())
+            out[BEST + slot] = PebbleDictionaryItem.Int32(guessFrom(set, sets.orEmpty(), workout!!.history, workout.bodyLb))
             out[REST_SEC + slot] = PebbleDictionaryItem.UInt16(workout.restTargetSec(set))
         }
         if (todo.isEmpty() && sets != null) {
@@ -127,7 +125,7 @@ object WatchProtocol {
         return Numbers(weight / 100.0, reps.toInt())
     }
 
-    private fun weight(lb: Double) = (lb * 100).roundToInt()
+    private fun weight(lb: Double) = lb.toHundredths()
 
     fun target(set: SessionSet): String =
         set.grade ?: if (set.isYoga) set.minutesLabel else if (set.weightLb > 0) "${formatWeight(set.weightLb)} lb x ${set.reps}" else "${set.reps} reps"

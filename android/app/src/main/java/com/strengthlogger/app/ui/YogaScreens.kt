@@ -24,7 +24,9 @@ fun YogaRow(set: SessionSet, isNext: Boolean, edit: EditSets, onToggle: ((Sessio
             val running = !set.done && set.startedAt != null
             if (running) Note("${set.reps} min planned", style = type.bodyLarge)  // the clock has the last word
             else Box(Modifier.offset(x = (-10).dp)) {  // lines the number up with the margin, not the line under it
-                NumberCell("${set.reps}", "Yoga minutes", KeyboardType.Number, 56.dp, ink, !set.done) { text ->
+                NumberCell("${set.reps}", "Yoga minutes", KeyboardType.Number, 56.dp, ink, !set.done,
+                    stepped = { text, _, up -> "${((text.toIntOrNull() ?: 0) + if (up) 5 else -5).coerceIn(0, 995)}" },
+                ) { text ->
                     text.toIntOrNull()?.takeIf { it in 1..Yoga.MOST_MINUTES }?.let { minutes -> edit { it.withNumbers(set.id, reps = minutes) } }
                 }
             }

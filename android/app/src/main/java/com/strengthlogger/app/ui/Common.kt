@@ -16,6 +16,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.semantics.Role
@@ -87,12 +88,12 @@ fun GlyphButton(glyph: Glyph, description: String, modifier: Modifier = Modifier
 /** [solid] is for the one main thing to do on a screen. */
 @Composable
 fun BoxButton(
-    text: String, modifier: Modifier = Modifier, solid: Boolean = false, enabled: Boolean = true, height: Dp = 40.dp,
+    text: String, modifier: Modifier = Modifier, solid: Boolean = false, enabled: Boolean = true, height: Dp = 40.dp, shape: Shape = BoxShape,
     onClick: () -> Unit,
 ) {
     Box(
-        modifier.alpha(if (enabled) 1f else 0.35f).height(height).clip(BoxShape)
-            .then(if (solid) Modifier.background(colors.primary) else Modifier.border(1.dp, colors.outline, BoxShape))
+        modifier.alpha(if (enabled) 1f else 0.35f).height(height).clip(shape)
+            .then(if (solid) Modifier.background(colors.primary) else Modifier.border(1.dp, colors.outline, shape))
             .clickable(enabled, role = Role.Button, onClick = onClick).padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -180,7 +181,7 @@ fun LineField(
 /** Figures side by side, such as time, sets and volume. */
 @Composable
 fun Figures(vararg figures: Pair<String, String>) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = MARGIN), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = MARGIN), horizontalArrangement = Arrangement.spacedBy(if (figures.size > 3) 20.dp else 28.dp)) {
         figures.forEach { (label, value) ->
             Column {
                 Text(value, style = type.headlineMedium, maxLines = 1)

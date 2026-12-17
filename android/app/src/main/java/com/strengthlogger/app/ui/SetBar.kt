@@ -51,14 +51,13 @@ fun SetBar(
         if (ready) colors.surface else if (late) Late else lerp(colors.primary, colors.surface, 0.22f), tween(Motion.COLOR), label = "spent",
     )
     if (phase is Phase.Ready) {
-        Column(Modifier.drawBehind { drawRect(live) }) {
-            Rule()
-            Row(Modifier.padding(horizontal = MARGIN).height(75.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.floating()) {
+            Row(Modifier.padding(start = 20.dp, end = 12.dp).height(72.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     workout.describe(phase.next), Modifier.weight(1f).padding(end = 12.dp), style = type.bodyLarge,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
-                BoxButton(phase.next.called("Start"), solid = true, height = 48.dp) { onStart(phase.next) }
+                BoxButton(phase.next.called("Start"), solid = true, height = 48.dp, shape = FloatShape) { onStart(phase.next) }
             }
         }
         return
@@ -70,10 +69,10 @@ fun SetBar(
     )
     val ink = if (late) Color.White else colors.onPrimary
     Row(
-        Modifier.fillMaxWidth().drawBehind {
+        Modifier.floating(Color.Transparent).drawBehind {
             drawRect(spent)
             drawRect(live, size = Size(size.width * share, size.height))
-        }.padding(start = MARGIN, end = 8.dp).height(76.dp),
+        }.padding(start = 20.dp, end = 8.dp).height(72.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val about = when (phase) {
@@ -107,7 +106,7 @@ private fun SessionSet.called(action: String) = if (isYoga) "$action yoga" else 
 
 private fun ActiveWorkout.describe(set: SessionSet): String {
     val group = sets.filter { it.groupId == set.groupId }
-    return "${set.exercise}, " + if (set.isYoga) set.minutesLabel else if (set.isClimb) set.grade else if (set.warmup) "warm-up" else "set ${group.setLabel(set)}"
+    return "${set.exercise}, " + if (set.isYoga) set.minutesLabel else if (set.isClimb) set.grade else "set ${group.setLabel(set)}"
 }
 
 @Composable
