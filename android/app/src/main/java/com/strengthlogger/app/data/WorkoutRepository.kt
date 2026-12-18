@@ -149,9 +149,17 @@ class WorkoutRepository(
         if (dao.activeSessionNow() != null) return@withTransaction
         val template = templateId?.takeIf { it != YOGA }?.let { dao.template(it) }
         val plan = if (templateId == YOGA) newExercise(Yoga.NAME, dao.pastSets(setOf(Yoga.NAME)).sortedBy { it.completedAt }) else template?.sets.orEmpty()
-        val session = Session(
+        begin(Session(
             name = template?.template?.name ?: if (templateId == YOGA) Yoga.NAME else UNNAMED, startedAt = nowSec(), templateId = template?.template?.id,
-        )
+        ), plan)
+    }
+
+    /** Starts a workout with these sets, which are in no template. */
+    suspend fun startWith(name: String, sets: List<SessionSet>): Unit = db.withTransaction {
+        if (dao.activeSessionNow() == null) begin(Session(name = name.trim().ifEmpty { UNNAMED }, startedAt = nowSec()), sets)
+    }
+
+    private suspend fun begin(session: Session, plan: List<SessionSet>) {
         dao.insert(session)
         val groups = HashMap<String, String>()
         dao.insertSets(plan.withSides().mapIndexed { i, s ->

@@ -236,6 +236,8 @@ class MigrationTest {
         val last = java.time.Instant.ofEpochSecond(now).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
         for (days in 0L..3L) println("REAL today +$days: " + all.nextUp(templates, ExerciseLibrary.builtIn, emptyMap(), last.plusDays(days))
             .joinToString { "${it.template.template.name} (need %.1f, ${it.gaps.joinToString { g -> "${g.muscle} ${g.done}" }}${if (it.tired) ", tired" else ""})".format(it.need) })
+        for (days in 1L..3L) println("REAL suggest +$days: " + all.suggestWorkout(templates, ExerciseLibrary.builtIn, repo.goals.first(), last.plusDays(days)).let { one ->
+            "${one.name}, ${one.sets.size} sets: " + one.sets.groupBy { it.exercise }.map { (name, sets) -> "$name " + sets.joinToString(" ") { "${it.weightLb}x${it.reps}" } } })
         val sports = repo.sports.first()
         println("REAL sports $sports load ${all.load(emptyList(), ExerciseLibrary.builtIn, null, last)}")
         for (days in 0L..3L) println("REAL plan +$days: " + all.todayPlan(templates, ExerciseLibrary.builtIn, repo.goals.first(), emptyList(), sports, last.plusDays(days)).let { plan ->

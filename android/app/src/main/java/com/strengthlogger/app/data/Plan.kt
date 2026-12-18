@@ -54,6 +54,9 @@ private const val RIDES = 3
 private val LIFTED_LEGS = setOf("Quads", "Glutes")
 private const val RIDES_DAYS = 14L
 
+/** The muscles that these have tired. */
+fun List<Activity>.strainedOn(today: LocalDate, zone: ZoneId = ZoneId.systemDefault()): Set<String> = flatMapTo(HashSet()) { it.strainOn(today, zone) }
+
 /**
  * What to do today. Lifting comes first, as in [nextUp], with another sport next to it. The sport comes
  * first once it has been as long as your goal allows, or if everything you lift is still tired. Not if it would only
@@ -71,7 +74,7 @@ fun Stats.todayPlan(
     val slept = sleep.on(today)
     val short = slept != null && slept.level >= SleepLevel.Short
     val strains = activities.map { it to it.strainOn(today, zone) }.filter { it.second.isNotEmpty() }
-    val strained = strains.flatMapTo(HashSet()) { it.second }
+    val strained = activities.strainedOn(today, zone)
     val ranked = nextUp(templates, exercises, goals, today, zone, strained, slept?.severity ?: 0.0)
     val resting = justTrained(exercises, today, zone) + strained
     val heavy = load(activities, exercises, sports.ftp, today, zone).state == LoadState.Heavy

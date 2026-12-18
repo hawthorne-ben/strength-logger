@@ -187,6 +187,12 @@ object ExerciseLibrary {
             .sortedWith(compareBy({ equipment(it.name) == equipment(exercise.name) }, { family.indexOf(it.similarTo) }))
     }
 
+    /** Whether one could take the place of the other, or they are the same. */
+    fun interchangeable(a: Exercise, b: Exercise) = a.name == b.name || families.any { a.similarTo in it && b.similarTo in it }
+
+    /** How far from the most typical of its kind it is. */
+    fun typical(exercise: Exercise): Int = families.firstNotNullOfOrNull { family -> family.indexOf(exercise.similarTo).takeIf { it >= 0 } } ?: 0
+
     /** One of each kind for [muscle], to pick what a new exercise is most like. */
     fun kinds(muscle: String): List<String> =
         if (muscle !in countedMuscles) emptyList()

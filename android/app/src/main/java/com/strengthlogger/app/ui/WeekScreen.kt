@@ -96,7 +96,10 @@ private fun WeekPage(
         if (problem != null) item { Text(problem, Modifier.padding(start = MARGIN, end = MARGIN, bottom = 16.dp), style = type.bodyLarge) }
         if (stats.sessions.isEmpty() && activities.isEmpty()) {
             item { Note("Finished workouts show up here.", Modifier.padding(horizontal = MARGIN), type.bodyLarge) }
-            item { LogCardioRow(nav) }
+            item {
+                LogCardioRow(nav)
+                ActionRow("Connections") { nav.open("connections") }
+            }
             return@Page
         }
         val others = during(week)
@@ -138,9 +141,11 @@ private fun WeekPage(
         item {
             LogCardioRow(nav)
             val all = stats.sessions.size + activities.count { !it.isCommute }
-            if (all == 0) return@item
-            ActionRow("All ${if (all == 1) "" else "$all "}${if (activities.isEmpty()) "workouts" else "activities"}") { nav.open("log") }
-            Rule(Modifier.padding(horizontal = MARGIN))
+            if (all > 0) {
+                ActionRow("All ${if (all == 1) "" else "$all "}${if (activities.isEmpty()) "workouts" else "activities"}") { nav.open("log") }
+                Rule(Modifier.padding(horizontal = MARGIN))
+            }
+            ActionRow("Connections") { nav.open("connections") }
         }
     }
 }

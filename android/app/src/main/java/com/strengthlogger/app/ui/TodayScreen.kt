@@ -101,7 +101,8 @@ fun TodayScreen(
             }
         }
         val second = plan.second
-        if (second != null || plan.others.isNotEmpty()) item { SectionLabel("Or") }
+        val others = plan.others.take(if (second == null) ALTERNATIVES else ALTERNATIVES - 1)
+        if (second != null || others.isNotEmpty()) item { SectionLabel("Or") }
         if (second != null) item(key = "second") {
             Column(Modifier.clickable { open(second) }) {
                 Rule(Modifier.padding(horizontal = MARGIN))
@@ -122,36 +123,51 @@ fun TodayScreen(
                 }
             }
         }
-        items(plan.others, key = { it.template.template.id }) { one ->
-            val t = one.template
-            Column(Modifier.clickable { nav.open("workout", t.template.id) }) {
-                Rule(Modifier.padding(horizontal = MARGIN))
-                Row(Modifier.padding(horizontal = MARGIN, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(t.template.name, style = type.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Note(if (one.strained && tired != null) tired else if (one.tired) "Mostly muscles you've just trained" else lastDone(one.lastUsed))
-                    }
-                    BoxButton("Start", Modifier.padding(start = 12.dp), enabled = !busy) { onStart(t.template.id) }
-                }
-            }
+        items(others, key = { it.template.template.id }) { one ->
+            TemplateRow(one.template, if (one.strained && tired != null) tired else if (one.tired) "Mostly muscles you've just trained" else lastDone(one.lastUsed), busy, onStart, nav)
         }
         item {
-            if (first != null && second == null && plan.others.isEmpty()) Spacer(Modifier.height(28.dp))
-            LogCardioRow(nav)
-            if (!busy) {
-                if ((first as? Proposal.Rest)?.yoga != true) {
-                    ActionRow("Start yoga") { onStart(yogaStart(templates)) }
-                    Rule(Modifier.padding(horizontal = MARGIN))
-                }
-                ActionRow("Start an empty workout") { onStart(null) }
-                Rule(Modifier.padding(horizontal = MARGIN))
-            }
-            ActionRow("New template") { nav.open("template", newId()) }
+            if (first != null && second == null && others.isEmpty()) Spacer(Modifier.height(28.dp))
             Rule(Modifier.padding(horizontal = MARGIN))
-            ActionRow("Connections") { nav.open("connections") }
+            ActionRow("Suggest a workout") { nav.open("suggest", newId()) }
+            Rule(Modifier.padding(horizontal = MARGIN))
+            ActionRow(if (templates.isEmpty()) "New template, or start from scratch" else "All templates, or start from scratch") { nav.open("templates") }
         }
     }
 }
+
+@Composable
+private fun TemplateRow(t: TemplateWithSets, note: String, busy: Boolean, onStart: (String?) -> Unit, nav: Navigator) {
+    Column(Modifier.clickable { nav.open("workout", t.template.id) }) {
+        Rule(Modifier.padding(horizontal = MARGIN))
+        Row(Modifier.padding(horizontal = MARGIN, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(t.template.name, style = type.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Note(note)
+            }
+            BoxButton("Start", Modifier.padding(start = 12.dp), enabled = !busy) { onStart(t.template.id) }
+        }
+    }
+}
+
+/** All of them by name, and what to start without one. */
+@Composable
+fun TemplatesScreen(templates: List<TemplateWithSets>, stats: Stats, busy: Boolean, onStart: (String?) -> Unit, nav: Navigator) = Page("Templates", nav::back) {
+    items(templates.sortedBy { it.template.name.lowercase() }, key = { it.template.id }) { TemplateRow(it, lastDone(stats.lastUsed(it.template.id)), busy, onStart, nav) }
+    item {
+        Rule(Modifier.padding(horizontal = MARGIN))
+        ActionRow("New template") { nav.open("template", newId()) }
+        if (!busy) {
+            Rule(Modifier.padding(horizontal = MARGIN))
+            ActionRow("Start an empty workout") { onStart(null) }
+            Rule(Modifier.padding(horizontal = MARGIN))
+            ActionRow("Start yoga") { onStart(yogaStart(templates)) }
+        }
+    }
+}
+
+/** What there is on Today besides what comes first. */
+private const val ALTERNATIVES = 2
 
 /** The sports that are done in here. The others are recorded elsewhere, or logged afterwards. */
 private val Kind.startsHere get() = this == Kind.Climb || this == Kind.Yoga

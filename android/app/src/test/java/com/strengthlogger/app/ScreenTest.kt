@@ -368,9 +368,16 @@ class ScreenTest {
                 "log" -> LogCardioScreen(null, sports, true, nav) { writer { repo.addCardio(it) } }
             } } } }
         }
+        ui.waitUntilAtLeastOneExists(hasText("Arms"), 5000)
+        ui.waitForIdle()
+        picture("${look}_30_today")
+        // Two alternatives are enough, so what is tired is only there without better ones.
+        ui.onNodeWithText("Functional Legs").assertDoesNotExist()
+        for (one in listOf("Easy ride or yoga", "Upper")) ui.onNodeWithText(one).assertExists()
+        val better = runBlocking { listOf("Upper", "B").map { id -> repo.template(id)!!.also { repo.deleteTemplate(id) } } }
         ui.waitUntilAtLeastOneExists(hasText("Functional Legs"), 5000)
         ui.onAllNodesWithText("Your legs might be tired from yesterday's ride", substring = true).onFirst().assertExists()
-        picture("${look}_30_today")
+        runBlocking { better.forEach { repo.saveTemplate(it.template.id, it.template.name, it.sets) } }
 
         shown = "week"
         ui.onNodeWithText("Lifting").assertExists()
@@ -515,9 +522,34 @@ class ScreenTest {
         ui.waitForIdle()
         ui.onNodeWithText("Edit").assertDoesNotExist()
 
+        // A suggested one can be changed, and done without saving it. The only goal there is decides what is in it.
+        runBlocking { repo.setGoal("Chest", com.strengthlogger.app.data.Goal.Size) }
+        ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Suggest a workout"))
+        ui.onNodeWithText("Suggest a workout").inSight().performClick()
+        ui.waitUntilExactlyOneExists(hasText("Bench Press"), 5000)
+        ui.onNodeWithText("Chest").assertExists()
+        ui.waitForIdle()
+        picture("light_28_suggested")
+        ui.onNodeWithText("Start").performClick()
+        ui.waitUntil(5000) { runBlocking { repo.activeNow() != null } }
+        runBlocking {
+            assertEquals(listOf("Chest", null), repo.activeNow()!!.session.let { listOf(it.name, it.templateId) })
+            assertEquals(4, repo.activeNow()!!.sets.count { it.exercise == "Bench Press" })
+            assertEquals(1, repo.templatesNow().size)
+        }
+        ui.waitUntilExactlyOneExists(hasContentDescription("Minimize workout"), 5000)
+        ui.onNodeWithContentDescription("Minimize workout").performClick()
+        ui.waitUntilExactlyOneExists(hasText("Today") and isSelectable(), 5000)
+        runBlocking { repo.discard(); repo.setGoal("Chest", null) }
+        ui.waitForIdle()
+
         // A new one lands on its page too, ready to start or delete.
-        ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("New template"))
-        ui.onNodeWithText("New template").inSight().performClick()
+        ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("All templates", substring = true))
+        ui.onNodeWithText("All templates", substring = true).inSight().performClick()
+        ui.waitUntilExactlyOneExists(hasText("New template"), 5000)
+        ui.waitForIdle()
+        picture("light_29_templates")
+        ui.onNodeWithText("New template").performClick()
         ui.onNode(hasSetTextAction()).performTextInput("Short")
         ui.onNodeWithText("Add exercise").performClick()
         ui.onNode(hasSetTextAction()).performTextInput("leg press")
@@ -581,7 +613,9 @@ class ScreenTest {
         }
         ui.waitUntilExactlyOneExists(hasText("No templates yet"), 5000)
         val list = { ui.onNode(hasScrollToNodeAction()) }
-        list().performScrollToNode(hasText("Start an empty workout"))
+        list().performScrollToNode(hasText("New template, or start from scratch"))
+        ui.onNodeWithText("New template, or start from scratch").inSight().performClick()
+        ui.waitUntilExactlyOneExists(hasText("Start an empty workout"), 5000)
         ui.onNodeWithText("Start an empty workout").performClick()
         ui.waitUntilExactlyOneExists(hasText("Add climb"), 5000)
         picture("${look}_22_empty")
@@ -1010,7 +1044,10 @@ class ScreenTest {
         picture("${look}_7_template")
 
         ui.onNodeWithContentDescription("Back").performClick()
+        ui.onNode(hasText("Week") and isSelectable()).performClick()
         ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Connections"))
+        ui.onNodeWithText("Connections").inSight()
+        picture("${look}_9z_week_end")
         ui.onNodeWithText("Connections").performClick()
         ui.waitUntilExactlyOneExists(hasText("streak", substring = true), 5000)
         picture("${look}_10_connections")
@@ -1025,6 +1062,7 @@ class ScreenTest {
         picture("${look}_11_connected")
 
         ui.onNodeWithContentDescription("Back").performClick()
+        ui.onNode(hasText("Today") and isSelectable()).performClick()
         ui.onAllNodesWithText("Start").onLast().inSight().performClick()
         ui.waitUntilExactlyOneExists(hasText("Start set"), 5000)
         runBlocking {

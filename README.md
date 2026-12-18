@@ -64,7 +64,7 @@ update has to come from the same computer.
 
 ## Connecting Strava, Google Drive and sleep
 
-All are optional. Set up the ones you want, then connect them under "Connections" on Today.
+All are optional. Set up the ones you want, then connect them under "Connections", at the bottom of Week.
 
 **Sleep** comes from Health Connect and needs no setup here: turn on syncing with Health Connect in the Pebble app.
 
@@ -167,9 +167,17 @@ The feature set follows what Strong and Hevy have in common:
 
 The app has three tabs, one for each thing you open it for:
 
-- **Today:** the workout to do next, and why. Its name opens what is in it and what is different this time, with Start, and Edit one page further (`ui/WorkoutPage.kt`). What to do next is the template that does the most for the muscles furthest from their goals. Variations that train the same muscles take turns, and those that are mostly for muscles trained today or yesterday come last (`data/Next.kt`). Other sports with a goal are weighed against it (see below). Your other templates are below it, mostly by how long ago you did them. What you already did today is above it, also from Strava, but not commutes. During a workout, the app opens to that instead.
+- **Today:** the workout to do next, and why. Its name opens what is in it and what is different this time, with Start, and Edit one page further (`ui/WorkoutPage.kt`). What to do next is the template that does the most for the muscles furthest from their goals. Variations that train the same muscles take turns, and those that are mostly for muscles trained today or yesterday come last (`data/Next.kt`). Other sports with a goal are weighed against it (see below). Two alternatives are below it: another sport if one is due, and templates, mostly by how long ago you did them. The rest are a tap away, with what starts without one: a new template, an empty workout or yoga. What you already did today is above it, also from Strava, but not commutes. During a workout, the app opens to that instead.
 - **Week:** whether you are doing enough. The arrows at the top choose the week. Lifting there is the hard sets of every muscle with a goal, each counted up to its goal. How much you did of each sport and what each muscle got, next to your goals. The line of a muscle is full at its goal, and they go from the emptiest to the fullest. Between the two are load and sleep and the last twelve weeks, and below them that week's workouts, with the rides, hikes and runs from Strava between them and a searchable list of everything but commutes behind it. What Strava has is in there for the last 90 days.
 - **Lifts:** whether it is working. Every exercise you have done with its trend, where those ready for more weight or without progress come first.
+
+**Suggest a workout**, on Today, puts one together from single exercises for the muscles furthest from their goals in the last 7 days (`data/Suggest.kt`).
+It opens as a new template to change. "Start" does it once without saving it, and "Save" keeps it.
+
+- It takes the exercise whose hard sets do the most for what is missing, then the next, up to about 20 sets or 7 exercises. There is only one of those that could stand in for each other.
+- Exercises you have done come first, then those in your templates, then the rest. The other half of the body only gets in if it is short of more.
+- Muscles trained today or yesterday, or tired by a ride, are left out.
+- An exercise gets the sets of last time, with more weight if you are ready for it. One you only planned gets the sets of its template, and a new one four sets without weight.
 
 ### Other sports
 

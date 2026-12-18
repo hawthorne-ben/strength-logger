@@ -43,6 +43,8 @@ import com.strengthlogger.app.data.yogaText
 import com.strengthlogger.app.data.SleepLog
 import com.strengthlogger.app.sync.HealthSleep
 import com.strengthlogger.app.data.planned
+import com.strengthlogger.app.data.strainedOn
+import com.strengthlogger.app.data.suggestWorkout
 import com.strengthlogger.app.data.phase
 import com.strengthlogger.app.data.Stats
 import com.strengthlogger.app.data.TemplateFile
@@ -161,6 +163,21 @@ fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, 
                         "session" -> SessionScreen(active, stats, exercises, repository, watch, write, nav, templates, addCustom)
                         "workout" -> WorkoutPage(arg, templates, stats, active != null, start, nav, repository, write)
                         "template" -> TemplateEditor(arg, stats, exercises, repository, write, nav, addCustom)
+                        "templates" -> TemplatesScreen(templates, stats, active != null, start, nav)
+                        "suggest" -> TemplateEditor(arg, stats, exercises, repository, write, nav, addCustom, suggest = {
+                            // Read here, as what is on screen may not be there yet after a restart.
+                            val (past, own) = repository.stats.first() to repository.customExercises.first()
+                            past.suggestWorkout(
+                                repository.templatesNow(), ExerciseLibrary.all(own, past.exercises, repository.ownShares.first(), repository.ownSides.first()), repository.goals.first(),
+                                strained = activities.strainedOn(LocalDate.now()),
+                            )
+                        }, onStart = if (active != null) null else { name, sets ->
+                            write {
+                                repository.startWith(name, sets)
+                                watch.openWatchApp()
+                            }
+                            nav.replace("session")
+                        })
                         "done" -> WorkoutDetail(arg, true, stats, templates, exercises, connections, sync, repository, write, nav, sleep)
                         "past" -> WorkoutDetail(arg, false, stats, templates, exercises, connections, sync, repository, write, nav, sleep)
                         "exercise" -> ExerciseDetail(arg, stats, exercises, templates, active, nav, repository, write)
