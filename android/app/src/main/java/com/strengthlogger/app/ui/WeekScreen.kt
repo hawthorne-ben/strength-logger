@@ -113,7 +113,7 @@ private fun WeekPage(
             SportRows(week, activities, exercises, goals, sports, nav)
         }
         item(key = "load") {
-            if (sleep.average(week.start, week.start.plusDays(6)) == null) Spacer(Modifier.height(16.dp)) else SectionLabel("Load and sleep")
+            if (sleep.average(week.start, week.start.plusDays(6)) == null) Spacer(Modifier.height(16.dp)) else SectionLabel("Strain and sleep")
             LoadRow(week, weeks.maxOf { it.load }, stats, activities, exercises, sports, current, nav)
             SleepRows(week, sleep, nav)
         }
@@ -187,7 +187,7 @@ fun LogScreen(stats: Stats, nav: Navigator, activities: List<Activity> = emptyLi
 }
 
 enum class Measure(val label: String, val of: (Week) -> Double, val text: (Double) -> String, val axis: (Double) -> String) {
-    Load("Load", { it.load }, { "${it.roundToInt()}" }, { "${it.roundToInt()}" }),
+    Load("Strain", { it.load }, { "${it.roundToInt()}" }, { "${it.roundToInt()}" }),
     Sets("Hard sets", { it.hardSets.toDouble() }, { "${it.toInt()}" }, { "${it.toInt()}" }),
     Hours("Time", { it.minutes / 60.0 }, { minutesText((it * 60).roundToInt()) }, { "${"%.1f".format(it).shorter()}h" }),
     Volume("Volume", { it.volumeLb }, WatchProtocol::formatVolume, { if (it < 1000) "${it.toInt()}" else "%.1f".format(it / 1000).shorter() + "k" }),
@@ -461,7 +461,7 @@ fun WorkoutDetail(
     ) {
         item {
             if (!justFinished) Note(dayText(past.session.startedAt), Modifier.padding(start = MARGIN, bottom = 20.dp))
-            val load = "Load" to "${past.load(remember(exercises) { exercises.associateBy { it.name.lowercase() } }).roundToInt()}"
+            val load = "Strain" to "${past.load(remember(exercises) { exercises.associateBy { it.name.lowercase() } }).roundToInt()}"
             if (past.onlyYoga) Figures("Time" to minutesText(past.minutes), load, "Effort" to (past.sets.yoga().mapNotNull { it.effort }.maxOrNull() ?: Yoga.usual).name)
             else Figures(
                 "Time" to minutesText(past.minutes), load, (if (past.hardSets.size == 1) "Hard set" else "Hard sets") to "${past.hardSets.size}",

@@ -66,7 +66,8 @@ fun Activity.load(ftp: Int? = null): Double {
     }
 }
 
-enum class LoadState { Light, Usual, Heavy }
+/** As it is called on screen, where load is "strain": next to weights and volume, "load" reads as what is on the bar. */
+enum class LoadState { Low, Usual, High }
 
 /** What makes a day, or two in a row, heavy whatever is usual. */
 private const val HUGE_DAY = 120.0
@@ -81,7 +82,7 @@ data class Load(
     val recent: Double, val from: LocalDate, val to: LocalDate,
     /** Three days of an average one in the four weeks before that. Null with less than two weeks to go by. */
     val average: Double?, val state: LoadState?,
-    /** The most in one of the last two days, if that alone makes it [LoadState.Heavy]. */
+    /** The most in one of the last two days, if that alone makes it [LoadState.High]. */
     val huge: Double? = null,
     /** From when [average] is known for sure. Null if there is nothing yet. */
     val knownFrom: LocalDate? = null,
@@ -116,10 +117,10 @@ fun Stats.load(
     }?.takeIf { it > 0 }
     val huge = (0L..1L).maxOf { on(to.minusDays(it)) }.takeIf { it >= HUGE_DAY }
     val state = when {
-        huge != null || on(to) >= BIG_DAY && on(to.minusDays(1)) >= BIG_DAY -> LoadState.Heavy
+        huge != null || on(to) >= BIG_DAY && on(to.minusDays(1)) >= BIG_DAY -> LoadState.High
         average == null -> null
-        recent < LIGHT * average -> LoadState.Light
-        recent > HEAVY * average -> LoadState.Heavy
+        recent < LIGHT * average -> LoadState.Low
+        recent > HEAVY * average -> LoadState.High
         else -> LoadState.Usual
     }
     return Load(recent, from, to, average, state, huge, first?.plusDays(14))

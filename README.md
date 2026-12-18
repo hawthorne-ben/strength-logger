@@ -4,13 +4,13 @@ Plan workouts on an Android phone and log them from a Pebble Round 2. Press once
 and the app records how long you lifted, how long you rested, and what to beat next time.
 
 The phone also says what to do today, weighing your lifting goals against rides, climbs, runs and hikes from Strava,
-the load of the last few days, and how you slept.
+the strain of the last few days, and how you slept.
 
 ![The watch: warming up, ready, editing, lifting, confirming reps, reps left, past the rest target, after a climb, and cooling down](docs/watch.png)
 
 ![The phone: Today, a workout's page, a set under way, resting, past the rest target, and a finished workout](docs/phone.png)
 
-![Looking back: Week, load, sleep, Lifts, an exercise's progress, and a muscle's goal](docs/phone-week.png)
+![Looking back: Week, strain, sleep, Lifts, an exercise's progress, and a muscle's goal](docs/phone-week.png)
 
 *Pictures use made-up data.*
 
@@ -168,7 +168,7 @@ The feature set follows what Strong and Hevy have in common:
 The app has three tabs, one for each thing you open it for:
 
 - **Today:** the workout to do next, and why. Its name opens what is in it and what is different this time, with Start, and Edit one page further (`ui/WorkoutPage.kt`). What to do next is the template that does the most for the muscles furthest from their goals. Variations that train the same muscles take turns, and those that are mostly for muscles trained today or yesterday come last (`data/Next.kt`). Other sports with a goal are weighed against it (see below). Two alternatives are below it: another sport if one is due, and templates, mostly by how long ago you did them. The rest are a tap away, with what starts without one: a new template, an empty workout or yoga. What you already did today is above it, also from Strava, but not commutes. During a workout, the app opens to that instead.
-- **Week:** whether you are doing enough. The arrows at the top choose the week. Lifting there is the hard sets of every muscle with a goal, each counted up to its goal. How much you did of each sport and what each muscle got, next to your goals. The line of a muscle is full at its goal, and they go from the emptiest to the fullest. Between the two are load and sleep and the last twelve weeks, and below them that week's workouts, with the rides, hikes and runs from Strava between them and a searchable list of everything but commutes behind it. What Strava has is in there for the last 90 days.
+- **Week:** whether you are doing enough. The arrows at the top choose the week. Lifting there is the hard sets of every muscle with a goal, each counted up to its goal. How much you did of each sport and what each muscle got, next to your goals. The line of a muscle is full at its goal, and they go from the emptiest to the fullest. Between the two are strain and sleep and the last twelve weeks, and below them that week's workouts, with the rides, hikes and runs from Strava between them and a searchable list of everything but commutes behind it. What Strava has is in there for the last 90 days.
 - **Lifts:** whether it is working. Every exercise you have done with its trend, where those ready for more weight or without progress come first.
 
 **Suggest a workout**, on Today, puts one together from single exercises for the muscles furthest from their goals in the last 7 days (`data/Suggest.kt`).
@@ -186,8 +186,8 @@ Goals for riding, climbing, running, hiking and yoga are behind "Show more" and 
 - Lifting leads on Today, with another sport next to it. The sport comes first once its days are up, or when everything you lift is still tired (`data/Plan.kt`). A ride whose days are up but that your legs are too tired for lets a workout for the rest of you go first.
 - A ride over 800 kJ or 1,500 ft leaves the legs tired for that day, and one over 1,400 kJ or 3,000 ft for the next day too. Long and flat doesn't count. Runs of 45 minutes and hikes of 1,500 ft or two hours do (`data/Sports.kt`). They never count as hard sets.
 - A ride under 10 miles, 45 minutes, 1,000 ft and 400 kJ is a commute, unless you or Strava say otherwise. Commutes count for your hours, but not as a ride you are due, and they don't tire the legs.
-- Load is one number for everything you did, where 100 is about the most for a day (`data/Load.kt`). A hard set counts by how much muscle it works, from 1 for a tibialis raise to 6 for a leg press, whatever the weight and reps. The last three days are compared to the four weeks before, once there are two weeks of workouts. After a heavy three days Today offers an easy ride or a rest day. Its page, behind "3-day load" on Week and the squares on Today, has the 7-day average of the last twelve weeks.
-- With an FTP set, a ride's load comes from its average watts, and after a hard one the next is an easy one. Without watts or an FTP both go by how big the ride was: its measured work, or else its time and climbing.
+- Strain is one number for everything you did, where 100 is about the most for a day (`data/Load.kt`). A hard set counts by how much muscle it works, from 1 for a tibialis raise to 6 for a leg press, whatever the weight and reps. The last three days are compared to the four weeks before, once there are two weeks of workouts. After three hard days Today offers an easy ride or a rest day. Its page, behind "3-day strain" on Week and the squares on Today, has the 7-day average of the last twelve weeks.
+- With an FTP set, a ride's strain comes from its average watts, and after a hard one the next is an easy one. Without watts or an FTP both go by how big the ride was: its measured work, or else its time and climbing.
 - After more than 10 days without squats or without hinges, a workout that has them counts for 25% more (`data/Next.kt`), as a long break is what makes the legs sore.
 - What nothing recorded, like an indoor ride, can be typed in, and sent to Strava the same quiet way as workouts. If something recorded it after all, it isn't counted twice.
 
@@ -196,8 +196,8 @@ only in lists long enough to lose track of them. The footer is the live workout 
 In a workout, tapping a weight or reps selects it to type over, with a plus and a minus next to it that go by the same steps as the watch. Reps left is a list to pick from.
 Motion only shows where something went, and Android's setting to remove animations turns it off.
 
-Week charts load, hard sets, time or volume in twelve bars of 7 days
-each, counted back from today, and under it what each muscle got of that, or each sport for load. Tapping a bar only reads it there, and "Show" turns the page to that week. Time and volume are divided over the muscles an exercise works
+Week charts strain, hard sets, time or volume in twelve bars of 7 days
+each, counted back from today, and under it what each muscle got of that, or each sport for strain. Tapping a bar only reads it there, and "Show" turns the page to that week. Time and volume are divided over the muscles an exercise works
 in the same proportions as its sets, so they add up to the whole. Time there is lifting and the rest after it. Body weight adds nothing to the volume.
 
 **Hard sets** (`data/HardSets.kt`) are the ones with up to 3 reps left. Where that wasn't answered, every set counts except
@@ -210,7 +210,7 @@ exercises take after the built-in one you say they are most like. Each muscle ca
 heavy) or both (10, of which 4 heavy). A heavy set is 6 reps or fewer with at least 80% of that day's estimated max. A muscle
 that misses its goal in the last 7 days and in the 7 before turns ochre.
 
-**Yoga** (`data/Yoga.kt`) is started from Today and timed, and then was easy, moderate or hard. An hour is 12, 24 or 36 of load. It does nothing for
+**Yoga** (`data/Yoga.kt`) is started from Today and timed, and then was easy, moderate or hard. An hour is 12, 24 or 36 of strain. It does nothing for
 muscle goals and tires no muscles, so it is also what Today offers when you should take it easy. One done elsewhere can be typed in like a ride.
 
 **Sleep** (`data/Sleep.kt`) is read from Health Connect whenever the app opens, up to 30 days back. Usual is 7h 30m until there are 14 nights in 30 days, and

@@ -187,14 +187,14 @@ private val Proposal.title get() = when (this) {
 }
 
 private fun Proposal.Rest.reason(sleep: SleepState?) = when (why) {
-    RestBecause.Load -> "The last 3 days were heavy"
+    RestBecause.Load -> "The last 3 days were hard"
     RestBecause.Sleep -> sleep?.text().orEmpty()
     RestBecause.Tired -> "What you train is still tired"
 }
 
 private fun easyText(why: EasyBecause, plan: TodayPlan) = when (why) {
     EasyBecause.Sleep -> plan.sleep?.text().orEmpty()
-    EasyBecause.Load -> "The last 3 days were heavy"
+    EasyBecause.Load -> "The last 3 days were hard"
     EasyBecause.Legs -> plan.strain?.let(::strainText) ?: "Your legs might be tired" + plan.legDay?.let { " from ${if (it == LocalDate.now()) "today" else "yesterday"}'s lifting" }.orEmpty()
     EasyBecause.LastRide -> "Your last ride was hard"
     EasyBecause.BigRide -> "Your last ride was a big one"
@@ -275,9 +275,9 @@ private fun Days(stats: Stats, activities: List<Activity>, exercises: List<Exerc
             }
             Note(today.format(dateFormat), Modifier.align(Alignment.BottomStart).padding(bottom = SQUARES_BELOW), type.labelSmall)
         }
-        if (night != null) figure("%d:%02d".format(night / 60, night % 60), "sleep", "sleep") else figure(state?.name, "3-day load", "load")
+        if (night != null) figure("%d:%02d".format(night / 60, night % 60), "sleep", "sleep") else figure(state?.name, "3-day strain", "load")
         Row(
-            Modifier.clickable { nav.open("load") }.clearAndSetSemantics { contentDescription = "Load of the last 7 days" }.padding(start = 16.dp, end = MARGIN, top = SQUARES_MIDDLE - SQUARE / 2, bottom = SQUARES_BELOW), horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Modifier.clickable { nav.open("load") }.clearAndSetSemantics { contentDescription = "Strain of the last 7 days" }.padding(start = 16.dp, end = MARGIN, top = SQUARES_MIDDLE - SQUARE / 2, bottom = SQUARES_BELOW), horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             days.forEach { day ->
                 val load = loads[day]

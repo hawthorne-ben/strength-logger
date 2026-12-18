@@ -77,7 +77,7 @@ fun Stats.todayPlan(
     val strained = activities.strainedOn(today, zone)
     val ranked = nextUp(templates, exercises, goals, today, zone, strained, slept?.severity ?: 0.0)
     val resting = justTrained(exercises, today, zone) + strained
-    val heavy = load(activities, exercises, sports.ftp, today, zone).state == LoadState.Heavy
+    val heavy = load(activities, exercises, sports.ftp, today, zone).state == LoadState.High
 
     val rides = activities.filter { it.kind == Kind.Ride && it.isTraining && it.date(zone) <= today }.sortedByDescending { it.startedAt }
     fun ago(one: Activity) = ChronoUnit.DAYS.between(one.date(zone), today)

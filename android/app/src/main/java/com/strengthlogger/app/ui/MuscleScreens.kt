@@ -180,7 +180,7 @@ fun MuscleScreen(
                     Measure.Sets -> "hard sets"
                     Measure.Hours -> "lifting and rest"
                     Measure.Volume -> "volume"
-                    Measure.Load -> "load"
+                    Measure.Load -> "strain"
                 } + if (week == weeks.last()) " $period" else ", $period",
             )
             if (sets && total > 0) Note("${if (heavy > 0) setCount(heavy) else "None"} of them heavy", Modifier.padding(horizontal = MARGIN), type.bodyLarge)

@@ -53,12 +53,12 @@ fun SportRows(week: Week, activities: List<Activity>, exercises: List<Exercise>,
 fun LoadRow(week: Week, most: Double, stats: Stats, activities: List<Activity>, exercises: List<Exercise>, sports: Sports, current: Boolean, nav: Navigator) {
     val load = remember(stats, activities, exercises, sports.ftp) { stats.load(activities, exercises, sports.ftp) }
     Column {
-        if (!current) BarRow("7-day load", if (most > 0) week.load / most else 0.0, null, { nav.open("load") }) { Text("${week.load.roundToInt()}", style = type.titleMedium) }
+        if (!current) BarRow("7-day strain", if (most > 0) week.load / most else 0.0, null, { nav.open("load") }) { Text("${week.load.roundToInt()}", style = type.titleMedium) }
         else {
             val average = load.average
             // The middle of the line is what is usual.
-            BarRow("3-day load", if (load.recent > 0) load.recent / (2 * (average ?: load.recent)) else 0.0, average?.let { load.usual!!.start / (2 * it)..load.usual!!.endInclusive / (2 * it) }, { nav.open("load") }) {
-                Text(load.state?.name ?: "${load.recent.roundToInt()}", style = type.titleMedium, color = if (load.state == LoadState.Heavy) attention else colors.onSurface)
+            BarRow("3-day strain", if (load.recent > 0) load.recent / (2 * (average ?: load.recent)) else 0.0, average?.let { load.usual!!.start / (2 * it)..load.usual!!.endInclusive / (2 * it) }, { nav.open("load") }) {
+                Text(load.state?.name ?: "${load.recent.roundToInt()}", style = type.titleMedium, color = if (load.state == LoadState.High) attention else colors.onSurface)
             }
         }
     }
@@ -83,7 +83,7 @@ fun SportLedger(week: Week, others: List<Activity>, exercises: List<Exercise>, s
     }
     if (amounts.isEmpty()) return
     Column(Modifier.padding(bottom = 8.dp)) {
-        SectionLabel("Load by sport")
+        SectionLabel("Strain by sport")
         amounts.forEach { (kind, amount) ->
             BarRow(kind.name, amount / amounts.first().second, null, { nav.open("load") }) { Text("${amount.roundToInt()}", style = type.titleMedium) }
         }
@@ -168,7 +168,7 @@ fun LoadScreen(stats: Stats, activities: List<Activity>, exercises: List<Exercis
     }
     val history = remember(stats, activities, exercises, sports, today) { loadDays(stats.loadByDay(activities, exercises, sports.ftp), today) }
     val lifting = remember(stats) { stats.sessions.lastOrNull()?.date() }
-    Page("Load", nav::back) {
+    Page("Strain", nav::back) {
         item {
             val period = if (load.to == today) "in the last 3 days" else "in the 3 days up to yesterday"
             val usual = load.usual
@@ -178,8 +178,8 @@ fun LoadScreen(stats: Stats, activities: List<Activity>, exercises: List<Exercis
                 load.knownFrom != null -> "What is usual shows from ${load.knownFrom.format(monthDay)}"
                 else -> null
             }?.let { Note(it, Modifier.padding(horizontal = MARGIN), type.bodyLarge) }
-            // Heavy for another reason than the total.
-            if (load.state == LoadState.Heavy && (usual == null || load.recent <= usual.endInclusive)) Note(
+            // High for another reason than the total.
+            if (load.state == LoadState.High && (usual == null || load.recent <= usual.endInclusive)) Note(
                 load.huge?.let { "${it.roundToInt()} of it in one day" } ?: "Two big days in a row", Modifier.padding(horizontal = MARGIN), type.bodyLarge,
             )
             val average = load.average

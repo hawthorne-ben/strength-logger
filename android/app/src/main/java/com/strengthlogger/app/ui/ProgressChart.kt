@@ -215,7 +215,7 @@ fun LoadChart(days: List<LoadDay>, lifting: LocalDate?) {
         )
         Canvas(
             Modifier.fillMaxWidth().height(190.dp).padding(top = 8.dp)
-                .semantics { contentDescription = "7-day average load, from ${days.firstNotNullOf { it.average }.roundToInt()} to ${days.last().average?.roundToInt()} a day" }
+                .semantics { contentDescription = "7-day average strain, from ${days.firstNotNullOf { it.average }.roundToInt()} to ${days.last().average?.roundToInt()} a day" }
                 .pointerInput(days, margin) {
                     fun pick(x: Float) { picked = ((x - margin) / (size.width - margin) * days.size).toInt().coerceIn(days.indices) }
                     pickByTouch(::pick)

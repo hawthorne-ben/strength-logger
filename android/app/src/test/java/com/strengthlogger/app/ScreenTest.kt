@@ -395,11 +395,11 @@ class ScreenTest {
         ui.onNodeWithContentDescription("$commuted: Lift, Ride").assertExists()
 
         list.performScrollToNode(hasText("Last 12 weeks"))
-        ui.onNode(hasText("Load") and isSelectable()).inSight().performClick()
-        ui.waitUntilExactlyOneExists(hasText("Load by sport"), 5000)
+        ui.onNode(hasText("Strain") and isSelectable()).inSight().performClick()
+        ui.waitUntilExactlyOneExists(hasText("Strain by sport"), 5000)
         picture("${look}_31c_week")
         // Scrolling over the chart picks nothing, also if it isn't quite straight.
-        val chart = ui.onNodeWithContentDescription("Load by week", substring = true)
+        val chart = ui.onNodeWithContentDescription("Strain by week", substring = true)
         val showWeek = hasText("Show ", substring = true) and !hasText("Show more")
         fun scroll(up: Float) = chart.performTouchInput { down(Offset(width * 0.7f, height * 0.5f)); repeat(10) { moveBy(Offset(1f, up * 12f)) }; up() }
         scroll(-1f); scroll(1f)
@@ -412,7 +412,7 @@ class ScreenTest {
         ui.onNode(showWeek).performClick()
         ui.waitUntilDoesNotExist(hasText("Last 7 days"), 5000)
         ui.waitForIdle()
-        ui.onNodeWithText("7-day load").assertExists()
+        ui.onNodeWithText("7-day strain").assertExists()
         picture("${look}_31e_week")
         ui.onNodeWithContentDescription("Week after").performClick()
         ui.waitUntilExactlyOneExists(hasText("Last 7 days"), 5000)
@@ -421,7 +421,7 @@ class ScreenTest {
 
         shown = "load"; picture("${look}_32_load")
         ui.onNodeWithText("Usually", substring = true).assertExists()
-        ui.onNodeWithContentDescription("7-day average load", substring = true).performTouchInput { click(Offset(width * 0.6f, height * 0.5f)) }
+        ui.onNodeWithContentDescription("7-day average strain", substring = true).performTouchInput { click(Offset(width * 0.6f, height * 0.5f)) }
         ui.onNodeWithText("·  average", substring = true).assertExists()
         picture("${look}_32b_load")
         new = true  // three workouts, after months of rides
@@ -957,7 +957,7 @@ class ScreenTest {
         ui.onNodeWithText("Week").performClick()
         ui.waitForIdle()
         ui.onNodeWithText("Last 7 days").assertIsDisplayed()
-        ui.onNode(hasText("Load") and isSelectable()).assertIsSelected()
+        ui.onNode(hasText("Strain") and isSelectable()).assertIsSelected()
         ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Last 12 weeks"))
         ui.onNode(hasText("Time") and isSelectable()).inSight().performClick()
         ui.onNodeWithContentDescription("Time by week", substring = true).performScrollTo().performTouchInput { click(Offset(width * 0.75f, height * 0.5f)) }
