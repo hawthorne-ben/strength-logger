@@ -1,7 +1,7 @@
 {
   "name": "strength-logger",
   "author": "Ben Hawthorne",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "keywords": ["pebble-app"],
   "private": true,
   "dependencies": {},

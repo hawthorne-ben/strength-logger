@@ -143,6 +143,13 @@ class SleepTest {
         val regular = SleepLog(List(7) { night(it, 460, bed = if (it % 2 == 0) -0.75 else -0.25) })
         assertEquals(Steady(330 - 2, 16), regular.bedtime(today))
         assertNull(SleepLog(List(6) { night(it, 460) }).bedtime(today))
+        assertTrue(regular.bedtime(today)!!.isSteady)
+        // In minutes after midnight.
+        fun beds(vararg at: Int) = SleepLog(at.mapIndexed { i, it -> night(i, 460, bed = it / 60.0) }).bedtime(today)!!
+        val week = beds(-60, 40, -20, 0, -50, 30, 10, 150)
+        assertEquals(Triple(66, false, true), Triple(week.give, week.isSteady, week.isIrregular))
+        val rest = beds(-60, 40, -20, 0, -50, 30, 10)
+        assertEquals("without the late one, still to aim for", Triple(38, false, false), Triple(rest.give, rest.isSteady, rest.isIrregular))
         assertEquals(460, regular.average(today.minusDays(6), today))
         assertNull(regular.average(today.minusDays(60), today.minusDays(50)))
     }

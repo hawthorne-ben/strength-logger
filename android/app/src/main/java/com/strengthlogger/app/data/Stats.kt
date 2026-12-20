@@ -1,6 +1,5 @@
 package com.strengthlogger.app.data
 
-import com.strengthlogger.app.watch.WatchProtocol
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -35,22 +34,6 @@ fun List<PastSession>.usualWarmupSec(): Int? {
     val known = mapNotNull { it.warmupSec }.filter { it >= 60 }.sorted()
     return if (known.size < 3) null else (known[known.size / 2] / 30.0).roundToInt() * 30
 }
-
-/**
- * The weight lifted and the minutes from starting the first set to finishing the last, like
- * "12,480 lb, 52m". That leaves out the warm-up and the cooldown, so that workouts compare fairly.
- */
-fun summary(sets: List<SessionSet>): String {
-    if (sets.all { it.isYoga || !it.done }) sets.yogaText()?.let { return it }
-    val volume = sets.volumeLb()
-    val lifted = if (volume > 0) WatchProtocol.formatVolume(volume) else if (sets.any { it.isClimb && it.done }) sets.climbText() else "${sets.count { it.done }} sets"
-    val done = sets.filter { it.done }.sortedBy { it.completedAt }
-    val sec = if (done.isEmpty()) 0 else done.last().completedAt!! - (done.first().startedAt ?: done.first().completedAt!!)
-    return "$lifted, ${minutesText((sec / 60).toInt())}"
-}
-
-/** The same for the last workout from this template, like "last 11,860 lb, 49m". */
-fun ActiveWorkout.lastSummary(): String? = last?.let { past -> "last " + summary(past.sets) }
 
 fun minutesText(minutes: Int) = if (minutes >= 60) "${minutes / 60}h ${minutes % 60}m" else "${minutes}m"
 

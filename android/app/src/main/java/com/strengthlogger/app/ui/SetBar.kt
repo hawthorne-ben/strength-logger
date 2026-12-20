@@ -77,7 +77,7 @@ fun SetBar(
     ) {
         val about = when (phase) {
             is Phase.WarmingUp -> listOfNotNull("Warm-up", phase.usualSec?.let { "usually ${clock(it.toLong())}" })
-            is Phase.CoolingDown -> listOfNotNull("Cooldown", summary(workout.sets), workout.lastSummary())
+            is Phase.CoolingDown -> listOf("Cooldown")
             else -> emptyList()
         }
         Text(

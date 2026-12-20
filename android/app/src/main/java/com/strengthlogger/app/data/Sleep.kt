@@ -137,8 +137,18 @@ data class SleepState(
     val debtIsHigh get() = debt >= DEBT_FROM + SHORT * (DEBT_MOST - DEBT_FROM)
 }
 
+/**
+ * How much the times of going to bed should vary at most, as a standard deviation in minutes, and from where it is
+ * a lot. From Huang et al. (JACC 2020), where those within 30 had the least heart disease and it went up with every half hour.
+ */
+const val STEADY_WITHIN = 30
+private const val IRREGULAR_OVER = 60
+
 /** When something usually is, as minutes after 6 PM, and how much that varies. */
-data class Steady(val at: Int, val give: Int)
+data class Steady(val at: Int, val give: Int) {
+    val isSteady get() = give <= STEADY_WITHIN
+    val isIrregular get() = give > IRREGULAR_OVER
+}
 
 class SleepLog(all: List<SleepNight> = emptyList()) {
     val nights = all.sortedBy { it.day }

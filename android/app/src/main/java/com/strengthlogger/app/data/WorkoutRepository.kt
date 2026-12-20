@@ -18,8 +18,6 @@ data class ActiveWorkout(
     val sets: List<SessionSet>,
     /** Every set done of the same exercises in finished workouts. */
     val history: List<SessionSet> = emptyList(),
-    /** The last workout from the same template. */
-    val last: PastSession? = null,
     val usualWarmupSec: Int? = null,
     val bodyLb: Double? = null,
 )
@@ -68,7 +66,6 @@ class WorkoutRepository(
     private suspend fun withHistory(session: Session, sets: List<SessionSet>) =
         ActiveWorkout(
             session, sets, dao.pastSets(sets.mapTo(HashSet()) { it.exercise }),
-            last = session.templateId?.let { dao.lastOf(it) }?.past(),
             usualWarmupSec = dao.recent(10).map { it.past() }.usualWarmupSec(),
             bodyLb = BodyweightLog(dao.bodyweightsNow()).at(session.startedAt),
         )

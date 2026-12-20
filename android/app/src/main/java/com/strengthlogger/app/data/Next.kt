@@ -73,6 +73,8 @@ fun Stats.nextUp(
     strained: Set<String> = emptySet(),
     /** How badly you slept, from 0 to 1. */
     tiredness: Double = 0.0,
+    /** Muscles that something tomorrow needs rested. Workouts that would tire them come after the others. */
+    spare: Set<String> = emptySet(),
 ): List<NextUp> {
     fun date(at: Long) = Instant.ofEpochSecond(at).atZone(zone).toLocalDate()
     val week = sessions.filter { date(it.session.startedAt) > today.minusDays(7) }
@@ -103,7 +105,10 @@ fun Stats.nextUp(
             need = fills.values.sum(), missed = missed.find { moves(t.sets, ExerciseLibrary.legMoves.getValue(it.move)) },
         )
     }
-    val pool = all.filter { !it.tired && it.template.isLifting }.ifEmpty { all.filter { !it.tired } }.ifEmpty { all }
+    val tiring = if (spare.isEmpty()) emptySet() else all.filter { it.template.isLifting && it.template.tires(spare, exercises, body.latest?.weightLb) }.toSet()
+    val lifts = all.filter { !it.tired && it.template.isLifting }
+    // One that does nothing for what is lacking isn't worth it for that.
+    val pool = lifts.filter { it !in tiring && it.need > 0 }.ifEmpty { lifts }.ifEmpty { all.filter { !it.tired } }.ifEmpty { all }
     val loads = if (tiredness > 0) all.associate { it.template.template.id to it.template.plannedLoad(known, body.latest?.weightLb) } else emptyMap()
     val heaviest = loads.values.maxOrNull()?.takeIf { it > 0 }
     fun worth(one: NextUp) = one.need * (if (one.missed != null) LEGS_WEIGHT else 1.0) * if (heaviest == null) 1.0 else 1 - SLEEP_WEIGHT * tiredness * loads.getValue(one.template.template.id) / heaviest
@@ -113,7 +118,7 @@ fun Stats.nextUp(
     val first = pool.filter { worth(it) >= AS_GOOD * most || worth(it) >= VARIATION * most && alike(plan(it), plan(best)) >= ALIKE }
         .minWith(compareBy({ it.lastUsed ?: 0L }, { -worth(it) }))
     fun age(one: NextUp) = minOf(one.lastUsed?.let { ChronoUnit.DAYS.between(date(it), today) / LONG_AGO } ?: 1.0, 1.0)
-    return listOf(first) + (all - first).sortedWith(compareBy({ it.tired }, { !it.template.isLifting }, { -(0.65 * age(it) + 0.35 * if (most > 0) worth(it) / most else 0.0) }))
+    return listOf(first) + (all - first).sortedWith(compareBy({ it.tired }, { !it.template.isLifting }, { it in tiring }, { -(0.65 * age(it) + 0.35 * if (most > 0) worth(it) / most else 0.0) }))
 }
 
 /** What climbing needs rested. */
@@ -136,6 +141,11 @@ private fun TemplateWithSets.hardSetsByMuscle(exercises: Map<String, Exercise>, 
     }
     return plan
 }
+
+/** Whether doing it as planned would leave any of [muscles] to rest, as in [justTrained]. */
+private fun TemplateWithSets.tires(muscles: Set<String>, exercises: List<Exercise>, bodyLb: Double?): Boolean =
+    listOf(PastSession(Session(name = "", startedAt = 0), sets.mapIndexed { i, set -> set.copy(completedAt = i + 1L) }, bodyLb))
+        .credits(exercises).any { (muscle, credits) -> muscle in muscles && credits.total().hard >= JUST_TRAINED }
 
 /** What it would take out of you if done as planned, as in [PastSession.load]. */
 private fun TemplateWithSets.plannedLoad(exercises: Map<String, Exercise>, bodyLb: Double?): Double =

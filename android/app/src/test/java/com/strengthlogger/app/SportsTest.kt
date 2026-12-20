@@ -28,6 +28,7 @@ class SportsTest {
     private val legs = template("Legs", "Leg Press", "Lying Leg Curl")
     private val squats = template("Squats", "Back Squat", "Leg Extension")
     private val goals = Sports(goals = listOf(usualGoal(Kind.Ride), usualGoal(Kind.Climb)).associateBy { it.sport })
+    private val riding = goals.copy(goals = goals.goals - Kind.Climb)
     private fun plan(past: List<PastSession>, done: List<Activity>, vararg templates: TemplateWithSets, sports: Sports = goals) =
         Stats(past.sortedByDescending { it.session.startedAt }).todayPlan(templates.toList(), ExerciseLibrary.builtIn, emptyMap(), done, sports, today, utc)
     private val Proposal?.name get() = when (this) {
@@ -154,15 +155,42 @@ class SportsTest {
         assertEquals("with nothing else", "Bouldering", plan(emptyList(), emptyList(), climbs("Bouldering"), sports = Sports()).first.name)
     }
 
+    @Test fun neverDoneCountsFromYourFirstWorkout() {
+        val only = goals.copy(goals = goals.goals - Kind.Ride)
+        fun first(daysAgo: Int, sports: Sports, vararg rides: Activity) = plan(listOf(lift(daysAgo, "Leg Press")), rides.toList(), upper, sports = sports)
+        assertEquals("Upper" to "Climb", first(6, only).let { it.first.name to it.second.name })
+        val due = first(7, only).first as Proposal.Sport
+        assertEquals(Kind.Climb, due.up.goal.sport)
+        assertNull("it has no last time", due.up.days)
+        assertEquals("nothing to count from", false, (plan(emptyList(), emptyList(), upper, sports = only).second as Proposal.Sport).up.due)
+        assertEquals("rides may just not be here", "Upper", first(7, riding).first.name)
+        assertEquals("one with a last time goes first", "Ride", first(9, goals, ride(4, 60)).first.name)
+        assertEquals("then this", "Climb", first(9, goals, ride(1, 60)).first.name)
+        assertEquals("there are only commutes", "Ride", first(7, riding, ride(1, 20, km = 5.0)).first.name)
+    }
+
+    @Test fun backWaitsWhenClimbingIsNext() {
+        val only = goals.copy(goals = goals.goals - Kind.Ride)
+        val back = template("Back", "Lat Pulldown", "Seated Cable Row", "Crunch")
+        val press = template("Press", "Bench Press")
+        fun at(climbedAgo: Int, vararg templates: TemplateWithSets) = plan(listOf(climbed(climbedAgo, 5)), emptyList(), *templates, sports = only)
+        assertEquals("in two days it will have rested", "Back", at(5, press, back).first.name)
+        val before = at(6, press, back)
+        assertEquals("Press", before.first.name)
+        assertEquals("still there to pick", listOf("Back"), before.others.map { it.template.template.id })
+        assertEquals("with nothing else to lift", "Back", at(6, back).first.name)
+        assertEquals("no goal for it", "Back", plan(listOf(climbed(6, 5)), emptyList(), press, back, sports = Sports()).first.name)
+    }
+
     @Test fun tiredLegsMoveLegDaysBack() {
         val past = listOf(lift(3, "Bench Press", "Barbell Row", id = "Upper"), lift(9, "Leg Press", id = "Legs"))
-        assertEquals("Legs", plan(past, listOf(ride(1, 60)), upper, legs).first.name)
-        val big = plan(past, listOf(ride(1, 180, 1000.0)), upper, squats)
+        assertEquals("Legs", plan(past, listOf(ride(1, 60)), upper, legs, sports = riding).first.name)
+        val big = plan(past, listOf(ride(1, 180, 1000.0)), upper, squats, sports = riding)
         assertEquals("Upper", big.first.name)
-        assertEquals("Ride easy", plan(past, listOf(ride(1, 150, 950.0)), upper).second.name)
+        assertEquals("Ride easy", plan(past, listOf(ride(1, 150, 950.0)), upper, sports = riding).second.name)
         assertTrue(big.others.single().let { it.tired && it.strained })
         assertEquals(1, big.strain!!.date(utc).until(today).days)
-        assertEquals("medium is only that day", false, plan(past, listOf(ride(1, 90, 500.0)), squats).others.any { it.tired })
+        assertEquals("medium is only that day", false, plan(past, listOf(ride(1, 90, 500.0)), squats, sports = riding).others.any { it.tired })
     }
 
     @Test fun tiredEverywhereMeansSportOrRest() {
@@ -177,7 +205,7 @@ class SportsTest {
     }
 
     @Test fun easyAfterHard() {
-        fun easy(vararg done: Activity) = (plan(listOf(lift(9, "Bench Press")), done.toList(), upper, sports = goals.copy(ftp = 250)).second as Proposal.Sport).up.easy
+        fun easy(vararg done: Activity) = (plan(listOf(lift(9, "Bench Press")), done.toList(), upper, sports = goals.copy(goals = goals.goals - Kind.Climb, ftp = 250)).second as Proposal.Sport).up.easy
         assertEquals(EasyBecause.LastRide, easy(ride(1, 60, watts = 230)))
         assertNull(easy(ride(1, 60, watts = 150)))
         assertNull("a while ago", easy(ride(3, 60, watts = 230)))

@@ -11,6 +11,7 @@
 time_t host_time(time_t *out);
 #define time host_time
 uint16_t time_ms(time_t *s, uint16_t *ms);
+void clock_copy_time_string(char *out, uint8_t size);
 
 #define PBL_DISPLAY_WIDTH 260
 #define PBL_DISPLAY_HEIGHT 260

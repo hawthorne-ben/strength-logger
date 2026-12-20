@@ -340,6 +340,8 @@ if wanted("ends"):
         return [(m[WORKOUT], m[TS]) for m in inbox if m.get(TYPE) == FINISH]
 
     began = now() - 300
+    push([t, u]); shot("29_before")
+    if not watch.real: sleep(60); shot("29b_a_minute_later")
     push([t, u], workout=began, usual=480); shot("30_warmup")
     push([t, u], workout=began - 400, usual=480); shot("31_past_usual")
     push([t, u], workout=began); shot("32_no_usual")
@@ -348,18 +350,18 @@ if wanted("ends"):
     inbox.clear(); press(); check("the first set ends the warm-up", len(starts()) >= 1); shot("35_lifting")
     hold("down"); shot("36_warmup_again"); ack_start(t[0], 0)
     press(); finish(); ack(t[0]); press(); finish(); shot("37_waiting")
-    push([], "12,480 lb, 52m", "last 11,860 lb, 49m", rest_start=done(u[0])[TS], workout=began)
+    push([], "All sets done", "Finish on your phone", rest_start=done(u[0])[TS], workout=began)
     ack(u[0]); shot("38_cooldown")
     inbox.clear(); press(); press("down"); hold("down"); press("back")
     check("only holding Select ends the workout", not inbox)
     hold("select"); shot("39_finishing")
     check("which tells the phone which one and when", finishes()[0][0] == began and abs(finishes()[0][1] - now()) < 8)
-    push([], "12,480 lb, 52m", "last 11,860 lb, 49m", rest_start=now() - 60, workout=began)
+    push([], "All sets done", "Finish on your phone", rest_start=now() - 60, workout=began)
     sleep(6); check("it keeps asking", len(finishes()) >= 2)
     push([u], rest_start=now() - 60, target=90, workout=began); inbox.clear(); sleep(14)
     check("unless there is a set to do again", not finishes()); shot("40_set_added")
-    push([], "112,480 lb, 1h 52m", "last 111,860 lb, 1h 49m", rest_start=now() - 600, workout=began); shot("41_widest_cooldown")
-    push([], "12,480 lb, 52m", "", rest_start=now() - 600, workout=began); shot("42_first_time")
+    push([], "All sets done", "Finish on your phone", rest_start=now() - 600, workout=now() - 46200); shot("41_widest_cooldown")
+    push([], "All sets done", "Finish on your phone", rest_start=now() - 1900, workout=now() - 5000); shot("42_long_over")
 
 if wanted("climb"):
     def climb(name, rank, n=1):
@@ -400,7 +402,7 @@ if wanted("yoga"):
     shot("67_hard"); press()
     check("one question after yoga, with a list that ends", done(y[0])[LEFT] == 2 and done(y[0])[TS] - done(y[0])[STARTED] >= 4000)
     shot("68_yoga_sent"); ack(y[0]); sleep(1)
-    push([], "65 min, hard", "", rest_start=now(), workout=now() - 4000); shot("69_yoga_done")
+    push([], "All sets done", "Finish on your phone", rest_start=now(), workout=now() - 4000); shot("69_yoga_done")
     z = (str(uuid.uuid4()), "Yoga", "Practice", 0, 45, 60)
     push([z, lift], climb=3); inbox.clear(); press("up"); tap("up"); sleep(0.5); press(); shot("6a_yoga_waiting")
     check("the minutes change by five", edits()[-1] == (z[0], 0, 50)); ack_edit(z[0], 0, 50)

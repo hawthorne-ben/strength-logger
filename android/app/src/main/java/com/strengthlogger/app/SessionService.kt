@@ -21,7 +21,6 @@ import com.strengthlogger.app.data.Phase
 import com.strengthlogger.app.data.isYoga
 import com.strengthlogger.app.data.current
 import com.strengthlogger.app.data.phase
-import com.strengthlogger.app.data.summary
 import com.strengthlogger.app.watch.WatchProtocol
 import com.strengthlogger.app.watch.WatchStatus
 import kotlinx.coroutines.CoroutineScope
@@ -90,7 +89,7 @@ class SessionService : Service() {
                     else -> workout?.session?.name ?: "Workout"
                 }
             )
-            .setContentText(if (phase is Phase.CoolingDown) summary(workout!!.sets) else if (set == null) "In progress" else if (phase is Phase.Lifting) set else "Next: $set")
+            .setContentText(if (phase is Phase.CoolingDown) workout?.session?.name else if (set == null) "In progress" else if (phase is Phase.Lifting) set else "Next: $set")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setWhen(

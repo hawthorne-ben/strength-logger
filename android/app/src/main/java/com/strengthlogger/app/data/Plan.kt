@@ -17,8 +17,10 @@ data class SportUp(
     val easy: EasyBecause? = null,
     /** To start it with, for climbing. */
     val template: NextUp? = null,
+    /** As [days], or since your first workout if it has never been done. */
+    val waited: Long? = days,
 ) {
-    val due get() = days != null && days >= goal.maxGapDays
+    val due get() = waited != null && waited >= goal.maxGapDays
 }
 
 sealed interface Proposal {
@@ -61,6 +63,8 @@ fun List<Activity>.strainedOn(today: LocalDate, zone: ZoneId = ZoneId.systemDefa
  * What to do today. Lifting comes first, as in [nextUp], with another sport next to it. The sport comes
  * first once it has been as long as your goal allows, or if everything you lift is still tired. Not if it would only
  * be an easy ride because of your legs, though, while there is something to lift with the rest of you.
+ * One you have never done counts from your first workout, and comes after others that are due. From the day before climbing is due, workouts that
+ * would tire what it needs come after the others.
  *
  * After a lot in the last three days there is something easy or a rest day instead of a sport. Short sleep makes
  * rides easy, and leaves out other sports until they are due. After very little there is only something easy.
@@ -75,7 +79,13 @@ fun Stats.todayPlan(
     val short = slept != null && slept.level >= SleepLevel.Short
     val strains = activities.map { it to it.strainOn(today, zone) }.filter { it.second.isNotEmpty() }
     val strained = activities.strainedOn(today, zone)
-    val ranked = nextUp(templates, exercises, goals, today, zone, strained, slept?.severity ?: 0.0)
+    fun last(sport: Kind) = (activities.filter { it.kind == sport && it.isTraining }.map { it.date(zone) } + sessions.filter { it.had(sport) }.map { it.session.day(zone) })
+        .filter { it <= today }.maxOrNull()
+    val began = sessions.map { it.session.day(zone) }.filter { it <= today }.minOrNull()
+    // Without anything from Strava there is no telling if you did the others.
+    fun waited(sport: Kind) = (last(sport) ?: began.takeIf { sport.byTimes || activities.isNotEmpty() })?.let { ChronoUnit.DAYS.between(it, today) }
+    val climbSoon = sports.goals[Kind.Climb]?.let { goal -> waited(Kind.Climb)?.let { it >= goal.maxGapDays - 1 } } == true
+    val ranked = nextUp(templates, exercises, goals, today, zone, strained, slept?.severity ?: 0.0, if (climbSoon) CLIMBING_MUSCLES else emptySet())
     val resting = justTrained(exercises, today, zone) + strained
     val heavy = load(activities, exercises, sports.ftp, today, zone).state == LoadState.High
 
@@ -95,8 +105,7 @@ fun Stats.todayPlan(
     }
     val candidates = sports.goals.values.mapNotNull { goal ->
         val sport = goal.sport
-        val last = (activities.filter { it.kind == sport && it.isTraining }.map { it.date(zone) } + sessions.filter { it.had(sport) }.map { it.session.day(zone) })
-            .filter { it <= today }.maxOrNull()
+        val last = last(sport)
         val rested = when (sport) {
             Kind.Ride, Kind.Yoga -> true  // there are easy ones
             Kind.Climb -> !heavy && CLIMBING_MUSCLES.none { it in resting }
@@ -108,7 +117,7 @@ fun Stats.todayPlan(
                 Kind.Climb -> ranked.filter { it.template.isClimbing }.minByOrNull { it.lastUsed ?: 0 }
                 Kind.Yoga -> ranked.filter { it.template.isYoga }.minByOrNull { it.lastUsed ?: 0 }
                 else -> null
-            },
+            }, waited(sport),
         )
         up.takeIf { last != today && rested && (it.due || it.done < goal.amount && (!short || it.easy != null || sport == Kind.Yoga)) }
     }.sortedWith(compareBy({ !it.due }, { short && it.goal.sport != Kind.Yoga }, { -(it.days ?: 0) / it.goal.maxGapDays.toDouble() }))

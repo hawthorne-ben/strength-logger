@@ -31,6 +31,11 @@ uint16_t time_ms(time_t *s, uint16_t *ms) {
   return s_now % 1000;
 }
 
+void clock_copy_time_string(char *out, uint8_t size) {
+  time_t now = host_time(NULL);
+  strftime(out, size, "%H:%M", gmtime(&now));  // the same everywhere
+}
+
 AppTimer *app_timer_register(uint32_t ms, AppTimerCallback callback, void *context) {
   static uint32_t order;
   CHECK(ms < 24 * 3600 * 1000, "a timer of %u ms", ms);
@@ -211,7 +216,10 @@ void graphics_fill_rect(GContext *ctx, GRect r, uint16_t radius, GCornerMask cor
   }
 }
 
-void graphics_fill_circle(GContext *ctx, GPoint c, uint16_t radius) { graphics_fill_rect(ctx, GRect(c.x - radius, c.y - radius, radius * 2, radius * 2), 0, GCornerNone); }
+void graphics_fill_circle(GContext *ctx, GPoint c, uint16_t radius) {
+  if (radius > 40) s_ground = ctx->fill;  // it grows into the new ground
+  graphics_fill_rect(ctx, GRect(c.x - radius, c.y - radius, radius * 2, radius * 2), 0, GCornerNone);
+}
 void graphics_draw_line(GContext *ctx, GPoint from, GPoint to) { (void)ctx, (void)from, (void)to; }
 
 void graphics_fill_radial(GContext *ctx, GRect rect, GOvalScaleMode mode, uint16_t thickness, int32_t from, int32_t to) {

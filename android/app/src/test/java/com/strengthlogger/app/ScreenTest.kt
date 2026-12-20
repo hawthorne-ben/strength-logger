@@ -385,6 +385,12 @@ class ScreenTest {
         val commuted = LocalDate.now().minusDays(2).dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())
         ui.onNodeWithContentDescription("$commuted: Lift").assertExists()
         picture("${look}_31_week")
+        // The days lead to what was done on them.
+        ui.onNodeWithText("Activities").assertDoesNotExist()
+        ui.onNodeWithContentDescription("$commuted: Lift").performClick()
+        ui.waitForIdle()
+        ui.onNodeWithText("Activities").assertIsDisplayed()
+        picture("${look}_31a_week")
         val list = ui.onNode(hasScrollToNodeAction())
         list.performScrollToNode(hasText("Not a commute"))
         picture("${look}_31b_week")
@@ -876,7 +882,7 @@ class ScreenTest {
             picture("${look}_2c_late")
             val before = repo.activeNow()!!.sets
             repo.edit { sets -> sets.map { if (it.done) it else it.copy(startedAt = now - 100, completedAt = now - 65) } }
-            ui.waitUntilExactlyOneExists(hasText("last ", substring = true), 5000)
+            ui.waitUntilExactlyOneExists(hasText("Cooldown"), 5000)
             ui.mainClock.advanceTimeBy(3000)
             picture("${look}_2e_cooldown")
             repo.edit { before }

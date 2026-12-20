@@ -36,7 +36,8 @@ Select does whatever its icon shows: start the set, finish it, confirm the reps,
 | Cooling down | Hold to finish the workout | | |
 
 - The warm-up runs from starting the workout to starting the first set. The ring fills up to your usual warm-up, and two buzzes say you've reached it.
-- The cooldown runs from finishing the last set to finishing the workout. It shows the weight lifted and the time from the first set to the last, for this workout and the last one from the same template. Adding a set turns it into a rest.
+- The cooldown runs from finishing the last set to finishing the workout. It is only a timer, as the summary comes once the workout is over. The watch adds how long the workout has been. Adding a set turns it into a rest.
+- The time of day is at the bottom, unless something there needs to be known, like a set still to sync.
 - During a set, Select and Down have to be held for a second, while a disc over the icon unwinds. Letting go early does nothing.
 - Back does nothing during a workout, because a bent wrist presses it. Hold it to leave the app.
 - Reps left starts from a guess, so often Select is enough. It shows "?" for an exercise with no history, and there Select skips it.
@@ -152,6 +153,16 @@ Keys are in `watch/package.json` and mirrored in `WatchProtocol.kt`.
 
 `COOLDOWN_MS` in `watch/src/c/main.c` is how long Select is ignored after starting or logging a set, so a bump can't do both.
 
+### Motion on the watch
+
+It follows Pebble's own apps: things gather themselves, go fast, land a little too far and settle. Each effect is over in well under a second and follows a press or a change, so nothing moves in between (`Fx` in `watch/src/c/main.c`).
+
+- Lines of text arrive one after the other, and the icons grow out of a dot.
+- Starting a set spreads white from the Select button, and a rest that is up spreads red from the middle.
+- The ring fills up to where it is when a rest starts, and goes round once after the last set.
+- A set you finished gets its square on the next screen.
+- A number comes from where Up or Down points, and knocks against its limit.
+
 ## The phone app
 
 The feature set follows what Strong and Hevy have in common:
@@ -168,7 +179,7 @@ The feature set follows what Strong and Hevy have in common:
 The app has three tabs, one for each thing you open it for:
 
 - **Today:** the workout to do next, and why. Its name opens what is in it and what is different this time, with Start, and Edit one page further (`ui/WorkoutPage.kt`). What to do next is the template that does the most for the muscles furthest from their goals. Variations that train the same muscles take turns, and those that are mostly for muscles trained today or yesterday come last (`data/Next.kt`). Other sports with a goal are weighed against it (see below). Two alternatives are below it: another sport if one is due, and templates, mostly by how long ago you did them. The rest are a tap away, with what starts without one: a new template, an empty workout or yoga. What you already did today is above it, also from Strava, but not commutes. During a workout, the app opens to that instead.
-- **Week:** whether you are doing enough. The arrows at the top choose the week. Lifting there is the hard sets of every muscle with a goal, each counted up to its goal. How much you did of each sport and what each muscle got, next to your goals. The line of a muscle is full at its goal, and they go from the emptiest to the fullest. Between the two are strain and sleep and the last twelve weeks, and below them that week's workouts, with the rides, hikes and runs from Strava between them and a searchable list of everything but commutes behind it. What Strava has is in there for the last 90 days.
+- **Week:** whether you are doing enough. The arrows at the top choose the week. Tapping its days goes down to what you did on them. Lifting there is the hard sets of every muscle with a goal, each counted up to its goal. How much you did of each sport and what each muscle got, next to your goals. The line of a muscle is full at its goal, and they go from the emptiest to the fullest. Between the two are strain and sleep and the last twelve weeks, and below them that week's workouts, with the rides, hikes and runs from Strava between them and a searchable list of everything but commutes behind it. What Strava has is in there for the last 90 days.
 - **Lifts:** whether it is working. Every exercise you have done with its trend, where those ready for more weight or without progress come first.
 
 **Suggest a workout**, on Today, puts one together from single exercises for the muscles furthest from their goals in the last 7 days (`data/Suggest.kt`).
@@ -184,6 +195,8 @@ It opens as a new template to change. "Start" does it once without saving it, an
 Goals for riding, climbing, running, hiking and yoga are behind "Show more" and "All muscles and goals" on Week: so much in 7 days, and at most so many days between.
 
 - Lifting leads on Today, with another sport next to it. The sport comes first once its days are up, or when everything you lift is still tired (`data/Plan.kt`). A ride whose days are up but that your legs are too tired for lets a workout for the rest of you go first.
+- A sport you have never done counts its days from your first workout. Rides, runs and hikes only do once there is something from Strava, as they may just be missing.
+- From the day before climbing is due, workouts that would leave your lats or forearms tired come after the others.
 - A ride over 800 kJ or 1,500 ft leaves the legs tired for that day, and one over 1,400 kJ or 3,000 ft for the next day too. Long and flat doesn't count. Runs of 45 minutes and hikes of 1,500 ft or two hours do (`data/Sports.kt`). They never count as hard sets.
 - A ride under 10 miles, 45 minutes, 1,000 ft and 400 kJ is a commute, unless you or Strava say otherwise. Commutes count for your hours, but not as a ride you are due, and they don't tire the legs.
 - Strain is one number for everything you did, where 100 is about the most for a day (`data/Load.kt`). A hard set counts by how much muscle it works, from 1 for a tibialis raise to 6 for a leg press, whatever the weight and reps. The last three days are compared to the four weeks before, once there are two weeks of workouts. After three hard days Today offers an easy ride or a rest day. Its page, behind "3-day strain" on Week and the squares on Today, has the 7-day average of the last twelve weeks.
@@ -226,6 +239,9 @@ performance after short nights in several labs ([Ramakrishnan et al. 2016](https
 | Mild | 60 minutes under usual | 2 hours | Heavier workouts count for a little less |
 | Short | 90 minutes under | 3 hours | Less again, rides are easy, and other sports wait until they are due |
 | Severe | 150 minutes under | 5 hours | Only something easy: a ride, yoga or rest |
+
+Usually, on the sleep page, is the average time of going to bed and waking up over the last 14 nights, with the standard deviation. Over 30 minutes it says to aim for that,
+and over an hour it is ochre. Those limits are from a study of bedtimes and heart disease in older adults ([Huang et al. 2020](https://pubmed.ncbi.nlm.nih.gov/32138974/)). Using them for waking up too is a guess.
 
 A nap counts the same day. Any workout can still be started. Week has the average and the debt, with the last 14 nights behind them, and a finished workout says so if it came after short sleep.
 

@@ -343,10 +343,6 @@ interface WorkoutDao {
     @Query("SELECT * FROM Session WHERE finishedAt IS NOT NULL ORDER BY startedAt DESC LIMIT :count")
     suspend fun recent(count: Int): List<SessionWithSets>
 
-    @Transaction
-    @Query("SELECT * FROM Session WHERE finishedAt IS NOT NULL AND templateId = :templateId ORDER BY startedAt DESC LIMIT 1")
-    suspend fun lastOf(templateId: String): SessionWithSets?
-
     @Insert suspend fun insert(session: Session)
     @Update suspend fun update(session: Session)
     @Insert suspend fun insertSets(sets: List<SessionSet>)

@@ -89,9 +89,10 @@ fun SleepScreen(sleep: SleepLog, nav: Navigator) {
         val waking = sleep.waking(today)
         if (bedtime != null && waking != null) item {
             SectionLabel("Usually")
-            for ((name, steady) in listOf("Bedtime" to bedtime, "Waking up" to waking)) LineItem(name) {
+            for ((name, steady) in listOf("Bedtime" to bedtime, "Waking up" to waking)) LineItem(name, note = if (steady.isSteady) null else "aim for ± ${slept(STEADY_WITHIN)}") {
                 Text(time(steady.at).format(clockFormat), style = type.titleMedium)
-                Note("± ${slept(steady.give)}", Modifier.width(72.dp), type.titleMedium.copy(textAlign = TextAlign.End))
+                Text("± ${slept(steady.give)}", Modifier.width(72.dp), style = type.titleMedium.copy(textAlign = TextAlign.End),
+                    color = if (steady.isIrregular) attention else colors.onSurfaceVariant)
             }
         } else if (beds.isNotEmpty()) item {
             SectionLabel("Usually")

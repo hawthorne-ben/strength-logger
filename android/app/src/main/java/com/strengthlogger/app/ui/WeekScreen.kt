@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -89,6 +90,7 @@ private fun WeekPage(
     val onFold = { height: Int -> list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset - height) }
     val scope = rememberCoroutineScope()
     val show = { one: Int -> picked = one; read = one }
+    val bar = with(LocalDensity.current) { BAR.roundToPx() }
     val week = weeks[picked]
     val current = picked == weeks.lastIndex
     fun during(one: Week) = activities.filter { it.date() in one.start..one.start.plusDays(6) }
@@ -109,7 +111,10 @@ private fun WeekPage(
                 WeekPicker(if (current) "Last 7 days" else week.text(), { show(picked - 1) }.takeIf { picked > 0 }, { show(picked + 1) }.takeIf { !current })
                 Legend(kinds.values.flatten().distinct().sorted(), Modifier.weight(1f))
             }
-            DayStrip(week, kinds)
+            // Down to what it was: after the title, the days, the load, and what there is about lifting.
+            val below = 3 + (if (problem != null) 1 else 0) + if (stats.sessions.isNotEmpty()) 2 else 0
+            val toList: () -> Unit = { scope.launch { list.animateScrollToItem(below, -bar) } }
+            DayStrip(week, kinds, toList.takeIf { week.sessions.isNotEmpty() || others.isNotEmpty() })
             SportRows(week, activities, exercises, goals, sports, nav)
         }
         item(key = "load") {
@@ -270,8 +275,8 @@ private fun Legend(kinds: List<Kind>, modifier: Modifier) = FlowRow(modifier, ho
 
 /** A mark for everything but commutes that was done on each of the seven days, from margin to margin. The list below has the rest. */
 @Composable
-private fun DayStrip(week: Week, kinds: Map<LocalDate, List<Kind>>) {
-    Row(Modifier.fillMaxWidth().padding(start = MARGIN, end = MARGIN, top = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+private fun DayStrip(week: Week, kinds: Map<LocalDate, List<Kind>>, onClick: (() -> Unit)?) {
+    Row((if (onClick == null) Modifier else Modifier.clickable(onClickLabel = "Show activities", onClick = onClick)).fillMaxWidth().padding(start = MARGIN, end = MARGIN, top = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         for (day in (0L..6L).map { week.start.plusDays(it) }) {
             val done = kinds[day].orEmpty()
             val spoken = day.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault()) + ": " + done.joinToString(", ") { it.name }.ifEmpty { "nothing" }

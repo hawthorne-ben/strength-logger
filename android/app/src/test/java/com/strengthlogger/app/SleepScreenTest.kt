@@ -70,7 +70,8 @@ class SleepScreenTest {
         }
         val before = listOf(462, 448, 471, 440, 455, 480, 431, 466, 452, 475, 444, 460, 470).mapIndexed { i, m -> night(i + 1, m, (i * 17) % 50, if (i == 3) 35 else 0) }.filterIndexed { i, _ -> i != 7 }
         val logs = mapOf("fine" to SleepLog(before + night(0, 458)), "short" to SleepLog(before + night(0, 320, 70)), "severe" to SleepLog(before + night(0, 272, 120)),
-            "debt" to SleepLog((0..5).map { night(it, 390 + it) }))
+            "debt" to SleepLog((0..5).map { night(it, 390 + it) }),
+            "irregular" to SleepLog(listOf(0, 100, 40, 60, 10, 90, 70, 210).mapIndexed { i, late -> night(i, 520 - late * 3 / 4, late) }))
         runBlocking {
             for (sport in listOf(Kind.Ride, Kind.Climb, Kind.Yoga)) repo.setSportGoal(sport, usualGoal(sport))
             repo.saveTemplate("Upper", "Upper", newExercise("Bench Press", emptyList()) + newExercise("Barbell Row", emptyList()))
@@ -115,6 +116,10 @@ class SleepScreenTest {
         shown = "sleep" to "severe"; picture("${look}_65_sleep")
         ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Waking up"))
         picture("${look}_65b_sleep")
+        shown = "sleep" to "irregular"
+        ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Waking up"))
+        picture("${look}_65c_sleep_irregular")
+        ui.onNodeWithText("± 1h 6m").assertExists()
         shown = "sleep" to "debt"; picture("${look}_66_sleep_new")
         ui.onNodeWithText("Shows after 1 more night").assertExists()
         ui.onNodeWithText("7h 30m to 8h a night is enough").assertExists()

@@ -11,10 +11,8 @@ import com.strengthlogger.app.data.guessFrom
 import com.strengthlogger.app.data.toHundredths
 import com.strengthlogger.app.data.current
 import com.strengthlogger.app.data.lastDone
-import com.strengthlogger.app.data.lastSummary
 import com.strengthlogger.app.data.restTargetSec
 import com.strengthlogger.app.data.setLabel
-import com.strengthlogger.app.data.summary
 import io.rebble.pebblekit2.common.model.PebbleDictionary
 import io.rebble.pebblekit2.common.model.PebbleDictionaryItem
 import java.util.Locale
@@ -94,8 +92,8 @@ object WatchProtocol {
         if (todo.isEmpty() && sets != null) {
             // Slot 0 carries a message when there is no set to show.
             val empty = sets.isEmpty()
-            out[EXERCISE_NAME] = text(if (empty) "Workout started" else summary(sets), MAX_TEXT)
-            out[TARGET_TEXT] = text(if (empty) "Add an exercise" else workout.lastSummary().orEmpty(), MAX_TEXT)
+            out[EXERCISE_NAME] = text(if (empty) "Workout started" else "All sets done", MAX_TEXT)
+            out[TARGET_TEXT] = text(if (empty) "Add an exercise" else "Finish on your phone", MAX_TEXT)
         }
         return out
     }
