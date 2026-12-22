@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.strengthlogger.app.Writer
+import com.strengthlogger.app.data.isBigDay
 import com.strengthlogger.app.data.ActiveWorkout
 import com.strengthlogger.app.data.CustomExercise
 import com.strengthlogger.app.data.ExerciseLibrary
@@ -188,7 +189,8 @@ fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, 
                         "log" -> LogScreen(stats, nav, activities, { ride, commute -> write { repository.setCommute(ride.id, commute) } }) { write { repository.deleteCardio(it.id) } }
                         "goals" -> GoalsScreen(stats, exercises, goals, sports, nav)
                         "sport" -> Kind.valueOf(arg).let { sport -> SportScreen(sport, sports, nav, { write { repository.setSportGoal(sport, it) } }) { write { repository.setFtp(it) } } }
-                        "sleep" -> SleepScreen(sleep, nav)
+                        "sleep" -> SleepScreen(sleep, nav, remember(stats, activities, exercises, sports.ftp) { stats.isBigDay(LocalDate.now(), activities, exercises, sports.ftp) })
+                        "consistency" -> ConsistencyScreen(stats, exercises, goals, sports, activities, nav)
                         "load" -> LoadScreen(stats, activities, exercises, sports, nav)
                         "cardio" -> LogCardioScreen(Kind.entries.find { it.name == arg }, sports, connections.strava.connected, nav) { write { repository.addCardio(it) } }
                         "muscle" -> {

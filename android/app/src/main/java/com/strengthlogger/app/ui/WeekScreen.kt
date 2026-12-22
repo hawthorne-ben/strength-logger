@@ -124,7 +124,7 @@ private fun WeekPage(
         }
         if (stats.sessions.isNotEmpty()) item(key = "stats") {
             val one = weeks[read]
-            WeeklyStats(weeks, read, measure, { measure = it }, { read = it }, if (read == picked) null else ({ show(read); scope.launch { list.animateScrollToItem(0) } }))
+            WeeklyStats(weeks, read, measure, { measure = it }, { read = it }, { nav.open("consistency") }, if (read == picked) null else ({ show(read); scope.launch { list.animateScrollToItem(0) } }))
             when (measure) {
                 Measure.Sets -> {}  // for this week they are below
                 Measure.Load -> SportLedger(one, during(one), exercises, sports, nav)
@@ -216,15 +216,15 @@ private fun WeekPicker(text: String, onEarlier: (() -> Unit)?, onLater: (() -> U
     arrow(Glyph.Later, "Week after", onLater)
 }
 
-/** Twelve times seven days in bars, up to today. Tap one to read it, and a figure to chart it instead. [onShow] turns the page to the one being read. */
+/** Twelve times seven days in bars, up to today. Tap one to read it, and a figure to chart it instead. [onShow] turns the page to the one being read, and otherwise there is how well you kept to your goals. */
 @Composable
-private fun WeeklyStats(weeks: List<Week>, picked: Int, measure: Measure, onMeasure: (Measure) -> Unit, onPick: (Int) -> Unit, onShow: (() -> Unit)?) {
+private fun WeeklyStats(weeks: List<Week>, picked: Int, measure: Measure, onMeasure: (Measure) -> Unit, onPick: (Int) -> Unit, onConsistency: () -> Unit, onShow: (() -> Unit)?) {
     val week = weeks[picked]
     Column {
         Row(Modifier.fillMaxWidth().padding(start = MARGIN, end = MARGIN, top = 16.dp).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
             Note("Last $WEEKS weeks", Modifier.weight(1f))
-            if (onShow != null) Text(
-                "Show ${if (picked == weeks.lastIndex) "last 7 days" else week.text()}", Modifier.clickable(role = Role.Button, onClick = onShow).padding(start = 16.dp, top = 12.dp, bottom = 12.dp),
+            Text(
+                if (onShow == null) "Consistency" else "Show ${if (picked == weeks.lastIndex) "last 7 days" else week.text()}", Modifier.clickable(role = Role.Button, onClick = onShow ?: onConsistency).padding(start = 16.dp, top = 12.dp, bottom = 12.dp),
                 style = type.bodyMedium.copy(textDecoration = TextDecoration.Underline),
             )
         }

@@ -139,6 +139,20 @@ class SleepTest {
         }
     }
 
+    @Test fun whenToGoToBed() {
+        // To bed at 11 PM, up at 7 AM, and 20 minutes of that awake.
+        fun nights(count: Int, minutes: Int = 460) = List(count) { SleepNight("${today.minusDays(it.toLong())}", at(it, -1.0), at(it, 7.0), minutes, 0, null, 0, "pebble") }
+        val rested = SleepLog(nights(7))
+        assertEquals("for 8h to 7h 30m", Tonight(280, 310, 0, false), rested.tonight(today, false))
+        assertEquals("the early end", Tonight(280, 280, 0, true), rested.tonight(today, true))
+        assertNull(SleepLog(nights(6)).tonight(today, false))
+        // The night in the middle still had 20 awake.
+        fun after(minutes: Int) = SleepLog(listOf(nights(1, minutes).single()) + nights(8).drop(1))
+        assertEquals("as much as there is", Tonight(260, 290, 20, false), after(430).tonight(today, false))
+        assertEquals("but not too early", Tonight(250, 280, 30, false), after(300).tonight(today, false))
+        assertEquals(Tonight(250, 250, 30, true), after(300).tonight(today, true))
+    }
+
     @Test fun howRegular() {
         val regular = SleepLog(List(7) { night(it, 460, bed = if (it % 2 == 0) -0.75 else -0.25) })
         assertEquals(Steady(330 - 2, 16), regular.bedtime(today))

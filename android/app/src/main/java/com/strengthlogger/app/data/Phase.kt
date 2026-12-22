@@ -25,7 +25,7 @@ private const val HEAVY_REST_SEC = 180
 fun restTargetSec(set: SessionSet, others: List<SessionSet> = emptyList(), bodyLb: Double? = null): Int {
     if (set.isClimb) {  // a route takes minutes, and a partner wants a turn
         val full = if (set.exercise == Climbing.BOULDERING) 180 else 300
-        return if (set.climbEffort == ClimbEffort.Easy) full / 2 else full
+        return if (set.climbEffort == Effort.Easy) full / 2 else full
     }
     if (set.isYoga) return 60
     val load = set.load(bodyLb)

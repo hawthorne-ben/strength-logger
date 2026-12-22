@@ -9,7 +9,7 @@ object Yoga {
     const val MINUTES = 45
     const val MOST_MINUTES = 240
 
-    /** What the watch sends, in the order it offers them. Must match YogaEffort in watch/src/c/workout.h. */
+    /** What the watch sends, in the order it offers them. Must match Effort in watch/src/c/workout.h. */
     val answers = Effort.entries
     val usual = Effort.Moderate
 
@@ -23,7 +23,8 @@ fun List<SessionSet>.yoga() = filter { it.isYoga }
 internal fun SessionSet.practiced(start: Long?, at: Long): Int =
     start?.let { ((at - it + 30) / 60).toInt() }?.takeIf { it <= Yoga.MOST_MINUTES }?.coerceAtLeast(1) ?: reps
 
-fun List<SessionSet>.withEffort(setId: String, effort: Effort) = map { if (it.id == setId) it.copy(effort = effort) else it }
+/** Of a practice or a climb. */
+fun List<SessionSet>.withEffort(setId: String, effort: Effort) = map { if (it.id != setId) it else if (it.isClimb) it.copy(climbEffort = effort) else it.copy(effort = effort) }
 
 /** "45 min" */
 val SessionSet.minutesLabel get() = "$reps min"

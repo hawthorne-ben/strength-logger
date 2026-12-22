@@ -3,9 +3,11 @@ package com.strengthlogger.app
 import androidx.compose.runtime.getValue
 import com.strengthlogger.app.data.withGrade
 import com.strengthlogger.app.data.withEffort
-import com.strengthlogger.app.data.ClimbEffort
+import com.strengthlogger.app.data.withFar
+import com.strengthlogger.app.data.Effort
 import java.time.ZoneId
 import java.time.LocalDate
+import com.strengthlogger.app.ui.ConsistencyScreen
 import com.strengthlogger.app.ui.WeekScreen
 import com.strengthlogger.app.data.*
 import com.strengthlogger.app.ui.TodayScreen
@@ -347,6 +349,7 @@ class ScreenTest {
             repo.saveTemplate("B", "Bouldering", newExercise("Bouldering", emptyList()))
         }
         val writer = Writer(CoroutineScope(Dispatchers.Default))
+        val aims = mapOf("Chest" to com.strengthlogger.app.data.Goal.Size, "Lats" to com.strengthlogger.app.data.Goal.Maintain, "Quads" to com.strengthlogger.app.data.Goal.Size, "Triceps" to com.strengthlogger.app.data.Goal.Maintain)
         var shown by mutableStateOf("today")
         var gone = 0L..0L
         var extra by mutableStateOf(emptyList<Activity>())
@@ -361,8 +364,10 @@ class ScreenTest {
             val all = (extra + strava.filter { it.id !in gone }).withOwn(sports)
             StrengthTheme { Surface { key(shown) { when (shown) {
                 "today" -> TodayScreen(templates, stats, ExerciseLibrary.builtIn, emptyMap(), false, {}, nav, all, sports, onRefresh = { asked++ })
-                "week" -> WeekScreen(stats, ExerciseLibrary.builtIn, mapOf("Chest" to com.strengthlogger.app.data.Goal.Size, "Lats" to com.strengthlogger.app.data.Goal.Maintain, "Quads" to com.strengthlogger.app.data.Goal.Size, "Triceps" to com.strengthlogger.app.data.Goal.Maintain), nav, all, sports = sports, onCommute = { ride, commute -> writer { repo.setCommute(ride.id, commute) } }, onDelete = { writer { repo.deleteCardio(it.id) } })
+                "week" -> WeekScreen(stats, ExerciseLibrary.builtIn, aims, nav, all, sports = sports, onCommute = { ride, commute -> writer { repo.setCommute(ride.id, commute) } }, onDelete = { writer { repo.deleteCardio(it.id) } })
                 "sport" -> SportScreen(Kind.Ride, sports, nav, { writer { repo.setSportGoal(Kind.Ride, it) } }) { writer { repo.setFtp(it) } }
+                "consistency" -> ConsistencyScreen(stats, ExerciseLibrary.builtIn, aims, sports, all + listOf(34, 41, 48, 60).map { ride(100L + it, it, 18.0, 700.0, 80) }, nav)
+                "newconsistency" -> ConsistencyScreen(Stats(stats.sessions.take(1)), ExerciseLibrary.builtIn, aims, sports, all, nav)
                 "load" -> LoadScreen(if (new) Stats(stats.sessions.take(1)) else stats, all, ExerciseLibrary.builtIn, sports, nav)
                 "goals" -> GoalsScreen(stats, ExerciseLibrary.builtIn, emptyMap(), sports, nav)
                 "log" -> LogCardioScreen(null, sports, true, nav) { writer { repo.addCardio(it) } }
@@ -424,6 +429,23 @@ class ScreenTest {
         ui.waitUntilExactlyOneExists(hasText("Last 7 days"), 5000)
         ui.onNodeWithContentDescription("Week after").assertIsNotEnabled()
         ui.onNodeWithContentDescription("Week before").assertIsEnabled()
+
+        list.performScrollToNode(hasText("Last 12 weeks"))
+        ui.onNodeWithText("Consistency").inSight().performClick()
+        assertEquals("consistency/", stack.last())
+        shown = "consistency"
+        ui.onNodeWithText("Share of each sport goal").assertExists()
+        ui.onNodeWithText("so far", substring = true).assertDoesNotExist()
+        ui.onNodeWithText("Time a week, and in the 4 weeks before").assertExists()
+        picture("${look}_31f_consistency")
+        ui.onNodeWithText("12 weeks").performClick()
+        ui.waitUntilExactlyOneExists(hasText("4 weeks so far, all 12 from", substring = true), 5000)
+        picture("${look}_31g_consistency")
+        ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Time a week"))
+        picture("${look}_31h_consistency")
+        shown = "newconsistency"
+        ui.waitUntilExactlyOneExists(hasText("Muscle goals show from", substring = true), 5000)
+        picture("${look}_31i_consistency")
 
         shown = "load"; picture("${look}_32_load")
         ui.onNodeWithText("Usually", substring = true).assertExists()
@@ -598,7 +620,7 @@ class ScreenTest {
             grades.forEachIndexed { i, text ->
                 val set = repo.activeNow()!!.sets.last()
                 val (grade, how) = text.split(' ').let { it[0] to it.getOrNull(1) }
-                repo.edit { it.withGrade(set.id, grade).let { sets -> if (how == null) sets else if (how == "e") sets.withEffort(set.id, ClimbEffort.Easy) else sets.withEffort(set.id, ClimbEffort.Fell, how.toInt()) } }
+                repo.edit { it.withGrade(set.id, grade).let { sets -> if (how == "e") sets.withEffort(set.id, Effort.Easy) else sets.withEffort(set.id, Effort.Hard).withFar(set.id, how?.toInt()) } }
                 repo.startSet(set.id, at + 10); at += 50 + 10 * i; repo.complete(set.id, at); at += 150
             }
             if (!last) repo.finish()
@@ -631,20 +653,19 @@ class ScreenTest {
         picture("${look}_22b_climb")
         ui.onNodeWithContentDescription("Bouldering climb 1, harder").performClick()
         ui.waitUntilExactlyOneExists(hasText("V5"), 5000)
-        ui.onNodeWithText("Fell").performClick()
-        ui.waitUntilExactlyOneExists(hasText("75%"), 5000)
+        ui.onNodeWithText("Sent").assertIsSelected(); ui.onNodeWithText("Hard").assertIsSelected()
         ui.onNodeWithText("75%").performClick()
-        ui.waitForIdle()
+        ui.waitUntilExactlyOneExists(hasText("75%") and isSelected(), 5000)
         picture("${look}_22c_fell")
         ui.onNodeWithContentDescription("Bouldering climb 1 not done").performClick()
-        ui.waitUntilExactlyOneExists(hasText("fell at 75%"), 5000)
+        ui.waitUntilExactlyOneExists(hasText("hard to 75%"), 5000)
         ui.waitUntilExactlyOneExists(hasContentDescription("Bouldering climb 2 not done"), 5000)
         ui.onNodeWithText("Easy").performClick()
         ui.onNodeWithContentDescription("Bouldering climb 2 not done").performClick()
         ui.waitUntilExactlyOneExists(hasContentDescription("Bouldering climb 3 not done"), 5000)
         picture("${look}_22d_going")
         runBlocking {
-            assertEquals(listOf(ClimbEffort.Fell, ClimbEffort.Easy, null), repo.activeNow()!!.sets.map { it.climbEffort })
+            assertEquals(listOf(Effort.Hard to 75, Effort.Easy to null, null to null), repo.activeNow()!!.sets.map { it.climbEffort to it.climbProgressPct })
             repo.edit { it + newExercise("Pull-Up", emptyList()) }
         }
         ui.waitForIdle()

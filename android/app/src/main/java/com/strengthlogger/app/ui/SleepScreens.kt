@@ -58,9 +58,22 @@ private val nightFormat = DateTimeFormatter.ofPattern("EEE d")
 /** Minutes after 6 PM, as a time. */
 private fun time(minutes: Int): LocalTime = LocalTime.of(18, 0).plusMinutes(minutes.toLong())
 
-/** How much, when, and how regularly. */
+private val hourMinute = DateTimeFormatter.ofPattern("h:mm")
+
+/** "11:30 PM – 12:00 AM", or "11:05 – 11:35 PM", or "Around 11:30 PM" */
+private fun Tonight.text(): String {
+    val (first, last) = time(from) to time(to)
+    return if (from == to) "Around ${first.format(clockFormat)}" else "${first.format(if (first.hour / 12 == last.hour / 12) hourMinute else clockFormat)} – ${last.format(clockFormat)}"
+}
+
+/** Why it isn't the usual. */
+private fun Tonight.why(): String? = listOfNotNull(
+    "After a big day".takeIf { bigDay }, "${slept(earlier)} earlier for the debt".takeIf { earlier > 0 },
+).joinToString(", ").ifEmpty { null }
+
+/** How much, when, and how regularly. [bigDay] is whether today was one. */
 @Composable
-fun SleepScreen(sleep: SleepLog, nav: Navigator) {
+fun SleepScreen(sleep: SleepLog, nav: Navigator, bigDay: Boolean = false) {
     val today = LocalDate.now()
     val state = remember(sleep, today) { sleep.on(today) }
     val days = (0L until SLEEP_SHOWN).map { today.minusDays(it) }
@@ -74,6 +87,12 @@ fun SleepScreen(sleep: SleepLog, nav: Navigator) {
         if (state != null) item {
             BigFigure(if (state.debt == 0) "0h" else slept(state.debt), "of sleep debt")
             Note("${slept(ENOUGH.first)} to ${slept(ENOUGH.last)} a night is enough", Modifier.padding(horizontal = MARGIN), type.bodyLarge)
+        }
+        val tonight = sleep.tonight(today, bigDay)
+        if (tonight != null) item {
+            SectionLabel("Bedtime tonight")
+            Text(tonight.text(), Modifier.padding(horizontal = MARGIN), style = type.headlineMedium)
+            tonight.why()?.let { Note(it, Modifier.padding(horizontal = MARGIN), type.bodyLarge) }
         }
         if (beds.isNotEmpty()) item {
             Row(Modifier.padding(start = MARGIN, end = MARGIN, top = 28.dp, bottom = 4.dp)) {

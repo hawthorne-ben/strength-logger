@@ -134,7 +134,7 @@ fun LazyListScope.exerciseSets(
             // The rest is written across the line, and would otherwise go under the heading.
             if (set.id == group.first().id && timings[set.id]?.restSec != null) Spacer(Modifier.height(8.dp))
             RestRule(timings[set.id]?.restSec)
-            if (climbs) ClimbRow(set, group, set.id == next, edit, onToggle)
+            if (climbs) ClimbRow(set, group, set.id == next, { set.guessEffort((group + stats.days(set.exercise).flatMap { it.sets }).limit(set.exercise)) }, edit, onToggle)
             else if (yoga) YogaRow(set, set.id == next, edit, onToggle)
             else SetRow(set, group, stats, set.id == next, edit, onToggle, onNext)
         }

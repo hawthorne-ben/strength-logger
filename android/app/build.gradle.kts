@@ -22,8 +22,8 @@ android {
         applicationId = "com.strengthlogger.app"
         minSdk = 30  // for SQLite's VACUUM INTO
         targetSdk = 36
-        versionCode = 35
-        versionName = "0.20.1"
+        versionCode = 37
+        versionName = "0.22.0"
         for ((field, key) in listOf("STRAVA_CLIENT_ID" to "strava.clientId", "STRAVA_CLIENT_SECRET" to "strava.clientSecret")) {
             buildConfigField("String", field, "\"${local.getProperty(key, "").trim()}\"")
         }
@@ -46,9 +46,9 @@ android {
     testOptions { unitTests.isIncludeAndroidResources = true }
 }
 
-/** Makes the guess at the reps left, which the watch compiles as C, a class here. */
+/** Makes the guesses at the reps left and at how hard a climb was, which the watch compiles as C, a class here. */
 abstract class SharedCode : DefaultTask() {
-    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val code: RegularFileProperty
+    @get:InputFiles @get:PathSensitive(PathSensitivity.NONE) abstract val code: ConfigurableFileCollection
     @get:OutputDirectory abstract val into: DirectoryProperty
 
     @TaskAction fun write() {
@@ -57,10 +57,11 @@ abstract class SharedCode : DefaultTask() {
             |final class RepsLeft {
             |static final int LEFT_MAX = EntitiesKt.MORE_REPS_LEFT, LEFT_UNKNOWN = 15;
             |static int guess(int weight, int best, int reps) { return guess_reps_left(weight, best, reps); }
-            |""".trimMargin() + code.get().asFile.readText() + "}\n")
+            |static Effort effort(boolean boulder, int rank, int best) { return Effort.values()[guess_effort(boulder ? 1 : 0, rank, best)]; }
+            |""".trimMargin() + code.joinToString("\n") { it.readText() } + "}\n")
     }
 }
-val sharedCode = tasks.register<SharedCode>("sharedCode") { code = rootProject.file("../shared/guess_reps_left.c") }
+val sharedCode = tasks.register<SharedCode>("sharedCode") { code.from(rootProject.file("../shared/guess_reps_left.c"), rootProject.file("../shared/guess_effort.c")) }
 androidComponents.onVariants { it.sources.java!!.addGeneratedSourceDirectory(sharedCode, SharedCode::into) }
 
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }

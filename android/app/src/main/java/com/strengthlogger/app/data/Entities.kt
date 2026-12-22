@@ -77,9 +77,9 @@ data class SessionSet(
      * more about climbs, such as which problem it was, belongs in a table of its own.
      */
     val grade: String? = null,
-    /** Null until done. */
-    val climbEffort: ClimbEffort? = null,
-    /** How far up it was, if that was a fall. */
+    /** Null until done, unless you said so before. */
+    val climbEffort: Effort? = null,
+    /** How far you got before the first fall or hang. Null for a send. */
     val climbProgressPct: Int? = null,
     /** How hard it was, for [Yoga] once it is done: [reps] are its minutes. */
     val effort: Effort? = null,

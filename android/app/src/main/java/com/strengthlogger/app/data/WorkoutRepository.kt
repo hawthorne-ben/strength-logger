@@ -207,7 +207,7 @@ class WorkoutRepository(
         } else if (!set.isClimb) {
             dao.complete(setId, at, start, reps, repsLeft?.coerceIn(0, MORE_REPS_LEFT))
         } else if (!set.done) {
-            val answer = repsLeft?.let { Climbing.answers.getOrNull(it) } ?: ((set.climbEffort ?: ClimbEffort.Hard) to set.climbProgressPct)
+            val answer = repsLeft?.let { Climbing.answers.getOrNull(it) } ?: ((set.climbEffort ?: set.guessEffort((dao.setsNow(set.sessionId) + dao.pastSets(setOf(set.exercise))).limit(set.exercise, at))) to set.climbProgressPct)
             val done = set.copy(
                 startedAt = start ?: set.startedAt, completedAt = at, removed = false, climbEffort = answer.first, climbProgressPct = answer.second,
                 grade = reps?.let { Climbing.scale(set.exercise).grade(it) } ?: set.grade,

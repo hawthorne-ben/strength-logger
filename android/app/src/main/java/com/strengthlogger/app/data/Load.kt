@@ -27,12 +27,12 @@ internal fun Exercise?.loadPerSet(): Double =
     sqrt(this?.shares?.entries?.sumOf { (muscle, share) -> share * (SIZES[muscle] ?: SMALL) }?.takeIf { it > 0 } ?: SMALL)
 
 private fun SessionSet.climbLoad(): Double {
-    val (hard, easy) = when (exercise) {
-        Climbing.BOULDERING -> 4.0 to 1.0
-        Climbing.TOP_ROPE -> 6.5 to 2.0
-        else -> 7.5 to 2.0
+    val (easy, moderate, hard) = when (exercise) {
+        Climbing.BOULDERING -> Triple(1.0, 2.5, 4.0)
+        Climbing.TOP_ROPE -> Triple(2.0, 4.0, 6.5)
+        else -> Triple(2.0, 4.5, 7.5)
     }
-    return if (climbCredit > 0) climbCredit * hard else easy
+    return climbed * when (climbEffort) { Effort.Easy -> easy; Effort.Moderate -> moderate; else -> hard }
 }
 
 fun PastSession.load(exercises: Map<String, Exercise>): Double = loadByKind(exercises).values.sum()
@@ -125,6 +125,10 @@ fun Stats.load(
     }
     return Load(recent, from, to, average, state, huge, first?.plusDays(14))
 }
+
+/** Whether [day] alone took a lot. */
+fun Stats.isBigDay(day: LocalDate, activities: List<Activity>, exercises: List<Exercise>, ftp: Int? = null, zone: ZoneId = ZoneId.systemDefault()) =
+    (loadByDay(activities, exercises, ftp, zone)[day] ?: 0.0) >= BIG_DAY
 
 /** One day's load, and the average of the seven days up to it. Null for the first six there are. */
 data class LoadDay(val date: LocalDate, val amount: Double, val average: Double?)

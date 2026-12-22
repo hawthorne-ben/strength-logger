@@ -19,9 +19,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.strengthlogger.app.data.*
 
-/** One climb: its grade and how it went. The next one is open, and the others once you touch them. [onToggle] is null in a template, where there is only a grade. */
+/** One climb: its grade, how far you got, and how hard it was, for which [guess] is filled in. The next one is open, and the others once you touch them. [onToggle] is null in a template, where there is only a grade. */
 @Composable
-fun ClimbRow(set: SessionSet, group: List<SessionSet>, isNext: Boolean, edit: EditSets, onToggle: ((SessionSet) -> Unit)?) {
+fun ClimbRow(set: SessionSet, group: List<SessionSet>, isNext: Boolean, guess: () -> Effort, edit: EditSets, onToggle: ((SessionSet) -> Unit)?) {
     val scale = Climbing.scale(set.exercise)
     val number = group.setLabel(set)
     val spoken = "${set.exercise} climb $number"
@@ -53,20 +53,14 @@ fun ClimbRow(set: SessionSet, group: List<SessionSet>, isNext: Boolean, edit: Ed
             if (onToggle != null) Tick(set.done, isNext, "$spoken ${if (set.done) "done" else "not done"}") { onToggle(set) }
         }
         if (open && onToggle != null) {
-            val effort = set.climbEffort ?: ClimbEffort.Hard
-            Choices(ClimbEffort.entries.map { it.name }, effort.ordinal, spoken) { i -> edit { it.withEffort(set.id, ClimbEffort.entries[i]) } }
-            if (effort == ClimbEffort.Fell) {
-                Choices(FALLS.map { "$it%" }, FALLS.indices.minBy { kotlin.math.abs(FALLS[it] - (set.climbProgressPct ?: 0)) }, "$spoken, fell at") { i ->
-                    edit { it.withEffort(set.id, ClimbEffort.Fell, FALLS[i]) }
-                }
-            }
+            val far = Climbing.far.indices.minBy { kotlin.math.abs((Climbing.far[it] ?: 100) - (set.climbProgressPct ?: 100)) }
+            Choices(Climbing.far.map { if (it == null) "Sent" else "$it%" }, far, "$spoken, how far") { i -> edit { it.withFar(set.id, Climbing.far[i]) } }
+            val effort = set.climbEffort ?: if (set.done) Effort.Hard else guess()
+            Choices(Effort.entries.map { it.name }, effort.ordinal, "$spoken, how hard") { i -> edit { it.withEffort(set.id, Effort.entries[i]) } }
             Spacer(Modifier.height(10.dp))
         }
     }
 }
-
-/** How far up you were. From 30% it counts as half a set, from 70% as a whole one. */
-private val FALLS = listOf(25, 50, 75, 90)
 
 /** Easier, the grade itself to pick any other from a list, and harder. */
 @Composable

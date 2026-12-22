@@ -31,7 +31,9 @@ typedef struct {
   Edit edit;        // the number that Up and Down change, drawn inverted
   SetInfo set;
   int goal;         // planned reps, while checking how many were done
-  int left;         // reps left, while asking
+  int left;         // the answer so far, while asking
+  bool effort;      // whether that is how hard a climb was, after how far you got
+  Far far;
   bool resting;
   int clock;        // seconds, negative once a rest is past its target
   int rest_target;
@@ -50,6 +52,7 @@ static SetInfo s_draft;
 static AppTimer *s_tick_timer;
 static time_t s_buzzed_for;  // start of the last rest or warm-up that reached its target
 static uint64_t s_locked_until;
+static int s_before_down;      // the answer then, as a hold goes back without changing it
 static uint64_t s_down_since;  // when Down was pressed, or 0 once a hold has been used
 
 // A button being held during a set.
@@ -551,23 +554,25 @@ static void draw_view(GContext *ctx, GRect bounds, const View *view) {
     on_line(3);
     draw_line(ctx, text, FONT_KEY_GOTHIC_24, s_dim, 162, 30, 150);
   } else if (view->kind == VIEW_LEFT && set->climb) {
-    // In the order of Effort.
-    static const char *const EFFORTS[] = { "Easy", "Hard", "Fell 85%", "Fell 50%" };
-    static const char *const YOGA_EFFORTS[] = { "Easy", "Moderate", "Hard" };
+    static const char *const EFFORTS[] = { "Easy", "Moderate", "Hard" };
+    static const char *const FARS[] = { "Sent", "90%", "75%", "50%", "25%" };
     bool yoga = set->climb == YOGA;
     s_lower = yoga ? 17 : 0;
     on_line(0);
     draw_rest_label(ctx, view);
     on_line(1);
     draw_name(ctx, set->name, 64, 152);
-    const char *answer = yoga ? YOGA_EFFORTS[view->left < YOGA_COUNT ? view->left : YOGA_MODERATE] : EFFORTS[view->left < EFFORT_COUNT ? view->left : EFFORT_HARD];
+    bool effort = yoga || view->effort;
+    const char *answer = effort ? EFFORTS[view->left < EFFORT_COUNT ? view->left : EFFORT_MODERATE] : FARS[view->left < FAR_COUNT ? view->left : FAR_SENT];
     on_line(2);
-    draw_words(ctx, (const char *const[3]) { answer }, 0, yoga || view->left >= EFFORT_FELL_HIGH ? &TARGET_ANSWER : &TARGET_CHECK);
-    char grade[8];
-    if (yoga) grade[0] = '\0';  // what was planned says nothing about how long it was
-    else grade_text(set->climb, set->reps, grade, sizeof(grade));
+    draw_words(ctx, (const char *const[3]) { answer }, 0, effort ? &TARGET_ANSWER : &TARGET_CHECK);
+    char grade[8], text[20];
+    if (!yoga) grade_text(set->climb, set->reps, grade, sizeof(grade));
+    if (yoga) text[0] = '\0';  // what was planned says nothing about how long it was
+    else if (effort && view->far != FAR_SENT && view->far < FAR_COUNT) snprintf(text, sizeof(text), "%s to %s", grade, FARS[view->far]);
+    else snprintf(text, sizeof(text), "%s", grade);
     on_line(3);
-    draw_line(ctx, grade, FONT_KEY_GOTHIC_24, s_dim, 162, 30, 150);
+    draw_line(ctx, text, FONT_KEY_GOTHIC_24, s_dim, 162, 30, 150);
   } else if (view->kind == VIEW_LEFT) {
     on_line(0);
     draw_rest_label(ctx, view);
@@ -661,7 +666,9 @@ static void read_view(View *view) {
   }
   if (workout_finished_at()) {
     view->kind = workout_asking_reps_left() ? VIEW_LEFT : VIEW_CHECK;
-    view->left = workout_reps_left();
+    view->left = workout_answer();
+    view->effort = workout_asking_effort();
+    view->far = workout_far();
     view->edit = EDIT_REPS;
     view->goal = set->reps;
     view->set.reps = workout_finished_reps();
@@ -750,8 +757,8 @@ static void refresh(void) {
   // Editing without a rest looks the same apart from the icons, so it stays put.
   bool still = same_set && ((view.kind == VIEW_READY && s_view.kind == VIEW_EDIT) ||
                              (view.kind == VIEW_EDIT && s_view.kind == VIEW_READY));
-  bool slides = (view.kind != s_view.kind || !same_set) && !still;
-  bool back = same_set && (view.kind == VIEW_READY || view.kind == VIEW_REST || view.kind == VIEW_WARMUP || s_view.kind == VIEW_LEFT ||
+  bool slides = (view.kind != s_view.kind || !same_set || view.effort != s_view.effort) && !still;
+  bool back = same_set && (view.kind == VIEW_READY || view.kind == VIEW_REST || view.kind == VIEW_WARMUP || (s_view.kind == VIEW_LEFT && !view.effort) ||
                             (view.kind == VIEW_LIFTING && s_view.kind == VIEW_CHECK));
   animate(&s_view, &view, slides, same_set, back);
   s_view = view;
@@ -845,6 +852,9 @@ static void select_clicked(ClickRecognizerRef recognizer, void *context) {
   } else if (workout_finished_at() && !workout_asking_reps_left() && (workout_finished_reps() > 0 || workout_active()->climb)) {
     workout_ask_reps_left();
     changed_here(SHORT_COOLDOWN_MS);
+  } else if (workout_asking_reps_left() && workout_active()->climb && workout_active()->climb != YOGA && !workout_asking_effort()) {
+    workout_ask_effort();
+    changed_here(SHORT_COOLDOWN_MS);
   } else if (workout_finished_at()) {
     workout_log_finished();
     changed_here(COOLDOWN_MS);
@@ -868,10 +878,10 @@ static int weight_step(int direction) {
 static void adjust(int direction) {
   if (!workout_active()) return;
   if (workout_asking_reps_left()) {  // without a guess, the first press answers 2
-    int before = workout_reps_left();
+    int before = workout_answer();
     int by = workout_active()->climb ? -direction : direction;  // those are a list, read from the top
-    workout_set_reps_left(before == LEFT_UNKNOWN ? 2 : before + by);
-    hop(by, workout_reps_left() != before);
+    workout_set_answer(before == LEFT_UNKNOWN ? 2 : before + by);
+    hop(by, workout_answer() != before);
   } else if (workout_finished_at()) {
     int before = workout_finished_reps();
     workout_set_finished_reps(before + direction);
@@ -899,12 +909,16 @@ static void up_clicked(ClickRecognizerRef recognizer, void *context) {
 // Also undoes when held, one step each time. During a set that is up to button_down.
 static void down_clicked(ClickRecognizerRef recognizer, void *context) {
   bool held = click_recognizer_is_repeating(recognizer);
-  if (!held) s_down_since = now_ms();
+  if (!held) {
+    s_down_since = now_ms();
+    s_before_down = workout_answer();
+  }
   if (workout_finished_at()) {
     if (!held) {
       adjust(-1);
     } else if (s_down_since && now_ms() - s_down_since >= HOLD_MS) {
       s_down_since = 0;
+      if (workout_asking_effort()) workout_set_answer(s_before_down);
       workout_step_back();
       changed_here(SHORT_COOLDOWN_MS);
     }

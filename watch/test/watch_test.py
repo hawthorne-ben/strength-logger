@@ -373,11 +373,11 @@ if wanted("climb"):
     press("up"); shot("51_grade"); tap("up"); sleep(0.5); press()
     check("Up goes straight to the grade", edits()[-1] == (a[0], 0, 6) and not starts())
     ack_edit(a[0], 0, 6)
-    press(); shot("52_climbing"); hold("select"); shot("53_hard")
-    press("down"); shot("54_fell_high"); press("down"); shot("55_fell_midway"); press("down"); press()
-    check("one question after a climb, with a list that ends", (done(a[0])[LEFT], done(a[0])[REPS_DONE]) == (3, 6))
+    press(); shot("52_climbing"); hold("select"); shot("53_sent")
+    press("up"); press("down"); shot("54_far_90"); press("down"); press("down"); shot("55_far_50"); press(); shot("55b_moderate"); press("down"); press("down"); shot("55c_hard"); press()
+    check("how far, then how hard, with lists that end", (done(a[0])[LEFT], done(a[0])[REPS_DONE]) == (3 * 3 + 2, 6))
     b = after(a[0]); shot("56_next")
-    press(); hold("select"); press("up"); shot("57_easy"); hold("down"); shot("58_step_back"); press("down"); press(); press()
+    press(); hold("select"); press("down"); press(); press("up"); shot("57_easy"); hold("down"); shot("57b_back_to_far"); press(); shot("57c_still_easy"); hold("down"); hold("down"); shot("58_step_back"); press("down"); press(); press(); press()
     press(); ack(a[0]); sleep(6)
     check("it goes on to the next climb by itself, at the same grade", (done(b)[LEFT], done(b)[REPS_DONE]) == (1, 5))
 
@@ -385,14 +385,18 @@ if wanted("climb"):
     c = after(a[0], 2)
     push([(b, "Bouldering", "Climb 2", 0, 6, 180), lift], climb=1); shot("59_still_climbing")
     inbox.clear(); ack(b); sleep(1)
-    push([(c, "Bouldering", "Climb 3", 0, 5, 180), lift], climb=1); hold("select"); press()
+    push([(c, "Bouldering", "Climb 3", 0, 5, 180), lift], climb=1); hold("select"); press(); press()
     check("an older push doesn't take it away", done(c)[STARTED] > 0 and done(c)[LEFT] == 1)
     ack(c); push([lift], climb=1); shot("60_lift"); inbox.clear(); press(); finish()
     check("the phone has the last word, and a lift is asked as ever", done(lift[0])[REPS_DONE] == 8)
     ack(lift[0])
     d = climb("Lead Climbing", 24); push([d], climb=2); shot("61_highest"); press("up"); tap("up"); sleep(0.5); press()
-    press(); hold("select"); press(); check("5.14d is the highest", done(d[0])[REPS_DONE] == 24); ack(d[0])
+    press(); hold("select"); press(); press(); check("5.14d is the highest", done(d[0])[REPS_DONE] == 24); ack(d[0])
     push([climb("Top Rope", 0)], climb=2); shot("62_lowest"); push([climb("Top Rope", 12)], climb=2); press("up"); shot("63_rope_grade"); press()
+    # The phone sends one more than the rank of the hardest hard send.
+    def guess(name, kind, rank, best):
+        x = climb(name, rank); push([x], climb=kind, best=-best); inbox.clear(); press(); hold("select"); press(); press(); ack(x[0]); return done(x[0])[LEFT]
+    if not watch.real: check("the guess goes by how far under your limit it is", [guess("Bouldering", 1, r, 6) for r in (6, 5, 4, 3)] + [guess("Top Rope", 2, r, 17) for r in (15, 14, 12, 11)] == [2, 2, 1, 0] + [2, 1, 1, 0])
 
 if wanted("yoga"):
     y, lift = (str(uuid.uuid4()), "Yoga", "Practice", 0, 45, 60), make("Pull-Up", 1, 2, 0, 8, 60)
@@ -423,7 +427,7 @@ if not watch.real and wanted("away"):
     sleep(1); check("and then it asks for news", inbox[-1][TYPE] == HELLO)
     inbox.clear(); climbs = [(str(uuid.uuid4()), "Bouldering", "Climb 1", 0, 3, 60)]
     push(climbs, climb=1); watch.connect(False)
-    for _ in range(5): press(); hold("select"); press()
+    for _ in range(5): press(); hold("select"); press(); press()
     watch.buzzes.clear(); press(); hold("select"); shot("72_full")
     check("a sixth set has to wait, and four buzzes say so", watch.buzzes[-1:] == [[45, 60, 45, 60, 45, 60, 45]] and not inbox)
 
@@ -479,7 +483,7 @@ if not watch.real and wanted("random"):
     # happens, what was logged on the watch arrives once, and then it goes quiet.
     runs = 100
     logged = 0
-    answers = ("] | left", "[Easy]", "[Hard]", "[Fell")
+    answers = ("] | left", "[Easy]", "[Moderate]", "[Hard]")
     for seed in range(runs):
         chance = random.Random(seed)
         watch.fresh(); inbox = watch.inbox; watch.start()

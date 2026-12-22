@@ -17,12 +17,11 @@ typedef enum { NOT_A_CLIMB, CLIMB_BOULDER, CLIMB_ROPE, YOGA } Climb;
 #define ROPE_GRADES 25     // up to 5.14d
 #define YOGA_MINUTES 240
 
-// What can be said about a climb, in place of the reps left. The order has to match
-// Climbing.answers on the phone.
-typedef enum { EFFORT_EASY, EFFORT_HARD, EFFORT_FELL_HIGH, EFFORT_FELL_MIDWAY, EFFORT_COUNT } Effort;
+// What is asked of a climb and of yoga, in place of the reps left. Must match Effort and Climbing.far on the phone.
+typedef enum { EFFORT_EASY, EFFORT_MODERATE, EFFORT_HARD, EFFORT_COUNT } Effort;
 
-// The same for yoga, and Yoga.answers.
-typedef enum { YOGA_EASY, YOGA_MODERATE, YOGA_HARD, YOGA_COUNT } YogaEffort;
+// How far you got before the first fall or hang, which a climb is asked first.
+typedef enum { FAR_SENT, FAR_90, FAR_75, FAR_50, FAR_25, FAR_COUNT } Far;
 
 typedef struct {
   char set_id[37];
@@ -30,7 +29,7 @@ typedef struct {
   char label[13];
   int32_t weight;     // hundredths of a pound, 0 for bodyweight
   int16_t reps;
-  int32_t best;       // what to guess the reps left from: hundredths of a pound, minus the reps for bodyweight, or 0
+  int32_t best;       // what to guess the reps left from: hundredths of a pound, minus the reps for bodyweight, what guess_effort.c takes for a climb, or 0
   uint16_t rest_sec;  // the target once this set is done
   uint8_t climb;
 } SetInfo;
@@ -84,10 +83,13 @@ time_t workout_finished_at(void);       // 0 unless in between
 int workout_finished_reps(void);
 void workout_set_finished_reps(int reps);
 void workout_ask_reps_left(void);       // an optional second question, with a guess filled in
-bool workout_asking_reps_left(void);
-int workout_reps_left(void);            // LEFT_UNKNOWN if there is nothing to guess from, or an Effort for a climb, or a YogaEffort
-void workout_set_reps_left(int left);
-void workout_step_back(void);           // to the first question, or not finished after all
+bool workout_asking_reps_left(void);    // or how far you got up a climb, or how hard it or yoga was
+bool workout_asking_effort(void);       // of a climb, which is asked how far first
+void workout_ask_effort(void);
+int workout_answer(void);               // reps, LEFT_UNKNOWN if there is nothing to guess from, a Far or an Effort
+void workout_set_answer(int answer);
+Far workout_far(void);                  // the first answer about a climb
+void workout_step_back(void);           // to the question before, or not finished after all
 
 // The last queues the set as done and advances the window. A push that has moved
 // on to another set does the same, so a finished set is never lost. After a climb comes

@@ -31,7 +31,8 @@ Select does whatever its icon shows: start the set, finish it, confirm the reps,
 | Lifting | Hold to finish the set | | Hold Down to cancel the start |
 | Confirming the reps | Save the reps | Correct them | Hold Down to resume the set |
 | Reps left | Log the set | Answer: 0, 1, 2, 3 or 3+ | Hold Down to go back to the reps |
-| After a climb | Log the climb | Answer: Easy, Hard, Fell 85% or Fell 50% | Hold Down to correct the grade |
+| After a climb | Go on to how hard it was | Answer: Sent, or how far you got: 90%, 75%, 50% or 25% | Hold Down to correct the grade |
+| How hard it was | Log the climb | Answer: Easy, Moderate or Hard | Hold Down to go back to how far |
 | After yoga | Log it | Answer: Easy, Moderate or Hard | Hold Down to carry on |
 | Cooling down | Hold to finish the workout | | |
 
@@ -147,7 +148,7 @@ Keys are in `watch/package.json` and mirrored in `WatchProtocol.kt`.
 
 - Sets can be started and finished on either side. Rest is simply the time from finishing one set to starting the next, so it isn't stored.
 - A set being confirmed is still logged if the phone moves on to another one.
-- `CLIMB` marks a set as a boulder (1), a rope (2) or yoga (3). Its `REPS` are then the place of the grade in the lists in `data/Climbing.kt`, and `REPS_LEFT` the place of the answer. For yoga, `REPS` are the planned minutes and `REPS_LEFT` is how hard it was.
+- `CLIMB` marks a set as a boulder (1), a rope (2) or yoga (3). Its `REPS` are then the place of the grade in the lists in `data/Climbing.kt`, and `REPS_LEFT` the place of the answer in `Climbing.answers`: three for each of how far, by how hard. `BEST` is one more than the place of your hardest hard send. For yoga, `REPS` are the planned minutes and `REPS_LEFT` is how hard it was.
 - The next climb's id is the last one's plus one, so both sides come up with the same one while apart.
 - Times are 32-bit, because AppMessage has no 64-bit integers.
 
@@ -179,8 +180,17 @@ The feature set follows what Strong and Hevy have in common:
 The app has three tabs, one for each thing you open it for:
 
 - **Today:** the workout to do next, and why. Its name opens what is in it and what is different this time, with Start, and Edit one page further (`ui/WorkoutPage.kt`). What to do next is the template that does the most for the muscles furthest from their goals. Variations that train the same muscles take turns, and those that are mostly for muscles trained today or yesterday come last (`data/Next.kt`). Other sports with a goal are weighed against it (see below). Two alternatives are below it: another sport if one is due, and templates, mostly by how long ago you did them. The rest are a tap away, with what starts without one: a new template, an empty workout or yoga. What you already did today is above it, also from Strava, but not commutes. During a workout, the app opens to that instead.
-- **Week:** whether you are doing enough. The arrows at the top choose the week. Tapping its days goes down to what you did on them. Lifting there is the hard sets of every muscle with a goal, each counted up to its goal. How much you did of each sport and what each muscle got, next to your goals. The line of a muscle is full at its goal, and they go from the emptiest to the fullest. Between the two are strain and sleep and the last twelve weeks, and below them that week's workouts, with the rides, hikes and runs from Strava between them and a searchable list of everything but commutes behind it. What Strava has is in there for the last 90 days.
+- **Week:** whether you are doing enough. The arrows at the top choose the week. Tapping its days goes down to what you did on them. Lifting there is the hard sets of every muscle with a goal, each counted up to its goal. How much you did of each sport and what each muscle got, next to your goals. The line of a muscle is full at its goal, and they go from the emptiest to the fullest. Between the two are strain and sleep and the last twelve weeks, with Consistency next to them, and below them that week's workouts, with the rides, hikes and runs from Strava between them and a searchable list of everything but commutes behind it. What Strava has is in there for the last 90 days.
 - **Lifts:** whether it is working. Every exercise you have done with its trend, where those ready for more weight or without progress come first.
+
+**Consistency** (`data/Consistency.kt`) is whether you keep to your goals over 4 or 12 weeks of seven days up to today, which a single week can't tell.
+Every week has a cell that fills up as far as the goal was reached.
+
+- The figure is the average share of the goal, so 9.5 of 10 hard sets or 3.8 of 4 hours is 95% and not a week missed. More than the goal counts as all of it, so that a big week doesn't make up for one without.
+- The muscles furthest from their goal come first. For other sports, the most days between don't count here.
+- Earlier weeks are held against the goals of now.
+- A week counts once all of it is after your first workout, or for rides, runs and hikes after the first activity there is. Until all of them do, it says from when.
+- The time a week is next to that of the 4 weeks before, if those are known. Strava only goes back 90 days here, so there is nothing to compare 12 weeks with.
 
 **Suggest a workout**, on Today, puts one together from single exercises for the muscles furthest from their goals in the last 7 days (`data/Suggest.kt`).
 It opens as a new template to change. "Start" does it once without saving it, and "Save" keeps it.
@@ -243,11 +253,17 @@ performance after short nights in several labs ([Ramakrishnan et al. 2016](https
 Usually, on the sleep page, is the average time of going to bed and waking up over the last 14 nights, with the standard deviation. Over 30 minutes it says to aim for that,
 and over an hour it is ochre. Those limits are from a study of bedtimes and heart disease in older adults ([Huang et al. 2020](https://pubmed.ncbi.nlm.nih.gov/32138974/)). Using them for waking up too is a guess.
 
+Bedtime tonight is counted back from when you usually wake up, so that there is time for 7h 30m to 8h of sleep and for being awake as long as usual. With debt it is
+up to 30 minutes earlier. After a day with 80 of strain or more it is only the early end, which is a guess: how long people sleep doesn't clearly follow how hard they trained that day
+([Knufinke et al. 2018](https://pubmed.ncbi.nlm.nih.gov/28754605/), [Atoui et al. 2021](https://doi.org/10.1016/j.smrv.2021.101426)), so strain isn't turned into minutes. It shows once there are 7 nights in 14 days.
+
 A nap counts the same day. Any workout can still be started. Week has the average and the debt, with the last 14 nights behind them, and a finished workout says so if it came after short sleep.
 
-**Climbs** (`data/Climbing.kt`) have a grade and how they went: easy, hard, or fell and how far up. A hard send counts as one hard set, and so does
-a fall from 70% up. A fall from 30% up counts as half, and an easy climb as none. A send within a grade of your best of the last 90 days is also heavy: one V grade,
-or two steps on a rope, like 5.11a to 5.11c. Climbing works the forearms, and half as much the lats, upper back, biceps and core (a quarter for the core on top rope). It stays out of everything about
+**Climbs** (`data/Climbing.kt`) have a grade, how far you got before the first fall or hang, and how hard it was. The last one sets the credit, as it is getting close to failure that
+counts: 1 hard set for hard, half for moderate and none for easy, whether you sent it or not. How far only matters if it was too short for a set. A quarter of a rope takes as long as a whole
+boulder, so it counts in full, and a quarter of a boulder counts half. Half for moderate is a rule of thumb. Lead counts like top rope, but is a little more strain, and on a rope that goes by how far you got.
+A boulder within a grade of your best send of the last 90 days is also heavy, unless it was easy. Ropes never are, as minutes of climbing build endurance.
+How hard it was starts from a guess by how far the grade is under your hardest hard send (`shared/guess_effort.c`). Climbing works the forearms, and half as much the lats, upper back, biceps and core (a quarter for the core on top rope). It stays out of everything about
 lifting: volume, estimated maxes, records, progress and what is usual for you. An exercise page shows your sends by grade and the highest of each day.
 
 **Body weight** counts in full in pull-ups, chin-ups and dips, 65% in push-ups and 60% in inverted rows, and an assisted pull-up
@@ -284,7 +300,7 @@ reps done. It goes by the last set of the exercise you rated today, since that o
 best ever. It rounds down, so accepting guesses can't push the estimate up. Bodyweight sets go by the most reps instead,
 and weighted sets of more than 12 reps get no guess. The phone sends what to judge each set against (`BEST`) and the watch
 does the sum, as the weight and reps may change there. On the phone, the list for the reps left opens with the same guess under your finger.
-Both compile that sum from one file, `shared/guess_reps_left.c`, which is C and Java at once.
+Both compile that sum from one file, `shared/guess_reps_left.c`, which is C and Java at once, and so is `shared/guess_effort.c` for climbs.
 
 The look is a training logbook, set up in `ui/Theme.kt`:
 

@@ -1,5 +1,6 @@
 #include "workout.h"
 #include "../../../shared/guess_reps_left.c"
+#include "../../../shared/guess_effort.c"
 
 #define KEY_VERSION 1
 #define KEY_META 2
@@ -12,8 +13,8 @@ typedef struct {
   int32_t set_start;
   int32_t finished_at;
   int16_t finished_reps;
-  uint8_t reps_left;
-  bool asking_left;
+  uint8_t reps_left;    // of a climb, its Far times EFFORT_COUNT plus its Effort
+  uint8_t asking_left;  // 2 once it is about the effort of a climb
   bool left_guessed;  // not looked at yet
   int32_t rest_start;
   uint16_t rest_target;
@@ -236,7 +237,8 @@ bool workout_finish_active(void) {
   s_meta.finished_at = time(NULL);
   s_meta.finished_reps = s_sets[0].reps;
   s_meta.reps_left = LEFT_UNKNOWN;
-  s_meta.asking_left = s_meta.left_guessed = false;
+  s_meta.asking_left = 0;
+  s_meta.left_guessed = false;
   save_meta();
   if (s_sets[0].climb) workout_ask_reps_left();  // the grade is what it was
   return true;
@@ -251,25 +253,49 @@ void workout_set_finished_reps(int reps) {
 }
 
 void workout_ask_reps_left(void) {
-  s_meta.asking_left = s_meta.left_guessed = true;
-  s_meta.reps_left = s_sets[0].climb == YOGA ? YOGA_MODERATE : s_sets[0].climb ? EFFORT_HARD
-                   : guess_reps_left(s_sets[0].weight, s_sets[0].best, s_meta.finished_reps);
+  const SetInfo *set = &s_sets[0];
+  s_meta.asking_left = 1;
+  s_meta.left_guessed = true;
+  s_meta.reps_left = set->climb == YOGA ? EFFORT_MODERATE
+                   : set->climb ? FAR_SENT * EFFORT_COUNT + guess_effort(set->climb == CLIMB_BOULDER, s_meta.finished_reps, set->best)
+                   : guess_reps_left(set->weight, set->best, s_meta.finished_reps);
   save_meta();
 }
 
 bool workout_asking_reps_left(void) { return workout_finished_at() && s_meta.asking_left; }
-int workout_reps_left(void) { return s_meta.reps_left; }
+bool workout_asking_effort(void) { return workout_finished_at() && s_meta.asking_left == 2; }
 
-void workout_set_reps_left(int left) {
+void workout_ask_effort(void) {
+  s_meta.asking_left = 2;
+  s_meta.left_guessed = false;  // how far is an answer by now
+  save_meta();
+}
+
+Far workout_far(void) { return s_meta.reps_left / EFFORT_COUNT; }
+
+int workout_answer(void) {
+  if (!is_climb(&s_sets[0])) return s_meta.reps_left;
+  return s_meta.asking_left == 2 ? s_meta.reps_left % EFFORT_COUNT : (int)workout_far();
+}
+
+// Must match Climbing.answers on the phone.
+void workout_set_answer(int answer) {
   s_meta.left_guessed = false;
-  s_meta.reps_left = clamp(left, s_sets[0].climb == YOGA ? YOGA_COUNT - 1 : s_sets[0].climb ? EFFORT_COUNT - 1 : LEFT_MAX);
+  if (!is_climb(&s_sets[0])) s_meta.reps_left = clamp(answer, s_sets[0].climb == YOGA ? EFFORT_COUNT - 1 : LEFT_MAX);
+  else if (s_meta.asking_left == 2) s_meta.reps_left = workout_far() * EFFORT_COUNT + clamp(answer, EFFORT_COUNT - 1);
+  else s_meta.reps_left = clamp(answer, FAR_COUNT - 1) * EFFORT_COUNT + s_meta.reps_left % EFFORT_COUNT;
   save_meta();
 }
 
 void workout_step_back(void) {
+  if (s_meta.asking_left == 2) {
+    s_meta.asking_left = 1;
+    save_meta();
+    return;
+  }
   s_meta.reps_left = LEFT_UNKNOWN;
   s_meta.left_guessed = false;
-  if (s_meta.asking_left) s_meta.asking_left = false;
+  if (s_meta.asking_left) s_meta.asking_left = 0;
   else s_meta.finished_at = 0;
   save_meta();
 }

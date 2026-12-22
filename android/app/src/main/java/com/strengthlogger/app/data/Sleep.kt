@@ -150,6 +150,12 @@ data class Steady(val at: Int, val give: Int) {
     val isIrregular get() = give > IRREGULAR_OVER
 }
 
+/** How much earlier to go to bed at most while there is debt, in minutes. More would make bedtimes irregular. */
+private const val EARLIER_MOST = 30
+
+/** When to go to bed, as minutes after 6 PM: any time from [from] to [to]. [earlier] is how much of that is for debt. */
+data class Tonight(val from: Int, val to: Int, val earlier: Int, val bigDay: Boolean)
+
 class SleepLog(all: List<SleepNight> = emptyList()) {
     val nights = all.sortedBy { it.day }
     private val byDay = all.associateBy { it.date }
@@ -195,6 +201,22 @@ class SleepLog(all: List<SleepNight> = emptyList()) {
     }
     fun bedtime(day: LocalDate) = steady(day) { it.bedClock }
     fun waking(day: LocalDate) = steady(day) { it.wakeClock }
+
+    /**
+     * Counted back from when you usually wake up, so that there is time for [ENOUGH] sleep and for being awake as long as
+     * usual. After a [bigDay] it is only the early end: how much more sleep strain takes isn't known, so there is no
+     * number for it. Null until [waking] is known.
+     */
+    fun tonight(day: LocalDate, bigDay: Boolean): Tonight? {
+        val wake = waking(day)?.at ?: return null
+        val awake = before(day, SLEEP_SHOWN.toLong()).mapNotNull { one -> one.wakeClock?.let { it - one.bedClock!! - one.minutes!! } }.sorted().let { it[it.size / 2] }.coerceIn(0, 60)
+        val earlier = minOf(EARLIER_MOST, on(day)?.debt ?: 0).toFives()
+        fun leaving(sleep: Int) = (wake - awake - sleep).toFives() - earlier
+        val from = leaving(ENOUGH.last)
+        return Tonight(from, if (bigDay) from else leaving(ENOUGH.first), earlier, bigDay)
+    }
+
+    private fun Int.toFives() = (this / 5.0).roundToInt() * 5
 
     override fun equals(other: Any?) = other is SleepLog && other.nights == nights
     override fun hashCode() = nights.hashCode()

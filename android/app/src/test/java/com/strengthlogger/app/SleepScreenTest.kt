@@ -92,6 +92,7 @@ class SleepScreenTest {
                 "today" -> TodayScreen(templates, stats, ExerciseLibrary.builtIn, emptyMap(), false, { started += it }, nav, strava, sports, log)
                 "week" -> WeekScreen(stats, ExerciseLibrary.builtIn, emptyMap(), nav, strava, sports = sports, sleep = log)
                 "sleep" -> SleepScreen(log, nav)
+                "bigday" -> SleepScreen(log, nav, true)
                 "exercise" -> ExerciseDetail(Yoga.NAME, stats, ExerciseLibrary.builtIn, templates, null, nav, repo, writer)
                 "lifts" -> LiftsScreen(stats, ExerciseLibrary.builtIn, templates, nav)
             } } } }
@@ -116,6 +117,10 @@ class SleepScreenTest {
         shown = "sleep" to "severe"; picture("${look}_65_sleep")
         ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Waking up"))
         picture("${look}_65b_sleep")
+        shown = "sleep" to "fine"; picture("${look}_65d_sleep_tonight")
+        ui.onNodeWithText("Bedtime tonight").assertExists()
+        shown = "bigday" to "severe"; picture("${look}_65e_sleep_bigday")
+        ui.onNodeWithText("After a big day, 30m earlier for the debt").assertExists()
         shown = "sleep" to "irregular"
         ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Waking up"))
         picture("${look}_65c_sleep_irregular")

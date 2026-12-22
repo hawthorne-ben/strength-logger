@@ -5,12 +5,8 @@ private const val DAY = 86_400L
 /** How far back a send still says what your limit is. */
 const val SEND_DAYS = 90
 
-/** A climb within this many grades of your highest send is heavy, as it builds strength. */
-private const val BOULDER_NEAR = 1
-private const val ROPE_NEAR = 2
-
-/** How a climb went. [Easy] and [Hard] are sends. Stored by name. */
-enum class ClimbEffort { Easy, Hard, Fell }
+/** A boulder within this many grades of your highest send is heavy, as it builds strength. */
+private const val NEAR = 1
 
 /** The grades of a discipline in order, so that a step is one grade wherever it is: 5.10d to 5.11a is as far as 5.10a to 5.10b. */
 enum class GradeScale(val grades: List<String>) {
@@ -30,11 +26,11 @@ object Climbing {
     fun scale(exercise: String) = if (exercise == BOULDERING) GradeScale.V else GradeScale.Yosemite
     fun firstGrade(exercise: String) = if (exercise == BOULDERING) "V2" else "5.9"
 
-    /** Where most falls are: anywhere on a boulder, near the top of a rope. */
-    fun usualFall(exercise: String) = if (exercise == BOULDERING) 50 else 75
+    /** How far you got before the first fall or hang, in percent, from null for a send. The order is that of Far in watch/src/c/workout.h. */
+    val far = listOf(null, 90, 75, 50, 25)
 
-    /** What the watch sends, in the order it offers them. Must match Effort in watch/src/c/workout.h. */
-    val answers = listOf(ClimbEffort.Easy to null, ClimbEffort.Hard to null, ClimbEffort.Fell to 85, ClimbEffort.Fell to 50)
+    /** What the watch sends: how far, and how hard. Must match workout_set_answer in watch/src/c/workout.c. */
+    val answers = far.flatMap { pct -> Effort.entries.map { it to pct } }
 
     /**
      * The id of the climb after [id]. The watch works out the same one, so that it can go on to the
@@ -52,20 +48,39 @@ fun List<SessionSet>.climbing() = filter { it.isClimb }
 fun List<SessionSet>.planned() = filter { it.done || !it.isClimb }
 
 val SessionSet.gradeRank get() = Climbing.scale(exercise).rank(grade)
-val SessionSet.sent get() = isClimb && done && climbEffort != ClimbEffort.Fell
+val SessionSet.sent get() = isClimb && done && climbProgressPct == null
 
-/** The share of a hard set it counts as. A fall counts by how far up it was. */
-val SessionSet.climbCredit: Double get() = when {
-    !isClimb || !done || climbEffort == ClimbEffort.Easy -> 0.0
-    climbEffort != ClimbEffort.Fell -> 1.0
-    (climbProgressPct ?: 0) >= 70 -> 1.0
-    (climbProgressPct ?: 0) >= 30 -> 0.5
-    else -> 0.0
+/**
+ * The share of a hard set it counts as. That goes by how hard it was, as it is being close to failure that counts. How
+ * far up only matters if it was over too soon to be a set: a quarter of a rope takes as long as a boulder, but a quarter
+ * of a boulder is two or three moves.
+ */
+val SessionSet.climbCredit: Double get() = if (!isClimb || !done) 0.0 else enough * when (climbEffort) {
+    Effort.Easy -> 0.0
+    Effort.Moderate -> 0.5
+    else -> 1.0
 }
 
-/** Whether a hard send was near [best], the rank of the highest one lately. */
+private val SessionSet.enough: Double get() = (climbProgressPct ?: 100).let { pct ->
+    if (pct >= if (exercise == Climbing.BOULDERING) 50 else 25) 1.0 else 0.5
+}
+
+/** How much of it was climbed, for what it took out of you. On a rope that is how far up it was. */
+internal val SessionSet.climbed: Double get() = if (exercise == Climbing.BOULDERING) enough else (climbProgressPct ?: 100) / 100.0
+
+/**
+ * Whether it was near [best], the rank of the highest send lately, also if you fell. Only on a boulder: a rope is minutes
+ * of climbing, which builds endurance rather than strength.
+ */
 internal fun SessionSet.isNearLimit(best: Int) =
-    sent && climbEffort != ClimbEffort.Easy && gradeRank >= best - if (exercise == Climbing.BOULDERING) BOULDER_NEAR else ROPE_NEAR
+    done && exercise == Climbing.BOULDERING && climbEffort != Effort.Easy && gradeRank >= best - NEAR
+
+/** What to guess from how hard a climb was, see shared/guess_effort.c: one more than the rank of the hardest hard send in [SEND_DAYS] days, or 0. */
+fun List<SessionSet>.limit(exercise: String, now: Long = System.currentTimeMillis() / 1000): Int =
+    filter { it.exercise == exercise && it.sent && it.climbEffort == Effort.Hard && now - it.completedAt!! <= SEND_DAYS * DAY }.maxOfOrNull { it.gradeRank + 1 } ?: 0
+
+/** How hard it probably was, as the watch would guess. */
+fun SessionSet.guessEffort(limit: Int): Effort = RepsLeft.effort(exercise == Climbing.BOULDERING, gradeRank, limit)
 
 /** The highest grade sent, or null. Only for climbs of one discipline. */
 fun List<SessionSet>.topSend(): SessionSet? = filter { it.sent }.maxByOrNull { it.gradeRank }
@@ -80,17 +95,14 @@ fun List<SessionSet>.climbText(): String? {
     return (if (climbs.size == 1) "1 climb" else "${climbs.size} climbs") + if (tops.isEmpty()) "" else ", top ${tops.joinToString(" and ")}"
 }
 
-/** "easy", nothing for a hard send, or "fell at 50%". */
-fun SessionSet.effortText(): String? = when (climbEffort) {
-    ClimbEffort.Easy -> "easy"
-    ClimbEffort.Fell -> "fell at $climbProgressPct%"
-    else -> null
-}
+/** "moderate", or "hard to 50%" */
+fun SessionSet.effortText(): String? = if (!isClimb || !done) null else
+    (climbEffort ?: Effort.Hard).name.lowercase() + (climbProgressPct?.let { " to $it%" } ?: "")
 
 fun List<SessionSet>.withGrade(setId: String, grade: String) = map { if (it.id == setId) it.copy(grade = grade) else it }
 
-fun List<SessionSet>.withEffort(setId: String, effort: ClimbEffort, progress: Int? = null) =
-    map { if (it.id == setId) it.copy(climbEffort = effort, climbProgressPct = if (effort == ClimbEffort.Fell) progress ?: Climbing.usualFall(it.exercise) else null) else it }
+/** [pct] is how far up it was, or null for a send. */
+fun List<SessionSet>.withFar(setId: String, pct: Int?) = map { if (it.id == setId) it.copy(climbProgressPct = pct) else it }
 
 /**
  * What to keep of a workout as a plan. Grades depend on what the gym has set that day, so climbs already planned in [before]
@@ -124,8 +136,8 @@ internal fun List<PastSession>.bestSends(): Map<String, Map<String, Int>> {
     val sends = flatMap { past -> past.sets.filter { it.sent }.map { past.session.startedAt to it } }.groupBy { it.second.exercise }
     return associate { past ->
         val at = past.session.startedAt
-        past.session.id to past.sets.filter { it.sent }.map { it.exercise }.distinct().associateWith { name ->
-            sends.getValue(name).filter { (then, _) -> then <= at && at - then <= SEND_DAYS * DAY }.maxOf { it.second.gradeRank }
-        }
+        past.session.id to past.sets.filter { it.isClimb && it.done }.map { it.exercise }.distinct().mapNotNull { name ->
+            sends[name].orEmpty().filter { (then, _) -> then <= at && at - then <= SEND_DAYS * DAY }.maxOfOrNull { it.second.gradeRank }?.let { name to it }
+        }.toMap()
     }
 }

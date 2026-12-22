@@ -20,14 +20,21 @@ import kotlinx.coroutines.flow.Flow
 @Database(
     entities = [Template::class, TemplateSet::class, Session::class, SessionSet::class, CustomExercise::class, StravaUpload::class, Bodyweight::class, MuscleGoal::class, OwnShares::class, OwnSide::class,
         SportGoal::class, Cardio::class, OwnCommute::class, Setting::class, SleepNight::class],
-    version = 13,
+    version = 14,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): WorkoutDao
 
     companion object {
         fun builder(context: Context, name: String) = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+
+        /** How hard a climb was no longer says whether it was a send. A fall was a real try. */
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("UPDATE SessionSet SET climbEffort = 'Hard', climbProgressPct = COALESCE(climbProgressPct, 50) WHERE climbEffort = 'Fell'")
+            }
+        }
 
         /** No more warm-up sets. Those there were become sets with more than 3 reps left, which don't count as hard either. */
         val MIGRATION_12_13 = object : Migration(12, 13) {

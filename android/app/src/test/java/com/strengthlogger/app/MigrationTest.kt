@@ -212,6 +212,21 @@ class MigrationTest {
         db.close()
     }
 
+    @Test fun version13FallsWereHard() = runBlocking {
+        helper.createDatabase("m13.db", 13).use {
+            it.execSQL("INSERT INTO Session (id, name, startedAt, finishedAt) VALUES ('s', 'Bouldering', 1000, 2000)")
+            listOf("'Easy', NULL", "'Hard', NULL", "'Fell', 85", "NULL, NULL").forEachIndexed { at, how -> it.execSQL(
+                "INSERT INTO SessionSet (id, sessionId, groupId, position, exercise, reps, weightLb, completedAt, removed, grade, climbEffort, climbProgressPct) " +
+                    "VALUES ('$at', 's', 'g', $at, 'Bouldering', 1, 0, ${1100 + at}, 0, 'V4', $how)") }
+        }
+        helper.runMigrationsAndValidate("m13.db", 14, true, AppDatabase.MIGRATION_13_14).close()
+        val db = open("m13.db")
+        val sets = WorkoutRepository(db).stats.first().sessions.single().sets
+        assertEquals(listOf(Effort.Easy to null, Effort.Hard to null, Effort.Hard to 85, null to null), sets.map { it.climbEffort to it.climbProgressPct })
+        assertEquals(listOf(true, true, false, true), sets.map { it.sent })
+        db.close()
+    }
+
     /** Give it a copy of a real database: REAL_DB=/path/to/strength.db */
     @Test fun realDatabase() = runBlocking {
         val source = System.getenv("REAL_DB")?.let(::File)

@@ -52,7 +52,7 @@ object WatchProtocol {
     const val REPS = 70u
     const val USUAL_WARMUP = 90u  // seconds, or 0
     const val CLIMB = 100u  // 0 for a lift, 1 for a boulder, 2 for a rope, whose REPS are the rank of the grade and REPS_LEFT an index in Climbing.answers. 3 for yoga, whose REPS are minutes and REPS_LEFT an index in Yoga.answers
-    const val BEST = 80u  // to guess the reps left from: hundredths of a pound, or minus the reps if unweighted
+    const val BEST = 80u  // to guess the reps left from: hundredths of a pound, minus the reps if unweighted, or for a climb what guess_effort.c takes
 
     // Buffer sizes in watch/src/c/workout.h, less the terminating zero.
     private const val MAX_TEXT = 24
@@ -86,7 +86,7 @@ object WatchProtocol {
             out[WEIGHT + slot] = PebbleDictionaryItem.Int32(weight(set.weightLb))
             out[REPS + slot] = PebbleDictionaryItem.Int32(if (set.isClimb) set.gradeRank else set.reps)
             out[CLIMB + slot] = PebbleDictionaryItem.UInt8(if (set.isYoga) 3 else if (!set.isClimb) 0 else if (set.exercise == Climbing.BOULDERING) 1 else 2)
-            out[BEST + slot] = PebbleDictionaryItem.Int32(guessFrom(set, sets.orEmpty(), workout!!.history, workout.bodyLb))
+            out[BEST + slot] = PebbleDictionaryItem.Int32(guessFrom(set, sets.orEmpty(), workout!!.history, workout.bodyLb, workout.session.startedAt))
             out[REST_SEC + slot] = PebbleDictionaryItem.UInt16(workout.restTargetSec(set))
         }
         if (todo.isEmpty() && sets != null) {

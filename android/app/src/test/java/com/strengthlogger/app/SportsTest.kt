@@ -22,7 +22,7 @@ class SportsTest {
     private fun lift(daysAgo: Int, vararg names: String, id: String = "x") =
         PastSession(Session("$id$daysAgo", id, at(daysAgo, 18), at(daysAgo, 19), id), sets(*names).mapIndexed { i, set -> set.copy(completedAt = at(daysAgo, 18) + i, repsLeft = 1) })
     private fun climbed(daysAgo: Int, hard: Int, id: String = "b") = PastSession(Session("$id$daysAgo", id, at(daysAgo), at(daysAgo) + 3600, id),
-        List(hard) { SessionSet(groupId = "c", exercise = "Bouldering", reps = 0, weightLb = 0.0, grade = "V4", climbEffort = ClimbEffort.Hard, completedAt = at(daysAgo) + it) })
+        List(hard) { SessionSet(groupId = "c", exercise = "Bouldering", reps = 0, weightLb = 0.0, grade = "V4", climbEffort = Effort.Hard, completedAt = at(daysAgo) + it) })
 
     private val upper = template("Upper", "Bench Press", "Barbell Row")
     private val legs = template("Legs", "Leg Press", "Lying Leg Curl")
@@ -51,6 +51,14 @@ class SportsTest {
         assertFalse(ride(0, 20, km = 0.0).copy(indoor = true, commute = true).isCommute)
         assertFalse(ride(0, 20, km = 6.0, sport = "Run").isCommute)
         assertFalse(own(typed(0, 30, Effort.Easy)).single().isCommute)
+    }
+
+    @Test fun aBigDay() {
+        fun big(vararg rides: Activity) = Stats().isBigDay(today, rides.toList(), ExerciseLibrary.builtIn, zone = utc)
+        assertTrue(big(ride(0, 150, 900.0)))
+        assertFalse(big(ride(0, 60)))
+        assertFalse("that was yesterday", big(ride(1, 150, 900.0)))
+        assertTrue("two together", big(ride(0, 100), ride(0, 100)))
     }
 
     @Test fun loadOfEachSport() {

@@ -74,8 +74,9 @@ fun bestFor(set: SessionSet, today: List<SessionSet>, history: List<SessionSet>,
     return if (load > 0) best * set.weightLb / load else null
 }
 
-/** [bestFor] the way both apps guess from it, see shared/guess_reps_left.c. 0 if there is nothing to go by. */
-fun guessFrom(set: SessionSet, today: List<SessionSet>, history: List<SessionSet>, bodyLb: Double?): Int {
+/** [bestFor] the way both apps guess from it, see the folder shared. 0 if there is nothing to go by. */
+fun guessFrom(set: SessionSet, today: List<SessionSet>, history: List<SessionSet>, bodyLb: Double?, now: Long = System.currentTimeMillis() / 1000): Int {
+    if (set.isClimb) return (today + history).limit(set.exercise, now)
     val best = bestFor(set, today, history, bodyLb) ?: return 0
     return if (set.weightLb > 0) best.toHundredths() else -best.toInt()
 }
