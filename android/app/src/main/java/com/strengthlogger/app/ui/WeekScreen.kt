@@ -1,6 +1,7 @@
 package com.strengthlogger.app.ui
 
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.core.animateFloatAsState
@@ -34,7 +35,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -216,18 +216,13 @@ private fun WeekPicker(text: String, onEarlier: (() -> Unit)?, onLater: (() -> U
     arrow(Glyph.Later, "Week after", onLater)
 }
 
-/** Twelve times seven days in bars, up to today. Tap one to read it, and a figure to chart it instead. [onShow] turns the page to the one being read, and otherwise there is how well you kept to your goals. */
+/** Twelve times seven days in bars, up to today. Tap one to read it, and a figure to chart it instead. [onShow] turns the page to the one being read, if that is another. */
 @Composable
 private fun WeeklyStats(weeks: List<Week>, picked: Int, measure: Measure, onMeasure: (Measure) -> Unit, onPick: (Int) -> Unit, onConsistency: () -> Unit, onShow: (() -> Unit)?) {
     val week = weeks[picked]
     Column {
-        Row(Modifier.fillMaxWidth().padding(start = MARGIN, end = MARGIN, top = 16.dp).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
-            Note("Last $WEEKS weeks", Modifier.weight(1f))
-            Text(
-                if (onShow == null) "Consistency" else "Show ${if (picked == weeks.lastIndex) "last 7 days" else week.text()}", Modifier.clickable(role = Role.Button, onClick = onShow ?: onConsistency).padding(start = 16.dp, top = 12.dp, bottom = 12.dp),
-                style = type.bodyMedium.copy(textDecoration = TextDecoration.Underline),
-            )
-        }
+        // Of the bar being read. How far back the bars go is under them.
+        SectionLabel("Total, ${if (picked == weeks.lastIndex) "last 7 days" else week.text()}")
         Row(Modifier.fillMaxWidth().padding(horizontal = MARGIN).selectableGroup(), horizontalArrangement = Arrangement.SpaceBetween) {
             Measure.entries.forEach { m ->
                 val chosen = m == measure
@@ -245,6 +240,9 @@ private fun WeeklyStats(weeks: List<Week>, picked: Int, measure: Measure, onMeas
             weeks.map(measure.of), picked, onPick, measure.axis,
             weeks.first().start.format(shortDay), "Today", "${measure.label} by week",
         )
+        Spacer(Modifier.height(16.dp))
+        RuledAction("Consistency", onClick = onConsistency)
+        if (onShow != null) RuledAction("Show ${if (picked == weeks.lastIndex) "last 7 days" else week.text()}", above = false, onClick = onShow)
     }
 }
 
@@ -323,25 +321,18 @@ private fun Mark(kind: Kind, side: Dp) {
 @Composable
 private fun ActivityRow(activity: Activity, onCommute: (Activity, Boolean) -> Unit, onDelete: (Cardio) -> Unit) {
     val mine = activity.logged
+    val context = LocalContext.current
     DayRow(activity.date(), Modifier.opening(activity)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(activity.heading, Modifier.weight(1f), style = type.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            // Worded and underlined as Strava asks for.
-            if (mine == null) Text("View on Strava", Modifier.padding(start = 12.dp), style = type.bodySmall.copy(textDecoration = TextDecoration.Underline), color = colors.onSurfaceVariant)
-            else Box(Modifier.padding(start = 12.dp).tucked()) { ActionMenu("Options for ${activity.label}", "Delete" to { onDelete(mine) }) }
+            val commute = (if (activity.isCommute) "Not a commute" else "Mark as commute") to { onCommute(activity, !activity.isCommute) }
+            val canBe = activity.isCommute || activity.canBeCommute && (activity.ownCommute != null || activity.meters < COMMUTE_MAYBE && activity.movingSec < 3600)
+            val actions = listOfNotNull(if (mine == null) ON_STRAVA to { context.showOnStrava(activity) } else null, commute.takeIf { canBe }, mine?.let { "Delete" to { onDelete(it) } })
+            Box(Modifier.padding(start = 12.dp).tucked()) { ActionMenu("Options for ${activity.label}", *actions.toTypedArray(), bold = ON_STRAVA) }
         }
-        Row {
-            Column(Modifier.weight(1f)) {
-                activity.title?.let { Note(it) }
-                Note(activity.figures().joinToString("  ·  "))
-                mine?.error?.let { Note(it) }
-            }
-            if (activity.isCommute || activity.canBeCommute && (activity.ownCommute != null || activity.meters < COMMUTE_MAYBE && activity.movingSec < 3600)) Note(
-                if (activity.isCommute) "Not a commute" else "Mark as commute",
-                Modifier.reaching(13.dp).clickable(role = Role.Button) { onCommute(activity, !activity.isCommute) }.padding(start = 16.dp, top = 1.dp, bottom = 13.dp),
-                type.bodySmall.copy(textDecoration = TextDecoration.Underline),
-            )
-        }
+        activity.title?.let { Note(it) }
+        Note(activity.figures().joinToString("  ·  "))
+        mine?.error?.let { Note(it) }
     }
 }
 
@@ -350,22 +341,21 @@ private fun ActivityRow(activity: Activity, onCommute: (Activity, Boolean) -> Un
 internal fun Modifier.opening(activity: Activity): Modifier {
     val context = LocalContext.current
     if (activity.logged != null) return this
-    return clickable(onClickLabel = "View on Strava") {
-        try {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.strava.com/activities/${activity.id}")))
-        } catch (_: ActivityNotFoundException) {
-            // No browser and no Strava app.
-        }
+    return clickable(onClickLabel = ON_STRAVA) { context.showOnStrava(activity) }
+}
+
+/** Worded as Strava asks for, which also wants it bold, underlined or orange. */
+private const val ON_STRAVA = "View on Strava"
+
+private fun Context.showOnStrava(activity: Activity) {
+    try {
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.strava.com/activities/${activity.id}")))
+    } catch (_: ActivityNotFoundException) {
+        // No browser and no Strava app.
     }
 }
 
 private val Activity.heading get() = if (isCommute) "Commute" else label
-
-/** Can be tapped so far below what it takes up, where there is space anyway. */
-private fun Modifier.reaching(below: Dp) = layout { measurable, constraints ->
-    val all = measurable.measure(constraints)
-    layout(all.width, all.height - below.roundToPx()) { all.place(0, 0) }
-}
 
 /** A three dot button that takes up no more than its dots, so that it fits a line of text and ends where the line does. It can still be tapped all around them. */
 private fun Modifier.tucked() = layout { measurable, constraints ->

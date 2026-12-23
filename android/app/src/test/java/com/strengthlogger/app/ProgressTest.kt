@@ -63,6 +63,28 @@ class ProgressTest {
         assertEquals(Ready(0.0, 11), next("Pull-Up", 0, 10))
     }
 
+    @Test fun anEasySetDoesNotHideAHarderOne() {
+        assertEquals("the same weight to failure", 12, did(bench, s(45, 10, 4), s(45, 12, 0), s(45, 9, 0)).top(null)!!.reps)
+        assertNull(stats(workout(1, did(bench, s(45, 9, 4), s(45, 9, 0), s(45, 9, 0)))).ready(bench, emptyList(), now))
+        assertEquals("really easy", Ready(190.0, 8), stats(workout(1, did(bench, s(185, 8, 4), s(135, 8, 0)))).ready(bench, emptyList(), now))
+        assertEquals("not rated", 10, did(bench, s(45, 10, 4), s(45, 11)).top(null)!!.reps)
+    }
+
+    @Test fun aMachineOnlyGoesSoHeavy() {
+        val name = "Back Extension"
+        fun next(most: Double?, vararg sets: List<Number?>, planned: List<SessionSet> = emptyList()) =
+            Stats(listOf(workout(1, did(name, *sets), template = "t")), most = listOfNotNull(most?.let { name to it }).toMap()).ready(name, if (planned.isEmpty()) emptyList() else listOf(template(planned)), now)
+        assertEquals(Ready(410.0, 10), next(null, s(400, 10, 2)))
+        assertEquals("more reps", Ready(400.0, 11, maxedOut = true), next(400.0, s(400, 10, 2)))
+        assertEquals("not quite there", Ready(403.0, 10), next(403.0, s(400, 10, 2)))
+        assertEquals("it did go heavier", Ready(420.0, 11, maxedOut = true), next(400.0, s(420, 10, 2)))
+        assertEquals("one more than was done", 13, next(400.0, s(400, 12, 2), planned = plan(name, s(400, 10)))!!.reps)
+        val maxed = Stats(listOf(workout(1, did(name, s(400, 10, 0)))), most = mapOf(name to 400.0))
+        assertNull(maxed.suggestion(did(name, s(400, 10, 3)) + plan(name, s(400, 10))))
+        assertEquals("reps to beat", RecordTarget(400.0, 11, false), maxed.target(plan(name, s(400, 6))))
+        assertTrue("45-Degree Hip Extension" in ExerciseLibrary.closest(ExerciseLibrary.builtIn.first { it.name == name }, ExerciseLibrary.builtIn).map { it.name })
+    }
+
     @Test fun readyIsOfferedForTheTopSetOnly() {
         val ready = Ready(190.0, 8)
         val sets = plan(bench, s(135, 8), s(185, 8), s(155, 8))

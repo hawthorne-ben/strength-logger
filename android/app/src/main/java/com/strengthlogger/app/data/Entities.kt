@@ -133,6 +133,10 @@ data class OwnShares(@PrimaryKey val exercise: String, val shares: String) {
 @Entity
 data class OwnSide(@PrimaryKey val exercise: String, val eachSide: Boolean)
 
+/** The most weight there is for [exercise], like the whole stack of a machine. */
+@Entity
+data class OwnMost(@PrimaryKey val exercise: String, val weightLb: Double)
+
 /** How much of a sport you want in seven days, and how many days may go by without it. */
 @Entity
 data class SportGoal(

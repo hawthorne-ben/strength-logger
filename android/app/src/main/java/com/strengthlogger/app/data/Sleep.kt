@@ -3,6 +3,7 @@ package com.strengthlogger.app.data
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -45,9 +46,17 @@ private const val NO_DEBT = 10
 /** The severity from which it is [SleepLevel.Short]. */
 private const val SHORT = 1 / 3.0
 
-/** Nights to show, and how many of them it takes to say how steady they are. */
-const val SLEEP_SHOWN = 14
-const val STEADY_FROM = 7
+/** Nights to show and average, and with all of them: four whole weeks, so that every day of the week counts the same. */
+const val SLEEP_SHOWN = 7
+const val SLEEP_ALL = 28
+
+/** How many nights it takes to average a week, and to say more about four weeks than about the last one. */
+private const val AVERAGE_FROM = 5
+private const val ALL_FROM = 10
+
+/** What [SleepLog.tonight] goes by. Longer than what is shown, so that a late weekend hardly moves it. */
+private const val TONIGHT_DAYS = 14
+private const val TONIGHT_FROM = 7
 
 /** Pieces of sleep no further apart than this are one, in seconds. */
 private const val GAP = 3600L
@@ -156,6 +165,13 @@ private const val EARLIER_MOST = 30
 /** When to go to bed, as minutes after 6 PM: any time from [from] to [to]. [earlier] is how much of that is for debt. */
 data class Tonight(val from: Int, val to: Int, val earlier: Int, val bigDay: Boolean)
 
+/** An average night of the 7 days up to [to], times as minutes after 6 PM. Null with too few nights, and so is [change], from the week before. */
+data class SleepWeek(val from: LocalDate, val to: LocalDate, val minutes: Int?, val bed: Int?, val wake: Int?, val change: Int?)
+
+/** What it takes to call it a trend, in minutes. */
+private const val TREND_FROM = 20
+private const val DEBT_TREND_FROM = 60
+
 class SleepLog(all: List<SleepNight> = emptyList()) {
     val nights = all.sortedBy { it.day }
     private val byDay = all.associateBy { it.date }
@@ -165,8 +181,8 @@ class SleepLog(all: List<SleepNight> = emptyList()) {
     /** Those up to [day], without days that only had naps. */
     private fun before(day: LocalDate, days: Long) = (0 until days).mapNotNull { byDay[day.minusDays(it)] }.filter { it.minutes != null }
 
-    /** How many more nights it takes to know [bedtime] and [waking]. */
-    fun untilSteady(day: LocalDate) = maxOf(0, STEADY_FROM - before(day, SLEEP_SHOWN.toLong()).size)
+    /** How many more nights it takes to know the averages of [SLEEP_SHOWN] days. */
+    fun untilAverage(day: LocalDate) = maxOf(0, AVERAGE_FROM - before(day, SLEEP_SHOWN.toLong()).size)
 
     /** The night in the middle of the last 30 days, to 5 minutes. */
     fun usual(day: LocalDate): Int {
@@ -193,28 +209,59 @@ class SleepLog(all: List<SleepNight> = emptyList()) {
     fun average(from: LocalDate, to: LocalDate): Int? =
         nights.filter { it.date in from..to }.mapNotNull { it.minutes }.ifEmpty { null }?.average()?.roundToInt()
 
-    private fun steady(day: LocalDate, clock: (SleepNight) -> Int?): Steady? {
-        val all = before(day, SLEEP_SHOWN.toLong()).mapNotNull(clock)
-        if (all.size < STEADY_FROM) return null
+    private fun steady(day: LocalDate, days: Int, from: Int = if (days == SLEEP_ALL) ALL_FROM else AVERAGE_FROM, value: (SleepNight) -> Int?): Steady? {
+        val all = before(day, days.toLong()).mapNotNull(value)
+        if (all.size < from) return null
         val mean = all.average()
         return Steady(mean.roundToInt(), sqrt(all.sumOf { (it - mean) * (it - mean) } / (all.size - 1)).roundToInt())
     }
-    fun bedtime(day: LocalDate) = steady(day) { it.bedClock }
-    fun waking(day: LocalDate) = steady(day) { it.wakeClock }
+    fun usually(day: LocalDate, days: Int = SLEEP_SHOWN) = steady(day, days) { it.minutes }?.at
+    fun bedtime(day: LocalDate, days: Int = SLEEP_SHOWN) = steady(day, days) { it.bedClock }
+    fun waking(day: LocalDate, days: Int = SLEEP_SHOWN) = steady(day, days) { it.wakeClock }
+
+    /** The four weeks up to [day], the last one first. */
+    fun weeks(day: LocalDate): List<SleepWeek> = (0 until SLEEP_ALL step 7).map { ago ->
+        val to = day.minusDays(ago.toLong())
+        val minutes = usually(to)
+        SleepWeek(to.minusDays(6), to, minutes, bedtime(to)?.at, waking(to)?.at, minutes?.let { now -> usually(to.minusDays(7))?.let { now - it } })
+    }
 
     /**
      * Counted back from when you usually wake up, so that there is time for [ENOUGH] sleep and for being awake as long as
      * usual. After a [bigDay] it is only the early end: how much more sleep strain takes isn't known, so there is no
-     * number for it. Null until [waking] is known.
+     * number for it. Null without [TONIGHT_FROM] nights in [TONIGHT_DAYS].
      */
     fun tonight(day: LocalDate, bigDay: Boolean): Tonight? {
-        val wake = waking(day)?.at ?: return null
-        val awake = before(day, SLEEP_SHOWN.toLong()).mapNotNull { one -> one.wakeClock?.let { it - one.bedClock!! - one.minutes!! } }.sorted().let { it[it.size / 2] }.coerceIn(0, 60)
+        val wake = steady(day, TONIGHT_DAYS, TONIGHT_FROM) { it.wakeClock }?.at ?: return null
+        val awake = before(day, TONIGHT_DAYS.toLong()).mapNotNull { one -> one.wakeClock?.let { it - one.bedClock!! - one.minutes!! } }.sorted().let { it[it.size / 2] }.coerceIn(0, 60)
         val earlier = minOf(EARLIER_MOST, on(day)?.debt ?: 0).toFives()
         fun leaving(sleep: Int) = (wake - awake - sleep).toFives() - earlier
         val from = leaving(ENOUGH.last)
         return Tonight(from, if (bigDay) from else leaving(ENOUGH.first), earlier, bigDay)
     }
+
+    /**
+     * How the last 7 nights differ from the 21 before them, if that is more than the usual ups and downs: at least
+     * [TREND_FROM] minutes, and twice the standard error. It takes 5 nights of both.
+     */
+    fun trend(day: LocalDate, value: (SleepNight) -> Int?): Int? {
+        val now = before(day, 7).mapNotNull(value)
+        val then = before(day.minusDays(7), 21).mapNotNull(value)
+        if (now.size < 5 || then.size < 5) return null
+        fun error(all: List<Int>) = all.average().let { mean -> all.sumOf { (it - mean) * (it - mean) } / (all.size - 1) / all.size }
+        val by = now.average() - then.average()
+        return by.roundToInt().takeIf { abs(by) >= TREND_FROM && abs(by) >= 2 * sqrt(error(now) + error(then)) }
+    }
+
+    /** How much more debt there is than a week ago, if that is a lot. It takes 5 nights of both weeks. */
+    fun debtTrend(day: LocalDate): Int? {
+        if (listOf(day, day.minusDays(7)).any { before(it, 7).size < 5 }) return null
+        return ((on(day)?.debt ?: return null) - (on(day.minusDays(7))?.debt ?: return null)).takeIf { abs(it) >= DEBT_TREND_FROM }
+    }
+
+    /** From the first known night in the last four weeks, with null for those that aren't. */
+    fun course(day: LocalDate, value: (LocalDate) -> Int?): List<Pair<LocalDate, Int?>> =
+        (SLEEP_ALL - 1L downTo 0).map { day.minusDays(it) }.dropWhile { byDay[it]?.minutes == null }.map { it to value(it) }
 
     private fun Int.toFives() = (this / 5.0).roundToInt() * 5
 

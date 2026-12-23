@@ -90,12 +90,21 @@ class InsightsTest {
         assertNull(guess(set(165.0, 8, name = "Squat")))
     }
 
+    @Test fun laterSetsAreMoreTired() {
+        fun guess(next: SessionSet, last: SessionSet) = stats(listOf(set(200.0, 8, 1))).guessLeft(next, listOf(last, next))
+        val last = set(200.0, 10, 10).copy(repsLeft = 1)
+        assertEquals("11 were possible, now 9", listOf(1, 0), listOf(guess(set(200.0, 8), last), guess(set(200.0, 10), last)))
+        assertEquals("lighter doesn't give 22 more", listOf(4, 3), listOf(guess(set(130.0, 8), last), guess(set(130.0, 12), last)))
+        assertEquals("heavier as before", 1, guess(set(210.0, 8), last))
+        assertEquals("bodyweight", 2, guess(set(0.0, 15), set(0.0, 17, 10).copy(repsLeft = 2)))
+    }
+
     @Test fun repsLeftAreGuessedFromTodayFirst() {
         val next = set(165.0, 8)
         val history = listOf(set(165.0, 8, 1).copy(repsLeft = 2), set(225.0, 9, 2, name = "Squat"), set(0.0, 30, 3))
         assertEquals("165 x 10", 220.0, bestFor(next, emptyList(), history)!!, 0.001)
         val tired = set(165.0, 8, 10).copy(repsLeft = 0)
-        assertEquals("the last rated set today", 209.0, bestFor(next, listOf(set(165.0, 8, 9).copy(repsLeft = 3), tired), history)!!, 0.001)
+        assertEquals("the last rated set today, less what it took", 165 * (1 + 6.5 / 30), bestFor(next, listOf(set(165.0, 8, 9).copy(repsLeft = 3), tired), history)!!, 0.001)
         assertEquals("3+ says nothing", 220.0, bestFor(next, listOf(set(95.0, 8, 9).copy(repsLeft = MORE_REPS_LEFT)), history)!!, 0.001)
         assertEquals("unless unrated ones did better", 225 * 1.1, bestFor(next, listOf(set(225.0, 3, 9)), history)!!, 0.001)
         assertEquals("bodyweight goes by reps", 30.0, bestFor(set(0.0, 20), emptyList(), history)!!, 0.001)

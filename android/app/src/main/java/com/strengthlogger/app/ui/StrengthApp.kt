@@ -189,7 +189,14 @@ fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, 
                         "log" -> LogScreen(stats, nav, activities, { ride, commute -> write { repository.setCommute(ride.id, commute) } }) { write { repository.deleteCardio(it.id) } }
                         "goals" -> GoalsScreen(stats, exercises, goals, sports, nav)
                         "sport" -> Kind.valueOf(arg).let { sport -> SportScreen(sport, sports, nav, { write { repository.setSportGoal(sport, it) } }) { write { repository.setFtp(it) } } }
-                        "sleep" -> SleepScreen(sleep, nav, remember(stats, activities, exercises, sports.ftp) { stats.isBigDay(LocalDate.now(), activities, exercises, sports.ftp) })
+                        "sleep" -> {
+                            // What to start with, then the day it is about, if it was opened from an earlier week.
+                            val parts = arg.split('/')
+                            SleepScreen(
+                                sleep, nav, remember(stats, activities, exercises, sports.ftp) { stats.isBigDay(LocalDate.now(), activities, exercises, sports.ftp) },
+                                SleepLead.entries.find { it.name == parts[0] } ?: SleepLead.Debt, parts.getOrNull(1)?.let(LocalDate::parse),
+                            )
+                        }
                         "consistency" -> ConsistencyScreen(stats, exercises, goals, sports, activities, nav)
                         "load" -> LoadScreen(stats, activities, exercises, sports, nav)
                         "cardio" -> LogCardioScreen(Kind.entries.find { it.name == arg }, sports, connections.strava.connected, nav) { write { repository.addCardio(it) } }

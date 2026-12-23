@@ -26,6 +26,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -101,6 +102,14 @@ fun BoxButton(
     }
 }
 
+/** A line of its own for something to do: text at the end of another line doesn't look like it does anything. */
+@Composable
+fun RuledAction(text: String, above: Boolean = true, onClick: () -> Unit) {
+    if (above) Rule(Modifier.padding(horizontal = MARGIN))
+    ActionRow(text, onClick)
+    Rule(Modifier.padding(horizontal = MARGIN))
+}
+
 /** A full-width line of text that does something. */
 @Composable
 fun ActionRow(text: String, onClick: () -> Unit) {
@@ -114,23 +123,23 @@ fun SectionLabel(text: String) =
     Note(text, Modifier.padding(start = MARGIN, end = MARGIN, top = 28.dp, bottom = 8.dp))
 
 @Composable
-fun Menu(open: Boolean, onDismiss: () -> Unit, vararg actions: Pair<String, () -> Unit>) {
+fun Menu(open: Boolean, onDismiss: () -> Unit, vararg actions: Pair<String, () -> Unit>, bold: String? = null) {
     DropdownMenu(
         open, onDismiss, Modifier.heightIn(max = 360.dp), shape = BoxShape, containerColor = colors.surfaceContainer,
         tonalElevation = 0.dp, shadowElevation = 0.dp, border = androidx.compose.foundation.BorderStroke(1.dp, colors.outline),
     ) {
         actions.forEach { (label, action) ->
-            DropdownMenuItem(text = { Text(label, style = type.bodyLarge) }, onClick = { onDismiss(); action() })
+            DropdownMenuItem(text = { Text(label, style = type.bodyLarge, fontWeight = if (label == bold) FontWeight.Bold else null) }, onClick = { onDismiss(); action() })
         }
     }
 }
 
 @Composable
-fun ActionMenu(description: String, vararg actions: Pair<String, () -> Unit>) {
+fun ActionMenu(description: String, vararg actions: Pair<String, () -> Unit>, bold: String? = null) {
     var open by remember { mutableStateOf(false) }
     Box {
         GlyphButton(Glyph.More, description) { open = true }
-        Menu(open, { open = false }, *actions)
+        Menu(open, { open = false }, *actions, bold = bold)
     }
 }
 

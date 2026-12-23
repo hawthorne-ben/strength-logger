@@ -259,6 +259,75 @@ fun LoadChart(days: List<LoadDay>, lifting: LocalDate?) {
     }
 }
 
+/**
+ * One value a night, in minutes, or minutes after 6 PM if it is a [clock]. With [average], the nights are faint dots and
+ * the line is the average of 7 days. [enough] is shaded. Tap or drag sideways to read a night; it shows the latest otherwise.
+ */
+@Composable
+fun SleepChart(name: String, days: List<Pair<LocalDate, Int?>>, say: (Int) -> String, average: Boolean, clock: Boolean, enough: IntRange?) {
+    var picked by remember(days) { mutableStateOf<Int?>(null) }
+    val measurer = rememberTextMeasurer()
+    val line = colors.primary
+    val grid = colors.outlineVariant
+    val ink = colors.onSurfaceVariant
+    val faint = colors.outline
+    val shade = colors.outlineVariant.copy(alpha = 0.5f)
+    val surface = colors.surface
+    val label = type.labelSmall.copy(color = ink)
+    val known = days.indices.filter { days[it].second != null }
+    val values = known.map { days[it].second!! }
+    val step = listOf(30, 60, 120, 240, 480).let { all -> all.firstOrNull { it * 4 >= values.max() - values.min() } ?: all.last() }
+    val low = values.min().floorDiv(step) * step
+    val high = maxOf(-(-values.max()).floorDiv(step) * step, low + step)
+    val labels = (low..high step step).toList()
+    fun axis(v: Int) = if (clock) say(v).replace(":00", "") else if (v == 0) "0h" else say(v)
+    val margin = with(LocalDensity.current) { labels.maxOf { measurer.measure(axis(it), label).size.width } + 8.dp.toPx() }
+    val course = if (!average) known.map { it to days[it].second!!.toDouble() } else known.mapNotNull { i ->
+        (maxOf(0, i - 6)..i).mapNotNull { days[it].second }.takeIf { it.size >= 3 }?.let { i to it.average() }
+    }
+    val at = picked ?: known.last()
+
+    Column(Modifier.padding(horizontal = MARGIN)) {
+        Text(
+            listOfNotNull("${days[at].first.format(chartDay)}: ${days[at].second!!.let(say)}", course.find { it.first == at }?.takeIf { average }?.let { "7-day average ${say(it.second.roundToInt())}" }).joinToString("  ·  "),
+            style = type.bodyMedium,
+        )
+        Canvas(
+            Modifier.fillMaxWidth().height(160.dp).padding(top = 8.dp)
+                .semantics { contentDescription = "$name, from ${say(values.first())} to ${say(values.last())}" }
+                .pointerInput(days, margin) {
+                    pickByTouch { x -> picked = known.minByOrNull { abs(it - ((x - margin) / (size.width - margin) * days.size - 0.5f)) } }
+                },
+        ) {
+            val top = 8.dp.toPx()
+            val bottom = size.height - 24.dp.toPx()
+            val slot = (size.width - margin) / days.size
+            fun x(i: Int) = margin + slot * (i + 0.5f)
+            fun y(v: Double) = bottom - ((v - low) / (high - low)).toFloat() * (bottom - top)
+            if (enough != null) {
+                val (from, to) = y(minOf(enough.last, high).toDouble()) to y(maxOf(enough.first, low).toDouble())
+                if (to > from) drawRect(shade, Offset(margin, from), Size(size.width - margin, to - from))
+            }
+            labels.forEach { v ->
+                drawLine(grid, Offset(margin, y(v.toDouble())), Offset(size.width, y(v.toDouble())), 1.dp.toPx())
+                val text = measurer.measure(axis(v), label)
+                drawText(text, topLeft = Offset(margin - text.size.width - 8.dp.toPx(), y(v.toDouble()) - text.size.height / 2))
+            }
+            val start = measurer.measure(days.first().first.format(chartDay), label)
+            drawText(start, topLeft = Offset(margin, size.height - start.size.height))
+            val end = measurer.measure(days.last().first.format(chartDay), label)
+            drawText(end, topLeft = Offset(size.width - end.size.width, size.height - end.size.height))
+            if (average) known.forEach { drawCircle(faint, 2.5.dp.toPx(), Offset(x(it), y(days[it].second!!.toDouble()))) }
+            val path = Path()
+            course.forEachIndexed { n, (i, v) -> if (n == 0) path.moveTo(x(i), y(v)) else path.lineTo(x(i), y(v)) }
+            drawPath(path, line, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            val dot = Offset(x(at), y(days[at].second!!.toDouble()))
+            drawCircle(surface, 5.dp.toPx(), dot)
+            drawCircle(line, 3.dp.toPx(), dot)
+        }
+    }
+}
+
 private val chartDay = DateTimeFormatter.ofPattern("MMM d")
 
 /** A round step (1, 2 or 5 times a power of ten) that gives two to five grid lines. */

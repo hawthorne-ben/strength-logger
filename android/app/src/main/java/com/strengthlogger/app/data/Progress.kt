@@ -23,9 +23,19 @@ fun SessionSet.strength(bodyLb: Double?, countLeft: Boolean = true): Double {
     return if (load > 0) load * (1 + total / 30.0) else total.toDouble()
 }
 
+/**
+ * Leaves out sets with 3+ left if another was at least as heavy and rated closer to failure. 8 reps with 3+ left would
+ * otherwise beat 10 to failure at the same weight, which says more.
+ */
+fun List<SessionSet>.telling(bodyLb: Double?): List<SessionSet> {
+    val sets = working()
+    val rated = sets.filter { it.repsLeft != null && it.repsLeft <= MAX_REPS_LEFT }
+    return sets.filter { one -> (one.repsLeft ?: 0) <= MAX_REPS_LEFT || rated.none { it.load(bodyLb) >= one.load(bodyLb) } }
+}
+
 /** The set that says the most about a workout. In a pyramid, the others are there to lead up to it. */
 fun List<SessionSet>.top(bodyLb: Double?, countLeft: Boolean = true): SessionSet? =
-    working().maxByOrNull { it.strength(bodyLb, countLeft) }
+    (if (countLeft) telling(bodyLb) else working()).maxByOrNull { it.strength(bodyLb, countLeft) }
 
 private fun step(lb: Double, set: SessionSet) = (if (lb < 50) 2.5 else 5.0) * if (ExerciseLibrary.isPair(set.exercise, set.eachSide)) 2 else 1
 
@@ -36,8 +46,8 @@ private fun heavier(lb: Double, set: SessionSet) = step(lb, set).let { lb + maxO
 
 // ---- Ready for more ----
 
-/** What to do next time for the top set. [setId] is the one in the template, if the workout came from one. */
-data class Ready(val weightLb: Double, val reps: Int, val template: Template? = null, val setId: String? = null)
+/** What to do next time for the top set. [setId] is the one in the template, if the workout came from one. [maxedOut] is when only reps can go up. */
+data class Ready(val weightLb: Double, val reps: Int, val template: Template? = null, val setId: String? = null, val maxedOut: Boolean = false)
 
 /**
  * Whether the top set of the last workout went well enough to add weight: the planned reps with two
@@ -60,7 +70,11 @@ fun Stats.ready(exercise: String, templates: List<TemplateWithSets>, now: Long =
     return when {
         ExerciseLibrary.isAssisted(exercise) && lb > 0 -> Ready(maxOf(0.0, lb - step(lb, top)), bar.reps, template?.template, planned?.id)
         lb == 0.0 -> Ready(0.0, top.reps + 1, template?.template, planned?.id)
-        else -> Ready(heavier(lb, top), bar.reps, template?.template, planned?.id)
+        else -> {
+            val next = most(exercise).let { most -> if (most == null) heavier(lb, top) else minOf(heavier(lb, top), most) }
+            if (next > lb) Ready(next, bar.reps, template?.template, planned?.id)
+            else Ready(lb, maxOf(bar.reps, top.reps) + 1, template?.template, planned?.id, maxedOut = true)
+        }
     }
 }
 
@@ -94,7 +108,8 @@ fun Stats.suggestion(group: List<SessionSet>): Suggestion? {
     val same = before.sets.working().find { it.weightLb == last.weightLb && it.reps == last.reps && it.repsLeft != null } ?: return null
     val then = previous(next, group) ?: return null
     if (last.repsLeft - same.repsLeft!! < 2 || next.weightLb < last.weightLb || next.weightLb <= 0 || next.weightLb > then.weightLb) return null
-    return Suggestion(next.id, heavier(next.weightLb, next), next.reps, lighter = false)
+    val lb = most(next.exercise).let { most -> if (most == null) heavier(next.weightLb, next) else minOf(heavier(next.weightLb, next), most) }
+    return if (lb > next.weightLb) Suggestion(next.id, lb, next.reps, lighter = false) else null
 }
 
 // ---- Standing still ----
@@ -211,7 +226,7 @@ fun Stats.course(exercise: String): Course? {
     return Course(gauge, same.map { (day, top) ->
         val lb = day.bodyLb
         val set = when (gauge) {
-            Gauge.OneRepMax -> day.sets.working().maxBy { it.estimatedMax(lb) }
+            Gauge.OneRepMax -> day.sets.telling(lb).maxBy { it.estimatedMax(lb) }
             Gauge.LongSets -> top
             Gauge.Reps -> day.sets.working().maxBy { it.reps }
         }

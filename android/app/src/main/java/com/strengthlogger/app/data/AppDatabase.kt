@@ -18,16 +18,21 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Database(
-    entities = [Template::class, TemplateSet::class, Session::class, SessionSet::class, CustomExercise::class, StravaUpload::class, Bodyweight::class, MuscleGoal::class, OwnShares::class, OwnSide::class,
+    entities = [Template::class, TemplateSet::class, Session::class, SessionSet::class, CustomExercise::class, StravaUpload::class, Bodyweight::class, MuscleGoal::class, OwnShares::class, OwnSide::class, OwnMost::class,
         SportGoal::class, Cardio::class, OwnCommute::class, Setting::class, SleepNight::class],
-    version = 14,
+    version = 15,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): WorkoutDao
 
     companion object {
         fun builder(context: Context, name: String) = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
+
+        /** Machines that don't go any heavier. */
+        val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) = db.execSQL("CREATE TABLE OwnMost (exercise TEXT NOT NULL, weightLb REAL NOT NULL, PRIMARY KEY(exercise))")
+        }
 
         /** How hard a climb was no longer says whether it was a send. A fall was a real try. */
         val MIGRATION_13_14 = object : Migration(13, 14) {
@@ -312,6 +317,11 @@ interface WorkoutDao {
 
     @Upsert suspend fun upsert(side: OwnSide)
 
+    @Query("SELECT * FROM OwnMost") fun ownMost(): Flow<List<OwnMost>>
+    @Query("SELECT * FROM OwnMost") suspend fun ownMostNow(): List<OwnMost>
+    @Upsert suspend fun upsert(most: OwnMost)
+    @Query("DELETE FROM OwnMost WHERE exercise = :exercise") suspend fun clearMost(exercise: String)
+
     @Query("UPDATE SessionSet SET eachSide = :eachSide WHERE exercise = :exercise")
     suspend fun setSessionSides(exercise: String, eachSide: Boolean)
 
@@ -435,6 +445,7 @@ interface WorkoutDao {
     @Query("SELECT * FROM OwnShares") suspend fun allShares(): List<OwnShares>
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertNew(shares: OwnShares): Long
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertNew(side: OwnSide): Long
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertNew(most: OwnMost): Long
 
     @Query("SELECT * FROM SportGoal") suspend fun allSportGoals(): List<SportGoal>
     @Query("SELECT * FROM Cardio") suspend fun allCardio(): List<Cardio>

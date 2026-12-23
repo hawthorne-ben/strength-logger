@@ -1,5 +1,7 @@
 package com.strengthlogger.app.data
 
+import kotlin.math.abs
+
 /**
  * [muscle] is where it is listed. [shares] is how much of a set counts for each muscle, from a
  * quarter to 1. [similarTo] is the built-in exercise it counts as when looking for a replacement,
@@ -185,6 +187,12 @@ object ExerciseLibrary {
         val family = families.find { exercise.similarTo in it } ?: return emptyList()
         return all.filter { it.name != exercise.name && it.similarTo in family }
             .sortedWith(compareBy({ equipment(it.name) == equipment(exercise.name) }, { family.indexOf(it.similarTo) }))
+    }
+
+    /** The three most like [exercise], for when it can't get any heavier. */
+    fun closest(exercise: Exercise, all: List<Exercise>): List<Exercise> {
+        val family = families.find { exercise.similarTo in it } ?: return emptyList()
+        return similar(exercise, all).sortedBy { abs(family.indexOf(it.similarTo) - family.indexOf(exercise.similarTo)) }.take(3)
     }
 
     /** Whether one could take the place of the other, or they are the same. */

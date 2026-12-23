@@ -2,7 +2,7 @@ package com.strengthlogger.app.data
 
 import java.time.LocalDate
 import java.time.ZoneId
-import kotlin.math.sqrt
+import kotlin.math.pow
 
 /*
  * How much everything together took out of you, in one unit: 100 is about the most you would do in a
@@ -20,17 +20,37 @@ private val SIZES = mapOf(
 private const val SMALL = 2.0
 
 /**
- * For one hard set, by how much muscle it works: 5.9 for a leg press, 2.4 for a bench press, 1.2 for a tibialis
- * raise. It is the root of the size, as twice the muscle takes more out of you but not twice as much.
+ * For one hard set: 7 for a leg press, 3.1 for a bench press, 2 for a triceps pushdown, 1.4 for a tibialis raise. More
+ * muscle takes more out of you, but twice as much not twice as much. On top of that comes how many muscles share the
+ * work, as those lifts are also the ones with the most weight, and the most to hold steady.
  */
-internal fun Exercise?.loadPerSet(): Double =
-    sqrt(this?.shares?.entries?.sumOf { (muscle, share) -> share * (SIZES[muscle] ?: SMALL) }?.takeIf { it > 0 } ?: SMALL)
+internal fun Exercise?.loadPerSet(): Double {
+    val shares = this?.shares.orEmpty().filterValues { it > 0 }.ifEmpty { mapOf((this?.muscle ?: "Other") to 1.0) }
+    val size = shares.entries.sumOf { (muscle, share) -> share * (SIZES[muscle] ?: SMALL) }
+    val muscles = shares.entries.sumOf { (muscle, share) -> if (muscle == "Full body") 3 * share else share }.coerceAtLeast(1.0)
+    return 1.25 * size.pow(0.35) * (1 + 0.35 * (muscles - 1))
+}
+
+/**
+ * What every set comes to in hard sets. Closer to failure takes more out of you. One that was too easy to count for a
+ * muscle still counts up to a half here, by its weight next to the heaviest of that exercise in the workout.
+ */
+private fun PastSession.liftLoad(exercises: Map<String, Exercise>): Double {
+    val hard = hardSets.mapTo(HashSet()) { it.id }
+    return sets.working().groupBy { it.exercise }.entries.sumOf { (name, sets) ->
+        val heaviest = sets.maxOf { it.load(bodyLb) }
+        exercises[name.lowercase()].loadPerSet() * sets.sumOf { set ->
+            if (set.id !in hard) 0.5 * if (heaviest > 0) set.load(bodyLb) / heaviest else 1.0
+            else when (set.repsLeft) { 0, 1 -> 1.1; 3 -> 0.9; else -> 1.0 }
+        }
+    }
+}
 
 private fun SessionSet.climbLoad(): Double {
     val (easy, moderate, hard) = when (exercise) {
-        Climbing.BOULDERING -> Triple(1.0, 2.5, 4.0)
-        Climbing.TOP_ROPE -> Triple(2.0, 4.0, 6.5)
-        else -> Triple(2.0, 4.5, 7.5)
+        Climbing.BOULDERING -> Triple(1.5, 3.0, 5.0)
+        Climbing.TOP_ROPE -> Triple(3.0, 6.0, 10.0)
+        else -> Triple(3.5, 7.0, 11.5)
     }
     return climbed * when (climbEffort) { Effort.Easy -> easy; Effort.Moderate -> moderate; else -> hard }
 }
@@ -39,7 +59,7 @@ fun PastSession.load(exercises: Map<String, Exercise>): Double = loadByKind(exer
 
 /** Without what there was none of. */
 fun PastSession.loadByKind(exercises: Map<String, Exercise>): Map<Kind, Double> = mapOf(
-    Kind.Lift to hardSets.lifting().sumOf { exercises[it.exercise.lowercase()].loadPerSet() },
+    Kind.Lift to liftLoad(exercises),
     Kind.Climb to sets.climbing().filter { it.done }.sumOf { it.climbLoad() },
     Kind.Yoga to sets.yoga().filter { it.done }.sumOf { it.reps * yogaLoad(it.effort) },
 ).filterValues { it > 0 }
@@ -60,7 +80,7 @@ fun Activity.load(ftp: Int? = null): Double {
         Kind.Run -> by(0.9, 1.1, 1.3) + up
         Kind.Hike, Kind.Walk -> if (logged != null) by(0.25, 0.4, 0.6) else 0.25 * min + up
         Kind.Lift -> 0.65 * min
-        Kind.Climb -> 0.4 * min
+        Kind.Climb -> 0.25 * min  // most of it is rest
         Kind.Yoga -> yogaLoad(logged?.effort) * min
         Kind.Other -> 0.3 * min
     }

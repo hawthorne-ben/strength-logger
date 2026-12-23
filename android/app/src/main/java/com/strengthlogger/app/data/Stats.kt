@@ -90,7 +90,11 @@ fun SessionSet.beats(before: List<SessionSet>, bodyLb: Double?): Boolean {
 }
 
 /** Everything worked out from finished workouts, newest first. */
-class Stats(sessions: List<PastSession> = emptyList(), val body: BodyweightLog = BodyweightLog()) {
+class Stats(
+    sessions: List<PastSession> = emptyList(), val body: BodyweightLog = BodyweightLog(),
+    /** See [OwnMost]. */
+    private val most: Map<String, Double> = emptyMap(),
+) {
     val sessions: List<PastSession> = sessions.withBests()
 
     private val byExercise: Map<String, List<ExerciseDay>> = buildMap<String, MutableList<ExerciseDay>> {
@@ -104,6 +108,9 @@ class Stats(sessions: List<PastSession> = emptyList(), val body: BodyweightLog =
     val exercises: Set<String> get() = byExercise.keys
 
     fun days(exercise: String): List<ExerciseDay> = byExercise[exercise].orEmpty()
+
+    /** The most weight there is for [exercise], if you said so. More than that was lifted if it turned out to go heavier. */
+    fun most(exercise: String): Double? = most[exercise]?.let { lb -> maxOf(lb, days(exercise).flatMap { it.sets.working() }.maxOfOrNull { it.weightLb } ?: 0.0) }
 
     /** What was done the last time, for filling in and comparing. */
     fun last(exercise: String): List<SessionSet> = days(exercise).firstOrNull()?.sets.orEmpty()

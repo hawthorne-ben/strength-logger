@@ -48,15 +48,23 @@ fun Stats.target(group: List<SessionSet>): RecordTarget? {
     }
     val reps = minOf(planned.reps, 12)
     val lb = toBeat / perRepMax(reps) - (load - planned.weightLb)
-    return RecordTarget((floor(lb / step(lb)) + 1) * step(lb), reps, false)
+    val heavier = (floor(lb / step(lb)) + 1) * step(lb)
+    if (heavier <= (most(exercise) ?: heavier)) return RecordTarget(heavier, reps, false)
+    // It doesn't go that heavy, so only reps are left.
+    return (1..12).firstOrNull { load * perRepMax(it) > toBeat }?.let { RecordTarget(planned.weightLb, it, false) }
 }
+
+/** Fitted to a week and a half of rated sets, where repeating a weight mostly gave one to three reps less. */
+private const val TIRED = 1.5
+private const val LIGHTER = 0.25
 
 /**
  * What to judge [set] against when guessing how many reps were left in it: the estimated max, or
  * the most reps if unweighted. Null if there is nothing to go by.
  *
- * The last set today that was rated says the most, as it knows how tired you are. Before that it
- * is the best of [history].
+ * The last set today that was rated says the most, as it knows how tired you are, and the next is a little more tired
+ * than that: [TIRED] reps. Going lighter after it gives far fewer reps than the estimate promises, so only [LIGHTER]
+ * of those count. Before that it is the best of [history].
  *
  * The watch only knows the weight added, so for a weighted pull-up the max is scaled down to that.
  */
@@ -68,9 +76,14 @@ fun bestFor(set: SessionSet, today: List<SessionSet>, history: List<SessionSet>,
 
     val done = today.alike()
     val rated = done.filter { it.repsLeft != null && it.repsLeft <= MAX_REPS_LEFT && (!weighted || it.most() <= 12) }
-    val best = rated.maxByOrNull { it.completedAt!! }?.worth() ?: (done + history.alike()).maxOfOrNull { it.worth() }
-    if (best == null || !weighted) return best
+    val last = rated.maxByOrNull { it.completedAt!! }
+    if (last != null && !weighted) return maxOf(1.0, last.most() - TIRED)
     val load = set.load(bodyLb)
+    val best = if (last != null && load > 0 && load <= last.load(bodyLb)) {
+        val possible = 30 * (last.worth() / load - 1)
+        load * (1 + (last.most() + LIGHTER * (possible - last.most()) - TIRED) / 30)
+    } else last?.worth() ?: (done + history.alike()).maxOfOrNull { it.worth() }
+    if (best == null || !weighted) return best
     return if (load > 0) best * set.weightLb / load else null
 }
 

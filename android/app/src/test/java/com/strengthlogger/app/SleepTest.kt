@@ -156,19 +156,51 @@ class SleepTest {
     @Test fun howRegular() {
         val regular = SleepLog(List(7) { night(it, 460, bed = if (it % 2 == 0) -0.75 else -0.25) })
         assertEquals(Steady(330 - 2, 16), regular.bedtime(today))
-        assertNull(SleepLog(List(6) { night(it, 460) }).bedtime(today))
+        assertNull(SleepLog(List(4) { night(it, 460) }).bedtime(today))
+        assertEquals(1, SleepLog(List(4) { night(it, 460) }).untilAverage(today))
         assertTrue(regular.bedtime(today)!!.isSteady)
         // In minutes after midnight.
         fun beds(vararg at: Int) = SleepLog(at.mapIndexed { i, it -> night(i, 460, bed = it / 60.0) }).bedtime(today)!!
-        val week = beds(-60, 40, -20, 0, -50, 30, 10, 150)
-        assertEquals(Triple(66, false, true), Triple(week.give, week.isSteady, week.isIrregular))
+        val week = beds(-60, 40, -20, 0, -50, 30, 150)
+        assertEquals(Triple(71, false, true), Triple(week.give, week.isSteady, week.isIrregular))
         val rest = beds(-60, 40, -20, 0, -50, 30, 10)
         assertEquals("without the late one, still to aim for", Triple(38, false, false), Triple(rest.give, rest.isSteady, rest.isIrregular))
         assertEquals(460, regular.average(today.minusDays(6), today))
         assertNull(regular.average(today.minusDays(60), today.minusDays(50)))
     }
 
+    @Test fun fourWeeks() {
+        // Longer every week further back, and to bed earlier.
+        val log = SleepLog(List(28) { night(it, 420 + it / 7 * 10, bed = -it / 7 * 0.5) })
+        val weeks = log.weeks(today)
+        assertEquals(listOf(420, 430, 440, 450), weeks.map { it.minutes })
+        assertEquals("the first has none before it", listOf(-10, -10, -10, null), weeks.map { it.change })
+        assertEquals(listOf(360, 330, 300, 270), weeks.map { it.bed })
+        assertEquals(today.minusDays(6) to today, weeks[0].let { it.from to it.to })
+        assertEquals(today.minusDays(27), weeks.last().from)
+        assertEquals("only the last 7 days, or all of them", 420 to 435, log.usually(today) to log.usually(today, SLEEP_ALL))
+        val few = SleepLog(List(9) { night(it, 460) })
+        assertNull("two nights don't make a week", few.weeks(today)[1].minutes)
+        assertNull(few.weeks(today)[0].change)
+        assertNull("nor nine four weeks", few.usually(today, SLEEP_ALL))
+        assertEquals(460, SleepLog(List(10) { night(it, 460) }).usually(today, SLEEP_ALL))
+    }
+
     /** Said of a workout only if it could explain something. */
+    @Test fun trendsAreMoreThanUpsAndDowns() {
+        fun by(vararg minutes: Int) = SleepLog(minutes.mapIndexed { i, m -> night(i, m) }).trend(today) { it.minutes }
+        val usual = listOf(450, 460, 440, 455, 445, 450, 450).toIntArray()
+        assertEquals(-40, by(410, 420, 400, 415, 405, 410, 410, *usual))
+        assertNull("too little", by(435, 445, 425, 440, 430, 435, 435, *usual))
+        assertNull("all over the place", by(300, 520, 330, 540, 310, 500, 370, *usual))
+        assertNull("too few nights", by(410, 420, 400, 415, 405, 410, 410, 450, 450))
+        fun debt(vararg minutes: Int) = SleepLog(minutes.mapIndexed { i, m -> night(i, m) }).debtTrend(today)
+        assertTrue(debt(*IntArray(7) { 400 }, *usual)!! > 60)
+        assertTrue(debt(*usual, *IntArray(7) { 400 })!! < -60)
+        assertNull(debt(*usual, *usual))
+        assertEquals("from the first night on", 9, SleepLog(listOf(night(8, 450), night(0, 460))).course(today) { 1 }.size)
+    }
+
     @Test fun workoutsOnlySayItWhenItWasShort() {
         assertNull(SleepState(458, 0, 460, 0).line())
         assertNull("mild", SleepState(380, 0, 460, 0).line())

@@ -71,11 +71,21 @@ class SportsTest {
         assertEquals(52.5, ride(0, 45, 100.0, sport = "Run").load(), 0.1)
         assertArrayEquals(doubleArrayOf(22.5, 31.5, 42.75), Effort.entries.map { own(typed(0, 45, it)).single().load() }.toDoubleArray(), 0.001)
         val known = ExerciseLibrary.builtIn.associateBy { it.name.lowercase() }
-        fun set(name: String) = lift(1, name).load(known) / 3
-        for ((name, load) in listOf("Leg Press" to 5.9, "Back Squat" to 5.7, "Deadlift" to 5.4, "Leg Extension" to 4.4, "Back Extension" to 3.7,
-            "Lying Leg Curl" to 2.9, "Seated Cable Row" to 2.9, "Lat Pulldown" to 2.7, "Bench Press" to 2.4, "Barbell Curl" to 1.7, "Tibialis Raise" to 1.2,
-            "Something Else" to 1.4)) assertEquals(name, load, set(name), 0.06)
-        assertEquals(20.0, climbed(1, 5).load(known), 0.0)
+        fun set(name: String) = known[name.lowercase()].loadPerSet()
+        for ((name, load) in listOf("Deadlift" to 8.3, "Leg Press" to 7.0, "Back Squat" to 6.4, "Back Extension" to 4.2, "Seated Cable Row" to 4.1, "Lat Pulldown" to 3.6,
+            "Leg Extension" to 3.5, "Bench Press" to 3.1, "Lying Leg Curl" to 2.6, "Triceps Pushdown" to 2.0, "Barbell Curl" to 1.8, "Tibialis Raise" to 1.4,
+            "Burpee" to 7.0, "Something Else" to 1.6)) assertEquals(name, load, set(name), 0.06)
+        assertEquals(25.0, climbed(1, 5).load(known), 0.0)
+        assertEquals("from Strava", 15.0, ride(0, 60, sport = "RockClimbing").load(), 0.0)
+    }
+
+    @Test fun closerToFailureIsMoreStrain() {
+        val known = ExerciseLibrary.builtIn.associateBy { it.name.lowercase() }
+        fun load(exercise: String, vararg sets: Pair<Int, Int?>) = PastSession(Session("s", "s", at(0), at(0) + 3600), sets.mapIndexed { i, (lb, left) ->
+            SessionSet(groupId = "g", exercise = exercise, reps = 8, weightLb = lb.toDouble(), completedAt = at(0) + i, repsLeft = left) }).load(known) / known[exercise.lowercase()].loadPerSet()
+        assertEquals(listOf(1.1, 1.1, 1.0, 0.9, 0.5, 1.0), listOf(0, 1, 2, 3, 4, null).map { load("Bench Press", 200 to it) }.map { Math.round(it * 100) / 100.0 })
+        assertEquals("a warm-up is a little", 0.125 + 0.25 + 1, load("Bench Press", 50 to 4, 100 to 4, 200 to 2), 1e-9)
+        assertEquals("without any weight", 0.5 + 1.1, load("Push-Up", 0 to 4, 0 to 0), 1e-9)
     }
 
     @Test fun whatTiresTheLegs() {

@@ -11,10 +11,10 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.strengthlogger.app.Writer
 import com.strengthlogger.app.data.*
@@ -55,7 +55,7 @@ fun ExerciseList(
                             m,
                             Modifier.selectable(on, role = Role.Tab) { muscle = if (on) null else m }
                                 .padding(horizontal = 10.dp, vertical = 14.dp),
-                            style = type.bodyMedium.copy(textDecoration = if (on) TextDecoration.Underline else null),
+                            style = type.bodyMedium.copy(fontWeight = if (on) FontWeight.Medium else null),
                             color = if (on) colors.onSurface else colors.onSurfaceVariant,
                         )
                     }
@@ -127,6 +127,7 @@ fun ExerciseDetail(
     val climb = name in Climbing.exercises
     val working = days.flatMap { it.sets.working() }
     val bodyLb = stats.body.latest?.weightLb
+    val telling = days.flatMap { it.sets.telling(bodyLb) }
     val share = ExerciseLibrary.bodyShare(name)
     val weighted = working.any { it.load(bodyLb) > 0 }
     val ready = remember(stats, templates) { stats.ready(name, templates) }
@@ -136,7 +137,15 @@ fun ExerciseDetail(
     val points = course?.points.orEmpty().map { (at, set, value) ->
         ProgressPoint(at, value, listOfNotNull(setText(set), leftText(set)).joinToString(", "))
     }
-    Page(name, nav::back) {
+    // The most there is on a machine, which it can't know by itself.
+    val most = stats.most(name)
+    val heaviest = days.firstOrNull()?.sets?.top(bodyLb)?.weightLb ?: 0.0
+    val limit = when {
+        most != null -> "It goes heavier than ${WatchProtocol.formatWeight(most)} lb" to { write { repository.setMost(name, null) } }
+        ready != null && heaviest > 0 && !ExerciseLibrary.isAssisted(name) -> "It doesn't go heavier than ${WatchProtocol.formatWeight(heaviest)} lb" to { write { repository.setMost(name, heaviest) } }
+        else -> null
+    }
+    Page(name, nav::back, action = { if (limit != null) ActionMenu("Options for $name", limit) }) {
         if (climb && days.isNotEmpty()) {
             item { ClimbProgress(name, stats) }
         } else if (name == Yoga.NAME) {
@@ -157,7 +166,7 @@ fun ExerciseDetail(
                     BigFigure("${best.reps}", if (best.weightLb > 0) "$reps with ${WatchProtocol.formatWeight(best.weightLb)} lb, best set" else "$reps, best set")
                 } else if (weighted) {
                     val heaviest = working.maxWith(compareBy({ it.load(bodyLb) }, { it.reps }))
-                    val top = working.maxBy { it.estimatedMax(bodyLb) }
+                    val top = telling.maxBy { it.estimatedMax(bodyLb) }
                     BigFigure("${top.estimatedMax(bodyLb).toInt()}", "lb, estimated one-rep max")
                     if (share > 0 && bodyLb != null) {
                         val part = if (share == 1.0) "your body weight" else "${(share * 100).toInt()}% of your body weight"
@@ -180,10 +189,20 @@ fun ExerciseDetail(
             if (ready != null || plateau != null) {
                 item {
                     NextStep(
-                        ready, plateau, remember(stats, exercises) { stats.alternatives(name, exercises) },
+                        ready, plateau, remember(stats, exercises, ready) {
+                            if (ready?.maxedOut == true) exercises.find { it.name == name }?.let { ExerciseLibrary.closest(it, exercises) }.orEmpty() else stats.alternatives(name, exercises)
+                        },
                         onUse = { r -> write { repository.setTemplateNumbers(r.setId!!, r.weightLb, r.reps) } },
                         onOpen = { nav.open("exercise", it) },
                     )
+                }
+            }
+            if (most != null) {
+                item {
+                    Spacer(Modifier.height(12.dp))
+                    LineItem("Heaviest it goes") {
+                        Text("${WatchProtocol.formatWeight(most)} lb", style = type.titleMedium)
+                    }
                 }
             }
             if (points.size >= 2) {
@@ -194,7 +213,7 @@ fun ExerciseDetail(
             }
             if (weighted && share == 0.0 && !long) {
                 item {
-                    RepMaxes(working.maxOf { it.estimatedMax() }, upNext?.let { set ->
+                    RepMaxes(telling.maxOf { it.estimatedMax() }, upNext?.let { set ->
                         { max: RepMax ->
                             write { repository.edit { it.withNumbers(set.id, max.weightLb, max.reps) } }
                             nav.replace("session")
@@ -265,6 +284,10 @@ private fun NextStep(ready: Ready?, plateau: Plateau?, similar: List<Exercise>, 
         Note("Your top set had reps to spare.", inset.padding(top = 4.dp), type.bodyLarge)
         if (ready.setId != null && ready.template != null) {
             BoxButton("Update ${ready.template.name}", inset.padding(top = 12.dp)) { onUse(ready) }
+        }
+        if (ready.maxedOut && similar.isNotEmpty()) {
+            Note("Or a similar exercise", inset.padding(top = 16.dp), type.bodyLarge)
+            similar.forEach { LineItem(it.name, Modifier.clickable { onOpen(it.name) }) {} }
         }
     } else if (plateau != null) {
         Text(flatText(plateau), inset, style = type.headlineSmall, color = attention)

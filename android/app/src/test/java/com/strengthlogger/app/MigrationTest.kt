@@ -212,6 +212,18 @@ class MigrationTest {
         db.close()
     }
 
+    @Test fun version14KnowsWhatMachinesGoTo() = runBlocking {
+        helper.createDatabase("m14.db", 14).close()
+        helper.runMigrationsAndValidate("m14.db", 15, true, AppDatabase.MIGRATION_14_15).close()
+        val db = open("m14.db")
+        val repo = WorkoutRepository(db)
+        repo.setMost("Back Extension", 400.0)
+        assertEquals(400.0, repo.stats.first().most("Back Extension")!!, 0.0)
+        repo.setMost("Back Extension", null)
+        assertEquals(null, repo.stats.first().most("Back Extension"))
+        db.close()
+    }
+
     @Test fun version13FallsWereHard() = runBlocking {
         helper.createDatabase("m13.db", 13).use {
             it.execSQL("INSERT INTO Session (id, name, startedAt, finishedAt) VALUES ('s', 'Bouldering', 1000, 2000)")

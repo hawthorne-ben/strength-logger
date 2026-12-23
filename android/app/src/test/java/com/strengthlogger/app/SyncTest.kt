@@ -317,7 +317,7 @@ class SyncTest {
         assertTrue(sync.run())
         assertEquals("Strava only takes the sets of weight training", 0, sites.made("POST /api/v3/uploads").size)
         val form = sites.made("POST /api/v3/activities").single().form
-        assertEquals(listOf("RockClimbing", "Bouldering", "1 climb, top V2, 1 hard\nBouldering: V2"), listOf("sport_type", "name", "description").map(form::get))
+        assertEquals(listOf("RockClimbing", "Bouldering", "1 climb, top V2, 0 hard\nBouldering: V2 moderate"), listOf("sport_type", "name", "description").map(form::get))
         assertEquals(StravaUpload(id, null, 9000000002, finished = true), repo.upload(id))
     }
 

@@ -46,9 +46,9 @@ class WorkoutRepository(
 
     val goals: Flow<Map<String, Goal>> = dao.goals().distinctUntilChanged().map { rows -> rows.associate { it.muscle to it.goal } }
 
-    val stats: Flow<Stats> = combine(dao.finished().distinctUntilChanged(), dao.bodyweights().distinctUntilChanged()) { rows, weights ->
+    val stats: Flow<Stats> = combine(dao.finished().distinctUntilChanged(), dao.bodyweights().distinctUntilChanged(), dao.ownMost().distinctUntilChanged()) { rows, weights, most ->
         val body = BodyweightLog(weights)
-        Stats(rows.map { it.past(body) }, body)
+        Stats(rows.map { it.past(body) }, body, most.associate { it.exercise to it.weightLb })
     }
 
     private fun SessionWithSets.past(body: BodyweightLog = BodyweightLog()) =
@@ -100,6 +100,9 @@ class WorkoutRepository(
         dao.setSessionSides(exercise, eachSide)
         dao.setTemplateSides(exercise, eachSide)
     }
+
+    /** Null if it goes heavier after all. */
+    suspend fun setMost(exercise: String, weightLb: Double?) = if (weightLb == null) dao.clearMost(exercise) else dao.upsert(OwnMost(exercise, weightLb))
 
     private suspend fun List<SessionSet>.withSides(): List<SessionSet> {
         val own = dao.ownSidesNow().associate { it.exercise to it.eachSide }
@@ -329,6 +332,7 @@ class WorkoutRepository(
             val goals = old.allGoals()
             val shares = old.allShares()
             val sides = old.ownSidesNow()
+            val most = old.ownMostNow()
             val sportGoals = old.allSportGoals()
             val cardio = old.allCardio()
             val commutes = old.allCommutes()
@@ -346,6 +350,7 @@ class WorkoutRepository(
                 goals.forEach { dao.insertNew(it) }
                 shares.forEach { dao.insertNew(it) }
                 sides.forEach { dao.insertNew(it) }
+                most.forEach { dao.insertNew(it) }
                 sportGoals.forEach { dao.insertNew(it) }
                 // It may have been sent since the backup was made.
                 cardio.forEach { dao.insertNew(it.copy(toStrava = false)) }

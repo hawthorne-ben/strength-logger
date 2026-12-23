@@ -81,10 +81,10 @@ class ClimbingTest {
 
     @Test fun strainGoesByHowMuchWasClimbed() {
         fun strain(exercise: String, effort: Effort, pct: Int? = null) = past("a", 0, climb(if (exercise == "Bouldering") "V4" else "5.10a", effort, pct, exercise = exercise)).load(emptyMap())
-        assertEquals(listOf(1.0, 2.5, 4.0), Effort.entries.map { strain("Bouldering", it) })
-        assertEquals(listOf(2.0, 4.0, 6.5), Effort.entries.map { strain(Climbing.TOP_ROPE, it) })
-        assertEquals(listOf(2.0, 4.5, 7.5), Effort.entries.map { strain(Climbing.LEAD, it) })
-        assertEquals(listOf(3.25, 2.0, 4.0), listOf(strain(Climbing.TOP_ROPE, Effort.Hard, 50), strain("Bouldering", Effort.Hard, 25), strain("Bouldering", Effort.Hard, 50)))
+        assertEquals(listOf(1.5, 3.0, 5.0), Effort.entries.map { strain("Bouldering", it) })
+        assertEquals(listOf(3.0, 6.0, 10.0), Effort.entries.map { strain(Climbing.TOP_ROPE, it) })
+        assertEquals(listOf(3.5, 7.0, 11.5), Effort.entries.map { strain(Climbing.LEAD, it) })
+        assertEquals(listOf(5.0, 2.5, 5.0), listOf(strain(Climbing.TOP_ROPE, Effort.Hard, 50), strain("Bouldering", Effort.Hard, 25), strain("Bouldering", Effort.Hard, 50)))
     }
 
     /** The watch test asks the watch for the same ones. */

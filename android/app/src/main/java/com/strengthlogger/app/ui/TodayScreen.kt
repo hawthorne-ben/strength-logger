@@ -48,7 +48,7 @@ fun TodayScreen(
     fun open(one: Proposal) = when {
         one.template != null -> nav.open("workout", one.template!!.template.id)
         one is Proposal.Sport -> nav.open("sport", "${one.up.goal.sport}")
-        one is Proposal.Rest && one.why == RestBecause.Sleep -> nav.open("sleep")
+        one is Proposal.Rest && one.why == RestBecause.Sleep -> nav.openSleep(if (plan.sleep?.byDebt == true) SleepLead.Debt else SleepLead.Night)
         else -> nav.open("load")
     }
 
@@ -266,8 +266,8 @@ private fun Days(stats: Stats, activities: List<Activity>, exercises: List<Exerc
     ) {
         // The date is on the line of the letters under the squares.
         @Composable
-        fun RowScope.figure(value: String?, meaning: String, route: String) = Box(
-            Modifier.weight(1f).fillMaxHeight().then(if (value == null) Modifier else Modifier.clickable { nav.open(route) }).padding(start = MARGIN),
+        fun RowScope.figure(value: String?, meaning: String, open: () -> Unit) = Box(
+            Modifier.weight(1f).fillMaxHeight().then(if (value == null) Modifier else Modifier.clickable(onClick = open)).padding(start = MARGIN),
         ) {
             if (value != null) Row(Modifier.fillMaxHeight().capsOn(SQUARES_MIDDLE, type.titleLarge.fontSize)) {
                 Text(value, Modifier.alignByBaseline(), style = type.titleLarge, maxLines = 1)
@@ -275,7 +275,7 @@ private fun Days(stats: Stats, activities: List<Activity>, exercises: List<Exerc
             }
             Note(today.format(dateFormat), Modifier.align(Alignment.BottomStart).padding(bottom = SQUARES_BELOW), type.labelSmall)
         }
-        if (night != null) figure("%d:%02d".format(night / 60, night % 60), "sleep", "sleep") else figure(state?.name, "3-day strain", "load")
+        if (night != null) figure("%d:%02d".format(night / 60, night % 60), "sleep") { nav.openSleep(SleepLead.Night) } else figure(state?.name, "3-day strain") { nav.open("load") }
         Row(
             Modifier.clickable { nav.open("load") }.clearAndSetSemantics { contentDescription = "Strain of the last 7 days" }.padding(start = 16.dp, end = MARGIN, top = SQUARES_MIDDLE - SQUARE / 2, bottom = SQUARES_BELOW), horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {

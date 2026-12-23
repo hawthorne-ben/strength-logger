@@ -12,7 +12,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -166,25 +165,25 @@ private fun Advice(group: List<SessionSet>, stats: Stats, templates: List<Templa
         forReady != null -> AdviceLine("Top set: ready for ${readyText(ready)}", "Use it") {
             edit { it.withNumbers(forReady.id, ready.weightLb, ready.reps) }
         }
-        plateau != null && group.none { it.done } -> AdviceLine(flatText(plateau), "Details", attention, onDetails)
+        plateau != null && group.none { it.done } -> Text(
+            flatText(plateau), Modifier.fillMaxWidth().clickable(onClickLabel = "Details", onClick = onDetails).padding(start = MARGIN, end = MARGIN, top = 16.dp, bottom = 12.dp),
+            style = type.bodyMedium, color = attention,
+        )
     }
 }
 
 @Composable
-private fun AdviceLine(text: String, action: String, ink: Color = colors.onSurface, onClick: () -> Unit) {
-    Row(Modifier.padding(start = MARGIN, end = MARGIN - 12.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, Modifier.weight(1f), style = type.bodyMedium, color = ink)
-        Text(
-            action, Modifier.clickable(role = Role.Button, onClick = onClick).padding(12.dp),
-            style = type.labelLarge.copy(textDecoration = TextDecoration.Underline),
-        )
+private fun AdviceLine(text: String, action: String, onClick: () -> Unit) {
+    Row(Modifier.padding(start = MARGIN, end = MARGIN, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, Modifier.weight(1f), style = type.bodyMedium)
+        BoxButton(action, Modifier.padding(start = 12.dp), onClick = onClick)
     }
 }
 
 @Composable
 private fun WatchRow(status: WatchStatus, onOpen: () -> Unit) {
     val synced = status == WatchStatus.InSync
-    Row(Modifier.clickable(!synced, role = Role.Button, onClick = onOpen).padding(start = MARGIN, end = 8.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.padding(horizontal = MARGIN).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             when (status) {
                 WatchStatus.InSync -> "Watch in sync"
@@ -197,10 +196,7 @@ private fun WatchRow(status: WatchStatus, onOpen: () -> Unit) {
             color = if (synced) colors.onSurfaceVariant else colors.onSurface,
         )
         if (!synced) {
-            Text(
-                "Open on watch", Modifier.padding(12.dp),
-                style = type.bodyMedium.copy(textDecoration = TextDecoration.Underline),
-            )
+            BoxButton("Open on watch", Modifier.padding(start = 12.dp), onClick = onOpen)
         }
     }
 }

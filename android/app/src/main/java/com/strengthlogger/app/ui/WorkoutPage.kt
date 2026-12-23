@@ -8,7 +8,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.strengthlogger.app.Writer
 import com.strengthlogger.app.data.*
@@ -48,13 +47,10 @@ fun WorkoutPage(
                 Rule(Modifier.padding(horizontal = MARGIN))
                 Text(exercise, Modifier.padding(start = MARGIN, end = MARGIN, top = 14.dp), style = type.headlineSmall)
                 Note(group.planText(), Modifier.padding(start = MARGIN, end = MARGIN, top = 2.dp, bottom = if (change != null) 0.dp else if (plateau != null) 4.dp else 16.dp), type.bodyLarge)
-                if (change != null) Row(Modifier.padding(start = MARGIN, end = MARGIN - 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (change != null) Row(Modifier.padding(start = MARGIN, end = MARGIN, top = 8.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     val (set, ready) = change
                     Text("Ready for ${readyText(ready)}", Modifier.weight(1f), style = type.bodyMedium)
-                    Text(
-                        "Use it", Modifier.clickable(role = Role.Button) { write { repository.setTemplateNumbers(set.id, ready.weightLb, ready.reps) } }.padding(horizontal = 12.dp, vertical = 14.dp),
-                        style = type.labelLarge.copy(textDecoration = TextDecoration.Underline),
-                    )
+                    BoxButton("Use it", Modifier.padding(start = 12.dp)) { write { repository.setTemplateNumbers(set.id, ready.weightLb, ready.reps) } }
                 } else if (plateau != null) Text(flatText(plateau), Modifier.padding(start = MARGIN, end = MARGIN, bottom = 16.dp), style = type.bodyMedium, color = attention)
             }
         }
