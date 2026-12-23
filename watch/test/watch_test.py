@@ -1,12 +1,14 @@
 """Plays the phone's part against the watchapp.
 
-  python3 test/watch_test.py [section...]        compiled for this computer, in seconds
-  ~/.local/share/uv/tools/pebble-tool/bin/python test/watch_test.py --emulator DIR [section...]
+  python3 test/watch_test.py [section...]        compiled for this computer, in seconds, for every watch at once
+  python3 test/watch_test.py --on PLATFORM [section...]        for one of them
+  ~/.local/share/uv/tools/pebble-tool/bin/python test/watch_test.py --emulator PLATFORM DIR [section...]
 
-The second runs on the real firmware and puts pictures in DIR, but in real time, so it does only `smoke` unless told
-otherwise. The first compares what each screen says with screens.txt, which --update writes again.
+The last runs on the real firmware and puts pictures in DIR, but in real time, so it does only `smoke` unless told
+otherwise. The others compare what each screen says with screens.txt, which --update writes again. All watches say
+the same, except for lines there that start with "bw", which are for black and white.
 """
-import os, random, sys, uuid
+import os, random, re, subprocess, sys, uuid
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "host"))
 sys.dont_write_bytecode = True
 
@@ -17,10 +19,23 @@ TYPE, SEQ, COUNT, TS, SET_ID, NAME, LABEL, TARGET, REST, WEIGHT, REPS, BEST, CLI
 args = sys.argv[1:]
 if args[:1] == ["--emulator"]:
     from emulator import Emulator
-    watch, args = Emulator(args[1]), args[2:] or ["smoke"]
-else:
+    watch, args = Emulator(args[2], args[1]), args[3:] or ["smoke"]
+elif args[:1] == ["--on"]:
     from host import Host
-    watch = Host()
+    PLATFORM, args = args[1], args[2:]
+    watch = Host(PLATFORM)
+else:
+    # Each on its own, and all of the output only for the first and for those that fail.
+    from host import PLATFORMS
+    def run(platform): return subprocess.Popen([sys.executable, __file__, "--on", platform, *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    runs, failed = {} if "--update" in args else {p: run(p) for p in PLATFORMS}, False
+    for i, platform in enumerate(PLATFORMS):
+        process = runs.get(platform) or run(platform)  # one after the other if they write screens.txt
+        out = process.communicate()[0]
+        if i == 0 or process.returncode: print(out, end="")
+        print("%s: %s" % (platform, "failed" if process.returncode else "passed"), flush=True)
+        failed |= process.returncode != 0
+    sys.exit(failed)
 UPDATE_SCREENS = "--update" in args
 SECTIONS = [a for a in args if a != "--update"]
 SCREENS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "screens.txt")
@@ -34,8 +49,19 @@ def now():
 def shot(name):
     says = watch.shot(name)
     if watch.real: return
-    if UPDATE_SCREENS: screens[name] = says
-    elif screens.get(name) != says: check("the screen %s says\n        %s\n  not   %s" % (name, says, screens.get(name)), False)
+    own = "bw " + name if watch.black_and_white else name
+    if UPDATE_SCREENS and own != name: screens.pop(own, None)
+    expected = screens.get(own, screens.get(name))
+    if UPDATE_SCREENS and (PLATFORM == "gabbro" or own != name and not same(expected, says)): screens[own] = says
+    elif not same(expected, says): check("the screen %s says\n        %s\n  not   %s" % (name, says, expected), False)
+
+def same(a, b):
+    """A bar has fewer pixels than a ring has degrees, so it can be a percent off."""
+    if not a or not b: return a == b
+    ring = r"ring (\d+)%"
+    x, y = re.search(ring, a), re.search(ring, b)
+    close = abs(int(x[1]) - int(y[1])) <= (PLATFORM != "gabbro") if x and y else x == y
+    return close and re.sub(ring, "", a) == re.sub(ring, "", b)
 
 def tap(button="select", held=0.1):
     watch.button(button, True)

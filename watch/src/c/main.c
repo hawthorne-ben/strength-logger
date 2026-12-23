@@ -1,5 +1,6 @@
 #include <pebble.h>
 #include "comm.h"
+#include "layout.h"
 #include "workout.h"
 
 // Select is ignored briefly after it logs a set, so a bent wrist or a bounce cannot also
@@ -8,16 +9,14 @@
 #define SHORT_COOLDOWN_MS 500
 
 // The look follows the phone app: black and white, inverted during a set, and red
-// only once a rest has run past its target. Fonts, layout and motion are Pebble's.
-#define COLOR_LATE GColorRed
-#define RING_WIDTH 10
+// only once a rest has run past its target. Without colors the top turns white instead.
+// Fonts and motion are Pebble's, and layout.h has the layout.
+#define COLOR_LATE PBL_IF_COLOR_ELSE(GColorRed, GColorBlack)
 #define FRAME_MS 33
 #define HOLD_MS 600        // to undo with Down where a press already means minus
 #define LIFT_HOLD_MS 1000  // to finish a set or the workout, or take a start back, as a wrist presses buttons too
-#define HOLD_RADIUS 20
-#define TIME_Y 204
-#define SELECT_ICON GPoint(234, PBL_DISPLAY_HEIGHT / 2)
-#define DOWN_ICON GPoint(218, PBL_DISPLAY_HEIGHT / 2 + 60)
+#define SELECT_ICON GPoint(LAYOUT.select_x, PBL_DISPLAY_HEIGHT / 2)
+#define DOWN_ICON GPoint(LAYOUT.up_down_x, PBL_DISPLAY_HEIGHT / 2 + LAYOUT.up_down_y)
 
 static Window *s_window;
 static Layer *s_canvas;
@@ -156,11 +155,11 @@ static void schedule_tick(void) {
 typedef enum {
   FX_SLIDE,   // one screen makes way for the next, line by line, as in the timeline
   FX_BLOOM,   // a new ground grows from the button that was pressed, or from the middle
-  FX_SWEEP,   // the ring fills up to where it is
+  FX_SWEEP,   // the ring or bar fills up to where it is
   FX_ICONS,   // grow out of a dot
   FX_SQUARE,  // the set just done gets its square
   FX_HOP,     // a number comes from where Up or Down points, and knocks against its limit
-  FX_LAP,     // the ring goes round once after the last set
+  FX_LAP,     // the ring goes round once after the last set, or the bar goes up
   FX_COUNT
 } Fx;
 
@@ -225,7 +224,7 @@ static int grown(Fx fx, const int8_t *eighths, int value) {
 
 static GColor s_ground, s_ink, s_dim;
 static int s_shift;  // vertical offset of the text, while sliding
-static int s_lower;  // and for all but the first line, where there is one less to fill the screen
+static int s_lower;  // and for all but the first line, where there is one less to fill the screen, or a name takes two
 
 // For what is drawn next, which is on line `n` from the top. The foremost goes first.
 static void on_line(int n) {
@@ -241,12 +240,11 @@ static void on_line(int n) {
   else if (frame < (int)ARRAY_LENGTH(SLIDE_IN)) s_shift += SLIDE_IN[frame] * s_slide_dir;
 }
 
-static void draw_line(GContext *ctx, const char *text, const char *font_key,
-                      GColor color, int y, int height, int width) {
+static void draw_line(GContext *ctx, const char *text, GColor color, const TextStyle *style) {
   graphics_context_set_text_color(ctx, color);
-  graphics_draw_text(ctx, text, fonts_get_system_font(font_key),
-                     GRect((PBL_DISPLAY_WIDTH - width) / 2, y + s_shift, width, height),
-                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
+  graphics_draw_text(ctx, text, fonts_get_system_font(style->font),
+                     GRect(LAYOUT.left ? LAYOUT.left : (PBL_DISPLAY_WIDTH - style->width) / 2, style->y + s_shift, style->width, style->height),
+                     GTextOverflowModeTrailingEllipsis, LAYOUT.left ? GTextAlignmentLeft : GTextAlignmentCenter, NULL);
 }
 
 static int text_width(const char *text, const char *font_key) {
@@ -255,26 +253,16 @@ static int text_width(const char *text, const char *font_key) {
       GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft).w;
 }
 
-// `width` keeps it clear of the icons.
+// `width` keeps it clear of the icons. A long name takes two lines if the layout has room, and
+// moves what is below it down.
 static void draw_name(GContext *ctx, const char *name, int y, int width) {
-  const char *fonts[] = { FONT_KEY_GOTHIC_28_BOLD, FONT_KEY_GOTHIC_24_BOLD, FONT_KEY_GOTHIC_18_BOLD };
+  const char *const *fonts = LAYOUT.name_fonts;
   int i = 0;
-  while (i < 2 && text_width(name, fonts[i]) > width - 4) i++;
-  draw_line(ctx, name, fonts[i], s_ink, y + i * 3, 34, width);
+  while (i < STYLES - 1 && fonts[i + 1] && text_width(name, fonts[i]) > width - 4) i++;
+  bool wraps = LAYOUT.name_wraps && text_width(name, fonts[i]) > width;
+  draw_line(ctx, name, s_ink, &(TextStyle) { fonts[i], wraps ? y : y + i * 3, 34 + (wraps ? LAYOUT.name_wraps : 0), width });
+  if (wraps) s_lower += LAYOUT.name_wraps;
 }
-
-typedef struct {
-  const char *font;
-  int y, height;          // of the text
-  int box_y, box_height;  // of the highlight
-  int space;
-} TargetStyle;
-
-static const TargetStyle TARGET_MAIN = { FONT_KEY_BITHAM_30_BLACK, 114, 40, 116, 34, 8 };
-static const TargetStyle TARGET_WIDE = { FONT_KEY_GOTHIC_28_BOLD, 114, 34, 117, 32, 6 };
-static const TargetStyle TARGET_CHECK = { FONT_KEY_BITHAM_42_BOLD, 103, 50, 108, 42, 10 };
-static const TargetStyle TARGET_ANSWER = { FONT_KEY_BITHAM_30_BLACK, 111, 40, 113, 34, 8 };
-static const TargetStyle TARGET_SMALL = { FONT_KEY_GOTHIC_24_BOLD, 139, 30, 143, 25, 6 };
 
 static void weight_text(int32_t weight, char *out, size_t size) {
   int whole = weight / 100, part = weight % 100;
@@ -283,30 +271,46 @@ static void weight_text(int32_t weight, char *out, size_t size) {
   else snprintf(out, size, "%d.%02d lb", whole, part);
 }
 
-// Up to three words on a line, the `edited` one inverted. Returns the width, and only
-// measures if `ctx` is NULL.
-static int draw_words(GContext *ctx, const char *const parts[3], int edited, const TargetStyle *style) {
-  int total = 0, widths[3];
+// The unit of a lone number can be smaller, as in "8 reps".
+static bool small_unit(const char *const parts[3], int i, const TargetStyle *style) {
+  return style->unit_font && i == 1 && !parts[2];
+}
+
+// How wide each word is. Returns the width of all, or of the longer line if it takes two.
+static int measure_words(const char *const parts[3], const TargetStyle *style, int widths[3]) {
+  int total = 0, longest = 0;
   for (int i = 0; i < 3 && parts[i]; i++) {
-    widths[i] = text_width(parts[i], style->font);
-    total += widths[i] + (i ? style->space : 0);
+    widths[i] = text_width(parts[i], small_unit(parts, i, style) ? style->unit_font : style->font);
+    if (i == 1 && parts[2] && style->below) total = 0;
+    total += widths[i] + (total ? style->space : 0);
+    if (total > longest) longest = total;
   }
+  return longest;
+}
+
+// Up to three words, the `edited` one inverted, in the first of `styles` that fits.
+static void draw_words(GContext *ctx, const char *const parts[3], int edited, const TargetStyle *style, int width) {
+  int widths[3], total;
+  const TargetStyle *last = style + STYLES - 1;
+  while ((total = measure_words(parts, style, widths)) > width && style < last && style[1].font) style++;
   // The highlight sticks out, so it counts too when at one end.
-  int x = (PBL_DISPLAY_WIDTH - total) / 2 + (edited < 0 || !parts[1] ? 0 : edited == 0 ? 3 : -2);
+  int x = LAYOUT.left ? LAYOUT.left : (PBL_DISPLAY_WIDTH - total) / 2 + (edited < 0 || !parts[1] ? 0 : edited == 0 ? 3 : -2);
+  if (style->below && !parts[2]) s_lower -= style->below;  // the line it leaves out
   int hop = playing(FX_HOP) && !leaving() ? (s_knock ? KNOCK : HOP)[s_fx[FX_HOP]] * s_hop_dir : 0;
-  for (int i = 0; ctx && i < 3 && parts[i]; i++) {
-    int y = s_shift + (i == edited ? hop : 0);
+  for (int i = 0; i < 3 && parts[i]; i++) {
+    bool small = small_unit(parts, i, style), below = style->below && i && parts[2];
+    if (below && i == 1) x = LAYOUT.left;
+    int y = s_shift + (i == edited ? hop : 0) + (below ? style->below : 0);
     if (i == edited) {
       graphics_context_set_fill_color(ctx, s_ink);
       graphics_fill_rect(ctx, GRect(x - 5, style->box_y + y, widths[i] + 10, style->box_height), 0, GCornerNone);
     }
     graphics_context_set_text_color(ctx, i == edited ? s_ground : s_ink);
-    graphics_draw_text(ctx, parts[i], fonts_get_system_font(style->font),
-                       GRect(x, style->y + y, widths[i] + 4, style->height),
+    graphics_draw_text(ctx, parts[i], fonts_get_system_font(small ? style->unit_font : style->font),
+                       GRect(x, (small ? style->unit_y : style->y) + y, widths[i] + 4, style->height),
                        GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
     x += widths[i] + style->space;
   }
-  return total;
 }
 
 // Like "V4" or "5.11b", or "45 min" of yoga.
@@ -324,24 +328,25 @@ static void grade_text(Climb climb, int rank, char *out, size_t size) {
 }
 
 // "135 lb x 8", "8 reps" or a grade, with the number being edited inverted.
-static int draw_target(GContext *ctx, const SetInfo *set, Edit edit, const TargetStyle *style) {
+static void draw_target(GContext *ctx, const SetInfo *set, Edit edit, const TargetStyle *styles, int width) {
   if (set->climb) {
     char grade[8];
     grade_text(set->climb, set->reps, grade, sizeof(grade));
-    return draw_words(ctx, (const char *const[3]) { grade }, edit == EDIT_NONE ? -1 : 0, style);
+    draw_words(ctx, (const char *const[3]) { grade }, edit == EDIT_NONE ? -1 : 0, styles, width);
+    return;
   }
   char weight[24], reps[8];
   weight_text(set->weight, weight, sizeof(weight));
   snprintf(reps, sizeof(reps), "%d", set->reps);
   bool weighted = set->weight > 0 || edit == EDIT_WEIGHT;
   const char *parts[] = { weighted ? weight : reps, weighted ? "x" : set->reps == 1 ? "rep" : "reps", weighted ? reps : NULL };
-  return draw_words(ctx, parts, edit == EDIT_NONE ? -1 : edit == EDIT_WEIGHT || !weighted ? 0 : 2, style);
+  draw_words(ctx, parts, edit == EDIT_NONE ? -1 : edit == EDIT_WEIGHT || !weighted ? 0 : 2, styles, width);
 }
 
 // What each button does, drawn beside it.
 static void draw_icons(GContext *ctx, ViewKind kind, bool choosing) {
   const int x = SELECT_ICON.x, y = SELECT_ICON.y;
-  const int ex = DOWN_ICON.x, up = y - 60, down = DOWN_ICON.y;
+  const int ex = DOWN_ICON.x, up = y - LAYOUT.up_down_y, down = DOWN_ICON.y;
   bool waiting = kind == VIEW_READY || kind == VIEW_REST || kind == VIEW_WARMUP;
   #define G(value) (leaving() ? (value) : grown(FX_ICONS, GROW, value))
   if (!G(8)) return;
@@ -387,20 +392,25 @@ static void draw_hold(GContext *ctx) {
   if (held >= LIFT_HOLD_MS) return;
   int32_t angle = TRIG_MAX_ANGLE - (int32_t)(TRIG_MAX_ANGLE * held / LIFT_HOLD_MS);
   int32_t hand_x = sin_lookup(angle) / 64, hand_y = -cos_lookup(angle) / 64;
+  const int radius = LAYOUT.hold_radius;
   GPoint center = s_hold_button == BUTTON_ID_SELECT ? SELECT_ICON : DOWN_ICON;
   GBitmap *screen = graphics_capture_frame_buffer(ctx);
   if (!screen) return;
-  for (int dy = -HOLD_RADIUS - 1; dy <= HOLD_RADIUS + 1; dy++) {
+  for (int dy = -radius - 1; dy <= radius + 1; dy++) {
     GBitmapDataRowInfo row = gbitmap_get_data_row_info(screen, center.y + dy);
-    for (int dx = -HOLD_RADIUS - 1; dx <= HOLD_RADIUS + 1; dx++) {
+    for (int dx = -radius - 1; dx <= radius + 1; dx++) {
       int x = center.x + dx;
       if (x < row.min_x || x > row.max_x) continue;
       int covered = 0;  // of four points in the pixel, which smooths the edges
       for (int i = 0; i < 4; i++) {
         int px = dx * 4 + (i & 1 ? 1 : -1), py = dy * 4 + (i & 2 ? 1 : -1);
-        if (px * px + py * py > HOLD_RADIUS * HOLD_RADIUS * 16) continue;
+        if (px * px + py * py > radius * radius * 16) continue;
         bool right = px > 0, before_hand = hand_x * py - hand_y * px <= 0;
         if (angle <= TRIG_MAX_ANGLE / 2 ? right && before_hand : right || before_hand) covered++;
+      }
+      if (PBL_IF_BW_ELSE(true, false)) {
+        if (covered >= 2) row.data[x / 8] ^= 1 << (x % 8);
+        continue;
       }
       GColor8 *pixel = (GColor8 *)&row.data[x];
       pixel->r = (pixel->r * (4 - covered) + (3 - pixel->r) * covered + 2) / 4;
@@ -411,19 +421,38 @@ static void draw_hold(GContext *ctx) {
   graphics_release_frame_buffer(ctx, screen);
 }
 
+// Black and white have no color for a rest that is late, so the part with the rest in it, at the
+// top, is inverted from edge to edge. It comes down from the top.
+static void draw_late(GContext *ctx, const View *view) {
+  bool timed = view->kind == VIEW_REST;
+  int height = timed ? LAYOUT.late_clock : LAYOUT.late_label;
+  if (playing(FX_BLOOM) && !leaving()) height = s_fx[FX_BLOOM] < 0 ? 0 : height * (s_fx[FX_BLOOM] + 1) / FX_FRAMES[FX_BLOOM];
+  GBitmap *screen = graphics_capture_frame_buffer(ctx);
+  if (!screen) return;
+  for (int y = 0; y < height; y++) {
+    uint8_t *row = gbitmap_get_data_row_info(screen, y).data;
+    for (int i = 0; i < PBL_DISPLAY_WIDTH / 8; i++) row[i] ^= 0xFF;
+  }
+  graphics_release_frame_buffer(ctx, screen);
+}
+
 // The big digits have no minus sign, so it is drawn as a bar.
 static void draw_clock(GContext *ctx, int seconds, int y) {
   int s = abs(seconds);
   char text[12];
   snprintf(text, sizeof(text), "%d:%02d", s / 60, s % 60);
-  const int minus = seconds < 0 ? 22 : 0, width = text_width(text, FONT_KEY_ROBOTO_BOLD_SUBSET_49);
-  const int left = (PBL_DISPLAY_WIDTH - width - minus) / 2;
+  const ClockStyle *style = LAYOUT.clocks;
+  if (style[1].font && text_width(text, style->font) > LAYOUT.clock_width) style++;
+  const int minus = seconds < 0 ? style->minus * 3 / 2 : 0, width = text_width(text, style->font);
+  // In a column of text it hangs out to the left, where the bar was, so that the digits stay put.
+  const int left = LAYOUT.left ? LAYOUT.left - minus : (PBL_DISPLAY_WIDTH - width - minus) / 2;
+  y += style->y + s_shift;
   graphics_context_set_text_color(ctx, s_ink);
-  graphics_draw_text(ctx, text, fonts_get_system_font(FONT_KEY_ROBOTO_BOLD_SUBSET_49), GRect(left + minus, y + s_shift, width + 4, 58),
+  graphics_draw_text(ctx, text, fonts_get_system_font(style->font), GRect(left + minus, y, width + 4, 58),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
   if (minus) {
     graphics_context_set_fill_color(ctx, s_ink);
-    graphics_fill_rect(ctx, GRect(left, y + 33 + s_shift, 15, 5), 0, GCornerNone);
+    graphics_fill_rect(ctx, GRect(left, y + style->minus_y, style->minus, 5), 0, GCornerNone);
   }
 }
 
@@ -438,8 +467,8 @@ static int squares(const char *label) {
 static void draw_squares(GContext *ctx, const char *label, int y) {
   int current = atoi(label + 4), total = squares(label);
   if (!total) return;
-  const int size = 12, gap = 7;
-  int x = (PBL_DISPLAY_WIDTH - total * size - (total - 1) * gap) / 2;
+  const int size = LAYOUT.square, gap = LAYOUT.square_gap;
+  int x = LAYOUT.left ? LAYOUT.left : (PBL_DISPLAY_WIDTH - total * size - (total - 1) * gap) / 2;
   for (int i = 1; i <= total; i++, x += size + gap) {
     bool just_done = i == current - 1 && playing(FX_SQUARE) && !leaving();
     int more = just_done && s_fx[FX_SQUARE] >= 0 ? POP[s_fx[FX_SQUARE]] : 0;
@@ -466,10 +495,10 @@ static void draw_status(GContext *ctx, const View *view) {
   else if (view->kind == VIEW_IDLE) return;
   else {
     clock_copy_time_string(text, sizeof(text));
-    draw_line(ctx, text, FONT_KEY_GOTHIC_24, s_dim, TIME_Y, 30, 120);
+    draw_line(ctx, text, s_dim, &LAYOUT.time);
     return;
   }
-  draw_line(ctx, text, FONT_KEY_GOTHIC_18, s_dim, 210, 22, 120);
+  draw_line(ctx, text, s_dim, &LAYOUT.status);
 }
 
 // The rest, small, when something else is the main thing.
@@ -477,7 +506,7 @@ static void draw_rest_label(GContext *ctx, const View *view) {
   char text[24];
   int s = abs(view->clock);
   snprintf(text, sizeof(text), "Rest %s%d:%02d", view->clock < 0 ? "-" : "", s / 60, s % 60);
-  draw_line(ctx, view->resting ? text : view->set.label, FONT_KEY_GOTHIC_24, s_dim, 22, 30, 130);
+  draw_line(ctx, view->resting ? text : view->set.label, s_dim, &LAYOUT.label);
 }
 
 static bool is_late(const View *view) { return view->resting && view->clock <= 0; }
@@ -486,15 +515,24 @@ static GColor ground_of(const View *view) {
   return is_late(view) ? COLOR_LATE : view->kind == VIEW_LIFTING ? GColorWhite : GColorBlack;
 }
 
-// From the top, clockwise, over a darker one. Both in seconds.
-static void draw_ring(GContext *ctx, GRect bounds, int part, int whole) {
+// Part of the ring, from the top and clockwise, or of the bar on the left, from the bottom up.
+static void draw_part(GContext *ctx, GRect bounds, GColor color, int from, int to) {
+  graphics_context_set_fill_color(ctx, color);
+  if (PBL_IF_ROUND_ELSE(true, false)) {
+    graphics_fill_radial(ctx, bounds, GOvalScaleModeFitCircle, LAYOUT.progress, from, to);
+  } else {
+    int bottom = bounds.size.h - bounds.size.h * from / TRIG_MAX_ANGLE, top = bounds.size.h - bounds.size.h * to / TRIG_MAX_ANGLE;
+    graphics_fill_rect(ctx, GRect(0, top, LAYOUT.progress, bottom - top), 0, GCornerNone);
+  }
+}
+
+// Over a darker one, if there are grays. Both in seconds.
+static void draw_progress(GContext *ctx, GRect bounds, int part, int whole) {
   if (whole < 1) whole = 1;
   if (part > whole) part = whole;
-  graphics_context_set_fill_color(ctx, GColorDarkGray);
-  graphics_fill_radial(ctx, bounds, GOvalScaleModeFitCircle, RING_WIDTH, 0, TRIG_MAX_ANGLE);
+  if (PBL_IF_COLOR_ELSE(true, false)) draw_part(ctx, bounds, GColorDarkGray, 0, TRIG_MAX_ANGLE);
   int angle = (int)((int64_t)TRIG_MAX_ANGLE * part / whole);
-  graphics_context_set_fill_color(ctx, s_ink);
-  graphics_fill_radial(ctx, bounds, GOvalScaleModeFitCircle, RING_WIDTH, 0, leaving() ? angle : grown(FX_SWEEP, SWEEP, angle));
+  draw_part(ctx, bounds, s_ink, 0, leaving() ? angle : grown(FX_SWEEP, SWEEP, angle));
 }
 
 static void draw_view(GContext *ctx, GRect bounds, const View *view) {
@@ -502,7 +540,7 @@ static void draw_view(GContext *ctx, GRect bounds, const View *view) {
   bool lifting = view->kind == VIEW_LIFTING;
   s_ground = ground_of(view);
   s_ink = lifting ? GColorBlack : GColorWhite;
-  s_dim = late ? GColorWhite : lifting ? GColorDarkGray : GColorLightGray;
+  s_dim = late ? GColorWhite : PBL_IF_BW_ELSE(true, false) ? s_ink : lifting ? GColorDarkGray : GColorLightGray;
   bool blooming = playing(FX_BLOOM) && !leaving() && s_fx[FX_BLOOM] >= 0;
   graphics_context_set_fill_color(ctx, blooming ? s_bloom_from : s_ground);
   graphics_fill_rect(ctx, bounds, 0, GCornerNone);
@@ -514,37 +552,38 @@ static void draw_view(GContext *ctx, GRect bounds, const View *view) {
   s_lower = 0;
   if (view->kind == VIEW_IDLE) {
     on_line(1);
-    draw_line(ctx, view->headline, FONT_KEY_GOTHIC_28_BOLD, s_ink, view->detail[0] ? 93 : 111, 34, 220);
+    TextStyle headline = LAYOUT.idle.headline;
+    if (!view->detail[0]) headline.y = LAYOUT.idle.alone_y;
+    draw_line(ctx, view->headline, s_ink, &headline);
     on_line(2);
-    draw_line(ctx, view->detail, FONT_KEY_GOTHIC_24, s_dim, 131, 30, 220);
+    draw_line(ctx, view->detail, s_dim, &LAYOUT.idle.detail);
     return;
   }
 
   if (view->resting && !late) {
-    draw_ring(ctx, bounds, view->clock, view->rest_target);
+    draw_progress(ctx, bounds, view->clock, view->rest_target);
   }
   if (view->kind == VIEW_WARMUP && view->usual) {  // fills up, as the clock counts up
-    draw_ring(ctx, bounds, view->clock, view->usual);
+    draw_progress(ctx, bounds, view->clock, view->usual);
   }
   if (view->kind == VIEW_COOLDOWN && playing(FX_LAP) && !leaving() && s_fx[FX_LAP] >= 0) {
     int head = s_fx[FX_LAP] + 1, tail = head - LAP_BEHIND;
-    graphics_context_set_fill_color(ctx, s_ink);
-    graphics_fill_radial(ctx, bounds, GOvalScaleModeFitCircle, RING_WIDTH, TRIG_MAX_ANGLE * (tail < 0 ? 0 : tail) / LAP_FRAMES,
-                         TRIG_MAX_ANGLE * (head > LAP_FRAMES ? LAP_FRAMES : head) / LAP_FRAMES);
+    draw_part(ctx, bounds, s_ink, TRIG_MAX_ANGLE * (tail < 0 ? 0 : tail) / LAP_FRAMES,
+              TRIG_MAX_ANGLE * (head > LAP_FRAMES ? LAP_FRAMES : head) / LAP_FRAMES);
   }
   if (!view->ending) draw_icons(ctx, view->kind, view->kind == VIEW_LEFT && view->set.climb);
 
   const SetInfo *set = &view->set;
   if (view->kind == VIEW_CHECK) {
-    s_lower = set->climb || (!set->weight && set->reps == view->goal) ? 17 : 0;
+    s_lower = set->climb || (!set->weight && set->reps == view->goal) ? LAYOUT.ask.lower : 0;
     on_line(0);
     draw_rest_label(ctx, view);
     on_line(1);
-    draw_name(ctx, set->name, 64, 152);
+    draw_name(ctx, set->name, LAYOUT.ask.name_y, LAYOUT.ask.name_width);
     on_line(2);
     SetInfo reps = *set;
     reps.weight = 0;
-    draw_target(ctx, &reps, view->edit, &TARGET_CHECK);
+    draw_target(ctx, &reps, view->edit, LAYOUT.ask.numbers, LAYOUT.ask.target_width);
     char weight[24], text[40];
     weight_text(set->weight, weight, sizeof(weight));
     if (set->climb) text[0] = '\0';
@@ -552,93 +591,92 @@ static void draw_view(GContext *ctx, GRect bounds, const View *view) {
     else if (set->weight) snprintf(text, sizeof(text), "%s, goal %d", weight, view->goal);
     else snprintf(text, sizeof(text), "Goal %d", view->goal);
     on_line(3);
-    draw_line(ctx, text, FONT_KEY_GOTHIC_24, s_dim, 162, 30, 150);
+    draw_line(ctx, text, s_dim, &LAYOUT.ask.note);
   } else if (view->kind == VIEW_LEFT && set->climb) {
     static const char *const EFFORTS[] = { "Easy", "Moderate", "Hard" };
     static const char *const FARS[] = { "Sent", "90%", "75%", "50%", "25%" };
     bool yoga = set->climb == YOGA;
-    s_lower = yoga ? 17 : 0;
+    s_lower = yoga ? LAYOUT.ask.lower : 0;
     on_line(0);
     draw_rest_label(ctx, view);
     on_line(1);
-    draw_name(ctx, set->name, 64, 152);
+    draw_name(ctx, set->name, LAYOUT.ask.name_y, LAYOUT.ask.name_width);
     bool effort = yoga || view->effort;
     const char *answer = effort ? EFFORTS[view->left < EFFORT_COUNT ? view->left : EFFORT_MODERATE] : FARS[view->left < FAR_COUNT ? view->left : FAR_SENT];
     on_line(2);
-    draw_words(ctx, (const char *const[3]) { answer }, 0, effort ? &TARGET_ANSWER : &TARGET_CHECK);
+    draw_words(ctx, (const char *const[3]) { answer }, 0, effort ? LAYOUT.ask.words : LAYOUT.ask.numbers, LAYOUT.ask.target_width);
     char grade[8], text[20];
     if (!yoga) grade_text(set->climb, set->reps, grade, sizeof(grade));
     if (yoga) text[0] = '\0';  // what was planned says nothing about how long it was
     else if (effort && view->far != FAR_SENT && view->far < FAR_COUNT) snprintf(text, sizeof(text), "%s to %s", grade, FARS[view->far]);
     else snprintf(text, sizeof(text), "%s", grade);
     on_line(3);
-    draw_line(ctx, text, FONT_KEY_GOTHIC_24, s_dim, 162, 30, 150);
+    draw_line(ctx, text, s_dim, &LAYOUT.ask.note);
   } else if (view->kind == VIEW_LEFT) {
     on_line(0);
     draw_rest_label(ctx, view);
     on_line(1);
-    draw_name(ctx, set->name, 64, 152);
+    draw_name(ctx, set->name, LAYOUT.ask.name_y, LAYOUT.ask.name_width);
     char left[8], text[40], weight[24];
     if (view->left == LEFT_UNKNOWN) snprintf(left, sizeof(left), "?");
     else if (view->left == LEFT_MAX) snprintf(left, sizeof(left), "%d+", LEFT_MAX - 1);
     else snprintf(left, sizeof(left), "%d", view->left);
     on_line(2);
-    draw_words(ctx, (const char *const[]) { left, "left", NULL }, 0, &TARGET_CHECK);
+    draw_words(ctx, (const char *const[]) { left, "left", NULL }, 0, LAYOUT.ask.numbers, LAYOUT.ask.target_width);
     weight_text(set->weight, weight, sizeof(weight));
     if (set->weight) snprintf(text, sizeof(text), "%s x %d", weight, set->reps);
     else snprintf(text, sizeof(text), "%d reps", set->reps);
     on_line(3);
-    draw_line(ctx, text, FONT_KEY_GOTHIC_24, s_dim, 162, 30, 150);
+    draw_line(ctx, text, s_dim, &LAYOUT.ask.note);
   } else if (view->kind == VIEW_READY || view->kind == VIEW_EDIT) {
-    s_lower = squares(set->label) ? 0 : 18;
+    s_lower = squares(set->label) ? 0 : LAYOUT.ready.lower;
     on_line(0);
     draw_rest_label(ctx, view);
     on_line(1);
-    draw_name(ctx, set->name, 67, 152);
+    draw_name(ctx, set->name, LAYOUT.ready.name_y, LAYOUT.ready.name_width);
     on_line(2);
-    bool wide = draw_target(NULL, set, view->edit, &TARGET_MAIN) > 186;
-    draw_target(ctx, set, view->edit, wide ? &TARGET_WIDE : &TARGET_MAIN);
+    draw_target(ctx, set, view->edit, LAYOUT.ready.targets, LAYOUT.ready.target_width);
     on_line(3);
-    draw_squares(ctx, set->label, 171);
+    draw_squares(ctx, set->label, LAYOUT.ready.squares_y);
   } else if (view->kind == VIEW_COOLDOWN) {
     on_line(0);
-    draw_line(ctx, "Cooldown", FONT_KEY_GOTHIC_24, s_dim, 22, 30, 140);
+    draw_line(ctx, "Cooldown", s_dim, &LAYOUT.label);
     on_line(1);
-    draw_clock(ctx, view->clock, view->total ? 80 : 98);
+    draw_clock(ctx, view->clock, view->total ? LAYOUT.cooldown.clock_y : LAYOUT.cooldown.alone_y);
     if (view->total) {
       int minutes = view->total / 60;
       char text[24];
       if (minutes < 60) snprintf(text, sizeof(text), "Workout %dm", minutes);
       else snprintf(text, sizeof(text), "Workout %dh %dm", minutes / 60, minutes % 60);
       on_line(2);
-      draw_line(ctx, text, FONT_KEY_GOTHIC_24_BOLD, s_ink, 141, 30, 182);
+      draw_line(ctx, text, s_ink, &LAYOUT.cooldown.total);
     }
   } else if (view->kind == VIEW_WARMUP) {
-    s_lower = view->usual ? 0 : 11;
+    s_lower = view->usual ? 0 : LAYOUT.timed.lower;
     on_line(0);
-    draw_line(ctx, "Warm-up", FONT_KEY_GOTHIC_24, s_dim, 22, 30, 140);
+    draw_line(ctx, "Warm-up", s_dim, &LAYOUT.label);
     on_line(1);
-    draw_clock(ctx, view->clock, 51);
+    draw_clock(ctx, view->clock, LAYOUT.timed.clock_y);
     on_line(2);
-    draw_name(ctx, set->name, 110, 182);
+    draw_name(ctx, set->name, LAYOUT.timed.name_y, LAYOUT.timed.name_width);
     on_line(3);
-    draw_target(ctx, set, view->edit, &TARGET_SMALL);
+    draw_target(ctx, set, view->edit, LAYOUT.timed.targets, LAYOUT.timed.target_width);
     if (view->usual) {
       char text[24];
       snprintf(text, sizeof(text), "Usually %d:%02d", view->usual / 60, view->usual % 60);
-      draw_line(ctx, text, FONT_KEY_GOTHIC_18, s_dim, 173, 22, 150);
+      draw_line(ctx, text, s_dim, &LAYOUT.timed.usual);
     }
   } else {
-    s_lower = squares(set->label) ? 0 : 11;
+    s_lower = squares(set->label) ? 0 : LAYOUT.timed.lower;
     on_line(0);
-    draw_line(ctx, lifting ? set->label : "Rest", FONT_KEY_GOTHIC_24, s_dim, 22, 30, 140);
+    draw_line(ctx, lifting ? set->label : "Rest", s_dim, &LAYOUT.label);
     on_line(1);
-    draw_clock(ctx, view->clock, 51);
+    draw_clock(ctx, view->clock, LAYOUT.timed.clock_y);
     on_line(2);
-    draw_name(ctx, set->name, 110, 182);
+    draw_name(ctx, set->name, LAYOUT.timed.name_y, LAYOUT.timed.name_width);
     on_line(3);
-    draw_target(ctx, set, view->edit, &TARGET_SMALL);
-    draw_squares(ctx, set->label, 180);
+    draw_target(ctx, set, view->edit, LAYOUT.timed.targets, LAYOUT.timed.target_width);
+    draw_squares(ctx, set->label, LAYOUT.timed.squares_y);
   }
 }
 
@@ -697,6 +735,7 @@ static void canvas_update(Layer *layer, GContext *ctx) {
   s_lower = 0;
   on_line(LINES - 1);
   draw_status(ctx, view);
+  if (PBL_IF_BW_ELSE(is_late(view), false)) draw_late(ctx, view);
   if (!leaving() && s_hold_timer) draw_hold(ctx);
 }
 
@@ -721,7 +760,7 @@ static void animate(const View *from, const View *to, bool slides, bool same_set
     s_slide_dir = back ? -1 : 1;
     play(FX_SLIDE, 0);
   }
-  if (ground_of(from).argb != ground_of(to).argb) {
+  if (ground_of(from).argb != ground_of(to).argb || is_late(from) != is_late(to)) {
     s_bloom_from = ground_of(from);
     bool by_button = from->kind == VIEW_LIFTING || to->kind == VIEW_LIFTING;
     s_bloom_at = !by_button ? GPoint(PBL_DISPLAY_WIDTH / 2, PBL_DISPLAY_HEIGHT / 2) : from->kind == VIEW_LIFTING && back && to->kind != VIEW_CHECK ? DOWN_ICON : SELECT_ICON;

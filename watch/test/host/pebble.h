@@ -13,8 +13,19 @@ time_t host_time(time_t *out);
 uint16_t time_ms(time_t *s, uint16_t *ms);
 void clock_copy_time_string(char *out, uint8_t size);
 
-#define PBL_DISPLAY_WIDTH 260
-#define PBL_DISPLAY_HEIGHT 260
+// PBL_DISPLAY_WIDTH and PBL_DISPLAY_HEIGHT, and PBL_ROUND and PBL_BW if it is, come from host.py.
+#ifdef PBL_ROUND
+#define PBL_IF_ROUND_ELSE(yes, no) (yes)
+#else
+#define PBL_IF_ROUND_ELSE(yes, no) (no)
+#endif
+#ifdef PBL_BW
+#define PBL_IF_BW_ELSE(yes, no) (yes)
+#define PBL_IF_COLOR_ELSE(yes, no) (no)
+#else
+#define PBL_IF_BW_ELSE(yes, no) (no)
+#define PBL_IF_COLOR_ELSE(yes, no) (yes)
+#endif
 #define ARRAY_LENGTH(a) (sizeof(a) / sizeof((a)[0]))
 
 // Storage
@@ -95,6 +106,7 @@ typedef enum { GOvalScaleModeFitCircle } GOvalScaleMode;
 #define FONT_KEY_GOTHIC_24_BOLD "24"
 #define FONT_KEY_GOTHIC_28_BOLD "28"
 #define FONT_KEY_BITHAM_30_BLACK "30"
+#define FONT_KEY_BITHAM_34_MEDIUM_NUMBERS "34"
 #define FONT_KEY_BITHAM_42_BOLD "42"
 #define FONT_KEY_ROBOTO_BOLD_SUBSET_49 "49"
 GFont fonts_get_system_font(const char *key);

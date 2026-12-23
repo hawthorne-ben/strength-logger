@@ -3,16 +3,23 @@ import json, os, shutil, struct, subprocess, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WATCH = os.path.dirname(os.path.dirname(HERE))
+# Width, height and what else is true of it.
+PLATFORMS = {
+    "gabbro": (260, 260, "PBL_ROUND"), "emery": (200, 228), "flint": (144, 168, "PBL_BW"),
+    "basalt": (144, 168), "diorite": (144, 168, "PBL_BW"),
+}
 INTS = {"u8": ("<B", 2), "u16": ("<H", 2), "u32": ("<I", 2), "i32": ("<i", 3)}
 
 
-def build(out):
+def build(out, platform):
     """Stops at undefined behaviour, which the emulator doesn't. Apple's address sanitizer would catch more, but hangs on macOS 26."""
     keys = json.load(open(os.path.join(WATCH, "package.json")))["pebble"]["messageKeys"]
+    width, height, *also = PLATFORMS[platform]
+    screen = ["-DPBL_DISPLAY_WIDTH=%d" % width, "-DPBL_DISPLAY_HEIGHT=%d" % height, *["-D" + x for x in also]]
     sources = [os.path.join(WATCH, "src/c", f) for f in ("main.c", "comm.c", "workout.c")] + [os.path.join(HERE, "pebble.c")]
     subprocess.run(["cc", "-std=gnu11", "-g", "-O1", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter", "-Wno-missing-field-initializers",
                     "-fsanitize=undefined,local-bounds", "-fno-sanitize-recover=all", "-D_FORTIFY_SOURCE=2", "-fstack-protector-all", "-I", HERE,
-                    *["-DMESSAGE_KEY_%s=%d" % k for k in keys.items()], *sources, "-lm", "-o", out], check=True)
+                    *screen, *["-DMESSAGE_KEY_%s=%d" % k for k in keys.items()], *sources, "-lm", "-o", out], check=True)
 
 
 def encode(message):
@@ -40,10 +47,11 @@ class Host:
     """One watch. Leaving the app keeps what it stored, and it opens again when it asked to be woken."""
     real = False
 
-    def __init__(self):
+    def __init__(self, platform):
         self.dir = tempfile.mkdtemp(prefix="watch")
         self.app = os.path.join(self.dir, "app")
-        build(self.app)
+        build(self.app, platform)
+        self.black_and_white = "PBL_BW" in PLATFORMS[platform]
         self.process = None
         self.ms = 1_800_000_000_000
         self.fresh()

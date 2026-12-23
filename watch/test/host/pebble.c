@@ -175,14 +175,30 @@ static void receive(const char *hex) {
 
 // ---- Drawing -------------------------------------------------------------
 
-// Text and the ring are written down. Shapes only go into the frame buffer, without care for
+// Text and the ring, or the bar in its place, are written down. Shapes only go into the frame buffer, without care for
 // looks, as what the screen looks like is for the emulator.
 struct GContext { GColor text, fill, stroke; bool captured; };
-struct GBitmap { uint8_t pixels[PBL_DISPLAY_HEIGHT][PBL_DISPLAY_WIDTH]; };
+#define ROW_BYTES PBL_IF_BW_ELSE((PBL_DISPLAY_WIDTH + 31) / 32 * 4, PBL_DISPLAY_WIDTH)
+struct GBitmap { uint8_t pixels[PBL_DISPLAY_HEIGHT][ROW_BYTES]; };
 static GBitmap s_screen;
 static FILE *s_describe;  // NULL unless asked for
 static GColor s_ground;
 static int s_ring;  // percent, or -1
+
+// On black and white, eight pixels to a byte, from the lowest bit.
+static void set_pixel(int x, int y, GColor color) {
+  uint8_t *row = s_screen.pixels[y];
+  if (PBL_IF_COLOR_ELSE(true, false)) row[x] = color.argb;
+  else if (color.argb == GColorWhite.argb) row[x / 8] |= 1 << (x % 8);
+  else row[x / 8] &= ~(1 << (x % 8));
+}
+
+// Whether the top of the screen is inverted, in the corner without a bar.
+static bool top_inverted(void) {
+  const int x = PBL_DISPLAY_WIDTH - 1;
+  if (PBL_IF_COLOR_ELSE(true, false)) return false;
+  return (s_screen.pixels[0][x / 8] >> (x % 8) & 1) != (s_ground.argb == GColorWhite.argb);
+}
 
 static const char *color_name(GColor c) {
   return c.argb == GColorBlack.argb ? "black" : c.argb == GColorWhite.argb ? "white" : c.argb == GColorRed.argb ? "red" : "other";
@@ -210,9 +226,11 @@ void graphics_context_set_stroke_width(GContext *ctx, uint8_t width) { (void)ctx
 
 void graphics_fill_rect(GContext *ctx, GRect r, uint16_t radius, GCornerMask corners) {
   (void)radius, (void)corners;
+  CHECK(PBL_IF_COLOR_ELSE(true, false) || ctx->fill.argb == GColorBlack.argb || ctx->fill.argb == GColorWhite.argb, "a gray or color on black and white");
+  if (PBL_IF_ROUND_ELSE(false, true) && r.origin.x == 0 && r.size.w < 20 && r.origin.y + r.size.h == PBL_DISPLAY_HEIGHT) s_ring = r.size.h * 100 / PBL_DISPLAY_HEIGHT;
   if (r.size.w == PBL_DISPLAY_WIDTH && r.size.h == PBL_DISPLAY_HEIGHT) s_ground = ctx->fill;
   for (int y = r.origin.y < 0 ? 0 : r.origin.y; y < r.origin.y + r.size.h && y < PBL_DISPLAY_HEIGHT; y++) {
-    for (int x = r.origin.x < 0 ? 0 : r.origin.x; x < r.origin.x + r.size.w && x < PBL_DISPLAY_WIDTH; x++) s_screen.pixels[y][x] = ctx->fill.argb;
+    for (int x = r.origin.x < 0 ? 0 : r.origin.x; x < r.origin.x + r.size.w && x < PBL_DISPLAY_WIDTH; x++) set_pixel(x, y, ctx->fill);
   }
 }
 
@@ -242,6 +260,7 @@ bool graphics_release_frame_buffer(GContext *ctx, GBitmap *screen) {
 
 GBitmapDataRowInfo gbitmap_get_data_row_info(const GBitmap *bitmap, uint16_t y) {
   CHECK(y < PBL_DISPLAY_HEIGHT, "row %d", y);
+  if (PBL_IF_ROUND_ELSE(false, true)) return (GBitmapDataRowInfo) { (uint8_t *)bitmap->pixels[y], 0, PBL_DISPLAY_WIDTH - 1 };
   double r = PBL_DISPLAY_WIDTH / 2.0, dy = y + 0.5 - r;
   int half = (int)sqrt(r * r - dy * dy);
   return (GBitmapDataRowInfo) { (uint8_t *)bitmap->pixels[y], (int16_t)(r - half), (int16_t)(r + half - 1) };
@@ -422,6 +441,7 @@ void app_event_loop(void) {
       fclose(s_describe);
       s_describe = NULL;
       printf("screen %s", color_name(s_ground));
+      if (top_inverted()) printf(", top inverted");
       if (s_ring >= 0) printf(", ring %d%%", s_ring);
       puts(text);
       free(text);

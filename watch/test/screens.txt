@@ -90,3 +90,6 @@ smoke_6_rest: black, ring 79% | Rest | 0:48 | Bench Press | 135 lb | x | 8 | 1 t
 55c_hard: black, ring 88% | Rest 2:40 | Bouldering | [Hard] | V5 to 50% | Hold down to undo
 57b_back_to_far: black, ring 93% | Rest 2:49 | Bouldering | [90%] | V5 | 1 to sync
 57c_still_easy: black, ring 91% | Rest 2:45 | Bouldering | [Easy] | V5 to 90% | 1 to sync
+bw 6_overtime: black, top inverted | Rest | 0:07 | Romanian Deadlift | 185 lb | x | 10 | 1 to sync
+bw 9_late_rest_from_phone: black, top inverted | Rest | 0:54 | Squat | 225 lb | x | 5 | 08:04
+bw 73_late: black, top inverted | Rest | 5:05 | Squat | 225 lb | x | 5 | 08:27

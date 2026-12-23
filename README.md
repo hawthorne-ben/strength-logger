@@ -1,6 +1,6 @@
 # Caliber
 
-Plan workouts on an Android phone and log them from a Pebble Round 2. Press once to start a set and once to finish it,
+Plan workouts on an Android phone and log them from a Pebble watch. Press once to start a set and once to finish it,
 and the app records how long you lifted, how long you rested, and what to beat next time.
 
 The phone also says what to do today, weighing your lifting goals against rides, climbs, runs and hikes from Strava,
@@ -14,11 +14,21 @@ the strain of the last few days, and how you slept.
 
 *Pictures use made-up data.*
 
-- `watch/`: the Pebble app, in C, for the `gabbro` platform (260 x 260, round)
+- `watch/`: the Pebble app, in C, for the watches below
 - `android/`: the phone app, in Kotlin and Compose. It stores everything on the phone, and can copy it to your own Strava and Google Drive.
 
 It is a personal project: there is no app store build, weights are in pounds, and you need your own Strava and Google keys
 to use those two.
+
+| Platform | Watch | Screen |
+| --- | --- | --- |
+| `gabbro` | Pebble Round 2 | 260 x 260, round, color |
+| `emery` | Pebble Time 2 | 200 x 228, color |
+| `flint` | Pebble 2 Duo | 144 x 168, black and white |
+| `basalt` | Pebble Time, Time Steel | 144 x 168, color |
+| `diorite` | Pebble 2 | 144 x 168, black and white |
+
+All but the Round 2 have only been tried on the emulator.
 
 ## On the watch
 
@@ -36,7 +46,7 @@ Select does whatever its icon shows: start the set, finish it, confirm the reps,
 | After yoga | Log it | Answer: Easy, Moderate or Hard | Hold Down to carry on |
 | Cooling down | Hold to finish the workout | | |
 
-- The warm-up runs from starting the workout to starting the first set. The ring fills up to your usual warm-up, and two buzzes say you've reached it.
+- The warm-up runs from starting the workout to starting the first set. The ring, or on a rectangular screen the bar on the left, fills up to your usual warm-up, and two buzzes say you've reached it.
 - The cooldown runs from finishing the last set to finishing the workout. It is only a timer, as the summary comes once the workout is over. The watch adds how long the workout has been. Adding a set turns it into a rest.
 - The time of day is at the bottom, unless something there needs to be known, like a set still to sync.
 - During a set, Select and Down have to be held for a second, while a disc over the icon unwinds. Letting go early does nothing.
@@ -46,7 +56,7 @@ Select does whatever its icon shows: start the set, finish it, confirm the reps,
 - One short tap on the wrist means a new screen, and two longer buzzes mean the rest is up. Four mean the watch can't hold any more sets until the phone is back.
 - Finishing a set starts the rest at once, so time spent confirming doesn't count.
 - Finishing or discarding the workout on the phone closes the app, once the phone has every set.
-- The rest counts down to a suggested target, then turns red and counts on until the next set starts.
+- The rest counts down to a suggested target, then turns red and counts on until the next set starts. On black and white the top of the screen, with the rest in it, turns white instead.
 - Edits change only the set you are on, as in a pyramid one set says nothing about the next.
 - Up to five finished sets are kept on the watch while the phone is out of range, and sent when it is back.
   A push from the phone carries four sets, so that is how far you can get without it.
@@ -125,12 +135,12 @@ Put them in `android/templates/templates.txt`, which git ignores, and they are o
 
     cd watch && python3 test/watch_test.py         # all of it takes ten seconds. Name sections to run only those
 
-    cd watch && pebble install --emulator gabbro   # on the real firmware: a minute, or longer with sections
-    ~/.local/share/uv/tools/pebble-tool/bin/python test/watch_test.py --emulator /tmp
+    cd watch && pebble install --emulator emery    # on the real firmware: a minute, or longer with sections
+    ~/.local/share/uv/tools/pebble-tool/bin/python test/watch_test.py --emulator emery /tmp
 
 The first compiles the app for the computer, with `test/host/pebble.c` in place of the firmware and a clock that skips the waiting.
-It can also take the phone away, kill the app halfway through saving, and press buttons at random. What each screen should say is in
-`test/screens.txt`, which `--update` writes again. It knows nothing of fonts, layout or how much memory a watch has, which is what the emulator is for.
+It can also take the phone away, kill the app halfway through saving, and press buttons at random. It runs for every platform at once, and `--on emery` before the sections runs only that one. What each screen should say is in
+`test/screens.txt`, which `--update` writes again. Lines that start with `bw` are for black and white, where they differ. It knows nothing of fonts, layout or how much memory a watch has, which is what the emulator is for.
 
 ## How the two talk
 
@@ -154,13 +164,20 @@ Keys are in `watch/package.json` and mirrored in `WatchProtocol.kt`.
 
 `COOLDOWN_MS` in `watch/src/c/main.c` is how long Select is ignored after starting or logging a set, so a bump can't do both.
 
+### Layout on the watch
+
+`watch/src/c/layout.h` has the positions, sizes and fonts for three screens: round, 200 x 228 and 144 x 168. `main.c` draws all of them.
+On a rectangular screen text starts at the left and the icons are in a column by the buttons. Weight and reps take a line each, and a long name takes two.
+Text that doesn't fit gets the next smaller font in its list.
+
 ### Motion on the watch
 
 It follows Pebble's own apps: things gather themselves, go fast, land a little too far and settle. Each effect is over in well under a second and follows a press or a change, so nothing moves in between (`Fx` in `watch/src/c/main.c`).
 
 - Lines of text arrive one after the other, and the icons grow out of a dot.
 - Starting a set spreads white from the Select button, and a rest that is up spreads red from the middle.
-- The ring fills up to where it is when a rest starts, and goes round once after the last set.
+- The ring fills up to where it is when a rest starts, and goes round once after the last set. The bar does the same from the bottom up.
+- On black and white, the white of a rest that is up comes down from the top.
 - A set you finished gets its square on the next screen.
 - A number comes from where Up or Down points, and knocks against its limit.
 

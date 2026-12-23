@@ -1,4 +1,4 @@
-"""The watchapp in the gabbro emulator, after `pebble install --emulator gabbro`. Needs the Python of pebble-tool."""
+"""The watchapp in an emulator, after `pebble install --emulator PLATFORM`. Needs the Python of pebble-tool."""
 import json, os, subprocess, tempfile, time, uuid, warnings
 warnings.filterwarnings("ignore")
 from libpebble2.communication import PebbleConnection
@@ -17,10 +17,10 @@ class Emulator:
     now = staticmethod(time.time)
     sleep = staticmethod(time.sleep)
 
-    def __init__(self, pictures):
-        self.pictures, self.inbox, self.closed = pictures, [], []
+    def __init__(self, pictures, platform):
+        self.pictures, self.platform, self.inbox, self.closed = pictures, platform, [], []
         state = json.load(open(os.path.join(tempfile.gettempdir(), "pb-emulator.json")))
-        port = next(iter(state["gabbro"].values()))["pypkjs"]["port"]
+        port = next(iter(state[platform].values()))["pypkjs"]["port"]
         self.pebble = PebbleConnection(WebsocketTransport("ws://localhost:%d/" % port))
         self.pebble.connect()
         self.pebble.run_async()
@@ -44,7 +44,7 @@ class Emulator:
         send_data_to_qemu(self.pebble.transport, QemuButton(state=getattr(QemuButton.Button, name.capitalize()) if down else 0))
 
     def shot(self, name):
-        subprocess.run(["pebble", "screenshot", "--no-open", os.path.join(self.pictures, name + ".png"), "--emulator", "gabbro"],
+        subprocess.run(["pebble", "screenshot", "--no-open", os.path.join(self.pictures, name + ".png"), "--emulator", self.platform],
                        env=dict(os.environ, PYTHONWARNINGS="ignore"), check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def close(self):
