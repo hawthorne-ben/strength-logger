@@ -382,6 +382,21 @@ class SyncTest {
         auth.token = null
         assertTrue(sync.run())
         assertNotNull(drive { it.problem != null })
+        assertTrue("only you can sign in", sync.state.value.drive.isStuck())
+        fun restarted() = Sync(context, repo, strava, Drive(auth, sites.url), auth, context.getSharedPreferences("drive", 0), scope, pollMs = 10) {}.state.value.drive
+        assertTrue("also after a restart", restarted().let { it.isStuck() && it.problem != null })
+        auth.token = "g3"
+        assertTrue(sync.run())
+        assertFalse(drive { it.problem == null }.isStuck())
+        assertNull(restarted().problem)
+
+        // Something that passes by itself is only worth a word if it doesn't.
+        workout()
+        sites.answer("POST /upload/drive/v3/files/new", 503)
+        assertFalse(sync.run())
+        val failing = drive { it.problem != null }
+        assertFalse(failing.isStuck())
+        assertTrue(failing.isStuck(System.currentTimeMillis() / 1000 + 2 * 86_400))
     }
 
     @Test fun whatYouTypeInGoesToStravaOnce() = runBlocking {

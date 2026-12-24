@@ -28,7 +28,7 @@ class Consistency(
 )
 
 /** What a workout here was, for how long it took. */
-private val PastSession.kind get() = when {
+val PastSession.kind get() = when {
     sets.any { it.isLift && it.done } -> Kind.Lift
     isClimbing -> Kind.Climb
     isYoga -> Kind.Yoga

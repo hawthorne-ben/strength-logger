@@ -40,8 +40,13 @@ fun SportRows(week: Week, activities: List<Activity>, exercises: List<Exercise>,
     val lifting = remember(week, exercises, goals) { goals.progress(week.sessions.credits(exercises)) }
     Column {
         if (lifting != null) BarRow("Lifting", lifting.first / lifting.second, null, { nav.open("goals") }) {
-            Text("${lifting.first.toInt()}", style = type.titleMedium)  // not rounded up to a goal that isn't reached
-            Note(" / ${lifting.second}", style = type.titleMedium)
+            Column(horizontalAlignment = Alignment.End) {
+                Row {
+                    Text("${lifting.first.toInt()}", style = type.titleMedium)  // not rounded up to a goal that isn't reached
+                    Note(" / ${lifting.second}", style = type.titleMedium)
+                }
+                Note("sets for goals", style = type.labelSmall)  // fewer than all hard sets
+            }
         }
         rows.forEach { (sport, name) ->
             val goal = sports.goals.getValue(sport)
@@ -100,27 +105,31 @@ private fun BarRow(name: String, filled: Double, usual: ClosedFloatingPointRange
     Row(Modifier.width(84.dp), horizontalArrangement = Arrangement.End, content = end)
 }
 
-/** What each sport added to the load that week, most first. */
+/** What each sport added to the strain or the time of that week, most first. */
 @Composable
-fun SportLedger(week: Week, others: List<Activity>, exercises: List<Exercise>, sports: Sports, nav: Navigator) {
-    val amounts = remember(week, others, exercises, sports.ftp) {
+fun SportLedger(week: Week, measure: Measure, others: List<Activity>, exercises: List<Exercise>, sports: Sports, nav: Navigator) {
+    val time = measure == Measure.Hours
+    val amounts = remember(week, measure, others, exercises, sports.ftp) {
         val known = exercises.associateBy { it.name.lowercase() }
-        (week.sessions.flatMap { it.loadByKind(known).toList() } + others.map { it.kind to it.load(sports.ftp) })
+        (if (time) week.sessions.map { it.kind to it.minutes / 60.0 } + others.map { it.kind to it.movingSec / 3600.0 }
+        else week.sessions.flatMap { it.loadByKind(known).toList() } + others.map { it.kind to it.load(sports.ftp) })
             .groupBy({ it.first }, { it.second }).mapValues { it.value.sum() }.toList().sortedByDescending { it.second }
     }
     if (amounts.isEmpty()) return
     Column(Modifier.padding(bottom = 8.dp)) {
-        SectionLabel("Strain by sport")
+        SectionLabel("${measure.label} by sport")
         amounts.forEach { (kind, amount) ->
-            BarRow(kind.name, amount / amounts.first().second, null, { nav.openStrain(StrainLead.Week, week.start.plusDays(6)) }) { Text("${amount.roundToInt()}", style = type.titleMedium) }
+            BarRow(kind.name, amount / amounts.first().second, null, { if (time) nav.open("consistency") else nav.openStrain(StrainLead.Week, week.start.plusDays(6)) }) { Text(measure.text(amount), style = type.titleMedium) }
         }
     }
 }
 
+const val LOG_CARDIO = "Log a ride, hike, run or yoga"
+
 @Composable
 fun LogCardioRow(nav: Navigator) {
     Rule(Modifier.padding(horizontal = MARGIN))
-    ActionRow("Log a ride, hike, run or yoga") { nav.open("cardio") }
+    ActionRow(LOG_CARDIO) { nav.open("cardio") }
     Rule(Modifier.padding(horizontal = MARGIN))
 }
 

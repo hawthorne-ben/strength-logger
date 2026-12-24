@@ -121,7 +121,7 @@ fun SleepScreen(sleep: SleepLog, nav: Navigator, bigDay: Boolean = false, lead: 
             SleepLead.Debt -> if (state != null) item {
                 DebtOverTime(sleep, today) {
                     Column(Modifier.weight(1f)) {
-                        Text(if (state.debt == 0) "0h" else slept(state.debt), style = type.displayLarge)
+                        Text(if (state.debt == 0) "0h" else slept(state.debt), style = type.displayLarge, color = if (state.debtIsHigh) attention else colors.onSurface)
                         Text("of sleep debt" + if (past == null) "" else " on ${past.format(weekFormat)}", style = type.bodyLarge)
                     }
                 }
@@ -136,7 +136,7 @@ fun SleepScreen(sleep: SleepLog, nav: Navigator, bigDay: Boolean = false, lead: 
         if (first != SleepLead.Debt && state != null) item {
             SectionLabel("Sleep debt")
             DebtOverTime(sleep, today, least = 36.dp) {
-                Text(if (state.debt == 0) "None" else slept(state.debt), Modifier.weight(1f), style = type.headlineMedium)
+                Text(if (state.debt == 0) "None" else slept(state.debt), Modifier.weight(1f), style = type.headlineMedium, color = if (state.debtIsHigh) attention else colors.onSurface)
             }
         }
         if (every.any { it.second?.minutes != null }) item { Averages(sleep, today, all, withSleep = first != SleepLead.Average) }
@@ -165,14 +165,13 @@ fun SleepScreen(sleep: SleepLog, nav: Navigator, bigDay: Boolean = false, lead: 
 /** When it was, and how it compares if it was short. */
 @Composable
 private fun LastNight(night: SleepNight, naps: Int, state: SleepState?) = Column(Modifier.padding(horizontal = MARGIN)) {
-    Text(slept(night.minutes!!), style = type.displayLarge)
+    // Of the night alone, whatever the debt is.
+    val short = state != null && state.nightIsShort
+    Text(slept(night.minutes!!), style = type.displayLarge, color = if (short && state!!.copy(debt = 0).level >= SleepLevel.Short) attention else colors.onSurface)
     Text("last night", style = type.bodyLarge)
     night.times()?.let { Note(it, style = type.bodyLarge) }
     if (night.napMinutes > 0) Note(if (naps > 1) "and ${slept(night.napMinutes)} of naps" else "and a ${slept(night.napMinutes)} nap", style = type.bodyLarge)
-    // Of the night alone, whatever the debt is.
-    if (state != null && state.nightIsShort) Text(
-        "${slept(state.under)} less than usual", style = type.bodyLarge, color = if (state.copy(debt = 0).level >= SleepLevel.Short) attention else colors.onSurface,
-    )
+    if (short) Text("${slept(state!!.under)} less than usual", style = type.bodyLarge)
 }
 
 /** "11:05 PM – 6:57 AM  ·  14m awake" */

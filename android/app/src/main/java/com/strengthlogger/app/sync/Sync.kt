@@ -55,7 +55,12 @@ data class DriveState(
     /** When an earlier backup was made, while the user decides what to do with it. */
     val found: Long? = null,
     val problem: String? = null,
-)
+    /** Since when backups have failed in a way that may pass by itself, or 0 if it won't. */
+    val failingSince: Long? = null,
+) {
+    /** Whether it takes you to get it going again. Being offline for a while doesn't. */
+    fun isStuck(now: Long = System.currentTimeMillis() / 1000) = on && failingSince != null && now - failingSince >= 86_400
+}
 
 data class ConnectionsState(
     val strava: StravaState = StravaState(),
@@ -87,7 +92,10 @@ class Sync(
 
     private val stravaState = MutableStateFlow(StravaState(strava.configured, strava.connected))
     private val driveState = MutableStateFlow(
-        DriveState(on = prefs.getBoolean(ON, false), lastBackup = prefs.getLong(LAST, 0).takeIf { it > 0 }),
+        DriveState(
+            on = prefs.getBoolean(ON, false), lastBackup = prefs.getLong(LAST, 0).takeIf { it > 0 },
+            problem = prefs.getString(PROBLEM, null), failingSince = if (PROBLEM in prefs) prefs.getLong(FAILING, 0) else null,
+        ),
     )
     private var found: Drive.Found? = null
 
@@ -298,7 +306,7 @@ class Sync(
     }
 
     private suspend fun backUp(): Boolean {
-        driveState.update { it.copy(busy = true, problem = null) }
+        driveState.update { it.copy(busy = true) }  // what was wrong still is, until it works
         var retry = false
         val problem = attempt({ retry = it }) {
             val copy = File(context.cacheDir, "backup.db")
@@ -313,7 +321,10 @@ class Sync(
             prefs.edit { putLong(LAST, now) }
             driveState.update { it.copy(lastBackup = now) }
         }
-        driveState.update { it.copy(busy = false, problem = problem) }
+        val since = if (problem == null) null else if (!retry) 0 else driveState.value.failingSince ?: (System.currentTimeMillis() / 1000)
+        // Kept, as nothing may try again before the app is next started.
+        prefs.edit { if (since == null) remove(PROBLEM).remove(FAILING) else putString(PROBLEM, problem).putLong(FAILING, since) }
+        driveState.update { it.copy(busy = false, problem = problem, failingSince = since) }
         return !retry
     }
 
@@ -340,6 +351,8 @@ class Sync(
         const val FILE = "file"
         const val HASH = "hash"
         const val LAST = "last"
+        const val PROBLEM = "problem"
+        const val FAILING = "failing"
     }
 }
 

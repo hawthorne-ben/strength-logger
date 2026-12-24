@@ -228,7 +228,7 @@ fun StrengthApp(repository: WorkoutRepository, watch: WatchLink, write: Writer, 
                                 Box(Modifier.fillMaxSize().background(colors.surface)) {
                                     when (shown) {
                                         Tab.Today -> TodayScreen(templates, stats, exercises, goals, active != null, start, nav, activities, sports, sleep,
-                                            strava.busy, strava.problem, if (connections.strava.connected || resting?.connected == true) ({ sync.refreshNow(); scope.launch { health?.refresh() }; Unit }) else null, soFar)
+                                            strava.busy, strava.problem, if (connections.strava.connected || resting?.connected == true) ({ sync.refreshNow(); scope.launch { health?.refresh() }; Unit }) else null, soFar, connections.drive.isStuck())
                                         Tab.Week -> WeekScreen(stats, exercises, goals, nav, activities, strava.busy, strava.problem, if (connections.strava.connected) ({ sync.refreshNow(); Unit }) else null, sports, sleep,
                                             { ride, commute -> write { repository.setCommute(ride.id, commute) } }, soFar)
                                         Tab.Lifts -> LiftsScreen(stats, exercises, templates, nav)

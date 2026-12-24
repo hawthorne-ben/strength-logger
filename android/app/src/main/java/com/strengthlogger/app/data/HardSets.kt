@@ -88,20 +88,6 @@ fun Map<String, Double>.byMuscle(exercises: List<Exercise>): Map<String, Map<Str
 fun List<PastSession>.volumeByExercise(): Map<String, Double> =
     flatMap { it.sets.working() }.groupBy { it.exercise }.mapValues { (_, sets) -> sets.volumeLb() }
 
-/** Seconds of lifting and of the rest after it. Leaves out the warm-up and the cooldown. */
-fun List<PastSession>.timeByExercise(): Map<String, Double> {
-    val totals = HashMap<String, Double>()
-    for (past in this) {
-        val done = past.sets.filter { it.done }.sortedBy { it.completedAt }
-        val timings = done.timings()
-        done.forEachIndexed { i, set ->
-            val sec = (timings[set.id]?.liftSec ?: 0) + (done.getOrNull(i + 1)?.let { timings[it.id]?.restSec } ?: 0)
-            totals.merge(set.exercise, sec.toDouble(), Double::plus)
-        }
-    }
-    return totals
-}
-
 fun Map<String, Credit>?.total() = this?.values?.fold(Credit(), Credit::plus) ?: Credit()
 
 /** Sets to aim for in seven days. Stored by name. */

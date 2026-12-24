@@ -143,8 +143,8 @@ fun LazyListScope.exerciseSets(
         Column(Modifier.animateItem().background(colors.surface)) {  // covers a new set until it has made room for it
             Rule(Modifier.padding(horizontal = MARGIN))
             advice()
-            if (!yoga) Row(Modifier.padding(end = MARGIN), verticalAlignment = Alignment.CenterVertically) {
-                Note(if (climbs) "Add climb" else "Add set", Modifier.clickable(role = Role.Button) { edit { it.withSetAdded(id) } }.weight(1f).padding(horizontal = MARGIN, vertical = 14.dp))
+            if (!yoga) Row(Modifier.fillMaxWidth().padding(horizontal = MARGIN, vertical = 10.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                BoxButton(if (climbs) "Add climb" else "Add set") { edit { it.withSetAdded(id) } }
                 if (onToggle != null) remember(stats, group) { stats.target(group) }?.let { TargetText(it) }
             }
         }

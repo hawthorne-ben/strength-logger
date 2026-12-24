@@ -63,16 +63,14 @@ class HardSetsTest {
         assertNull(credits["Biceps"])
     }
 
-    @Test fun timeAndVolumeAreDividedOverMuscles() {
-        // Bench from 100 to 140, rest to 240, bench to 300, rest to 360, fly to 400.
+    @Test fun amountsAreDividedOverMuscles() {
         fun set(name: String, lb: Double, from: Long, to: Long) =
             SessionSet(groupId = name, exercise = name, reps = 10, weightLb = lb, startedAt = from, completedAt = to)
         val week = listOf(
             workout(0, listOf(set("Bench Press", 100.0, 100, 140), set("Bench Press", 200.0, 240, 300), set("Pec Deck", 50.0, 360, 400))),
             workout(1, listOf(set("Thruster", 80.0, 0, 40), set("Burpee", 0.0, 50, 80), set("Mystery", 10.0, 90, 100))),
         )
-        val sec = week.timeByExercise()
-        assertEquals(mapOf("Bench Press" to 260.0, "Pec Deck" to 40.0, "Thruster" to 50.0, "Burpee" to 40.0, "Mystery" to 10.0), sec)
+        val sec = mapOf("Bench Press" to 260.0, "Pec Deck" to 40.0, "Thruster" to 50.0, "Burpee" to 40.0, "Mystery" to 10.0)
         val shares = sec.byMuscle(ExerciseLibrary.builtIn)
         val time = shares.mapValues { it.value.values.sum() }
         assertEquals(mapOf("Bench Press" to 130.0, "Pec Deck" to 40 / 1.5), shares["Chest"])

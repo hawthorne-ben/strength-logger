@@ -42,12 +42,12 @@ private fun Goal.text() = if (heavy == null) "${hard.text()} hard sets" else "${
 
 /**
  * What each muscle got that week of one figure, most first. All but the top few are folded away. Goals are
- * for hard sets, so they and body weight only show there. Each line is full at the goal then, and they go from the
+ * for hard sets, so they only show there. Each line is full at the goal then, and they go from the
  * emptiest to the fullest, with the muscles without a goal last.
- * [onFold] gets the height that is about to go.
+ * [onFold] gets the height that is about to go. [own] is false for the one under the chart, which leaves the way to the goals to the other.
  */
 @Composable
-fun MuscleLedger(week: Week, measure: Measure, stats: Stats, exercises: List<Exercise>, goals: Map<String, Goal>, nav: Navigator, onFold: (Int) -> Unit) {
+fun MuscleLedger(week: Week, measure: Measure, stats: Stats, exercises: List<Exercise>, goals: Map<String, Goal>, nav: Navigator, onFold: (Int) -> Unit, own: Boolean = true) {
     val credits = remember(week, exercises) { week.sessions.credits(exercises) }
     val amounts = remember(week, measure, exercises) {
         when (measure) {
@@ -100,17 +100,15 @@ fun MuscleLedger(week: Week, measure: Measure, stats: Stats, exercises: List<Exe
         if (unfolded) Column(Modifier.onSizeChanged { rowsPx = it.height }) { rows(muscles.drop(top)) }
         Spacer(Modifier.height(8.dp))
         Rule(Modifier.padding(horizontal = MARGIN))
-        if (unfolded && sets) Column(Modifier.onSizeChanged { actionsPx = it.height }) {
+        if (unfolded && sets && own) Column(Modifier.onSizeChanged { actionsPx = it.height }) {
             ActionRow(if (goals.isEmpty()) "Set goals" else "All muscles and goals") { nav.open("goals") }
             Rule(Modifier.padding(horizontal = MARGIN))
-            BodyweightRow(stats.body) { nav.open("bodyweight") }
         }
         Row(Modifier.fillMaxWidth().clickable(role = Role.Button) {
-            if (unfolded) onFold(rowsPx + if (sets) actionsPx else 0)
+            if (unfolded) onFold(rowsPx + if (sets && own) actionsPx else 0)
             unfolded = !unfolded
         }.padding(horizontal = MARGIN, vertical = 16.dp)) {
             Text(if (unfolded) "Show less" else "Show more", Modifier.weight(1f), style = type.labelLarge)
-            if (sets && !unfolded && stats.body.isStale()) Text("weigh-in due", style = type.bodyMedium, color = attention)
         }
         Rule(Modifier.padding(horizontal = MARGIN))
     }
@@ -119,9 +117,8 @@ fun MuscleLedger(week: Week, measure: Measure, stats: Stats, exercises: List<Exe
 /** What each exercise added to each muscle, in what [measure] counts. */
 private fun Week.shares(measure: Measure, exercises: List<Exercise>): Map<String, Map<String, Double>> = when (measure) {
     Measure.Sets -> sessions.credits(exercises).mapValues { (_, from) -> from.mapValues { it.value.hard } }
-    Measure.Hours -> sessions.timeByExercise().mapValues { it.value / 3600 }.byMuscle(exercises)
     Measure.Volume -> sessions.volumeByExercise().byMuscle(exercises)
-    Measure.Load -> emptyMap()  // not all of it is from lifting
+    Measure.Load, Measure.Hours -> emptyMap()  // not all of it is from lifting
 }
 
 /** Filled up to [filled], where 1 is all of it, on a line that is thicker where the [goal] is. A [mark] is one place on it. */
@@ -174,16 +171,19 @@ fun MuscleScreen(
     val from = remember(week, measure, exercises) { week.shares(measure, exercises)[muscle].orEmpty() }
     val heavy = remember(week, exercises) { week.sessions.credits(exercises)[muscle].total().heavy }
     val total = from.values.sum()
+    // As on Week.
+    val neglected = remember(stats, goal, exercises) { goal != null && muscle in stats.neglected(mapOf(muscle to goal), exercises) }
     Page(muscle, nav::back) {
         item {
             BigFigure(
                 if (sets) setCount(total) else measure.text(total),
                 when (measure) {
                     Measure.Sets -> "hard sets"
-                    Measure.Hours -> "lifting and rest"
+                    Measure.Hours -> "time"
                     Measure.Volume -> "volume"
                     Measure.Load -> "strain"
                 } + if (week == weeks.last()) " $period" else ", $period",
+                if (sets && week == weeks.last() && neglected) attention else colors.onSurface,
             )
             if (sets && total > 0) Note("${if (heavy > 0) setCount(heavy) else "None"} of them heavy", Modifier.padding(horizontal = MARGIN), type.bodyLarge)
         }

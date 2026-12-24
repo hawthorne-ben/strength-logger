@@ -58,8 +58,8 @@ import com.strengthlogger.app.watch.WatchProtocol
 const val WEEKS = 12
 
 /**
- * Whether you are doing enough. First what there was of each sport in a week next to its goal, and what it
- * took out of you. Then twelve weeks, what each muscle got, and everything you did that week, here and on Strava. Pulling down runs [onRefresh], if there is something to ask.
+ * Whether you are doing enough. First what there was of each sport and muscle in a week next to its goal, then what it
+ * took out of you, and everything you did that week, here and on Strava. Looking back over twelve weeks comes last. Pulling down runs [onRefresh], if there is something to ask.
  */
 @Composable
 fun WeekScreen(
@@ -79,7 +79,10 @@ private fun WeekPage(
     val today = LocalDate.now()
     val weeks = remember(stats, activities, exercises, sports.ftp, today) {
         val loads = stats.loadByDay(activities, exercises, sports.ftp)
-        stats.weeks(WEEKS, today).map { week -> week.copy(load = (0L..6L).sumOf { loads[week.start.plusDays(it)] ?: 0.0 }) }
+        stats.weeks(WEEKS, today).map { week -> week.copy(
+            load = (0L..6L).sumOf { loads[week.start.plusDays(it)] ?: 0.0 },
+            otherMinutes = activities.filter { it.date() in week.start..week.start.plusDays(6) }.sumOf { it.movingSec } / 60,
+        ) }
     }
     // The week the page is about, and the one read in the chart, which changes nothing above it.
     var picked by rememberSaveable(stats, today) { mutableIntStateOf(weeks.lastIndex) }
@@ -111,27 +114,18 @@ private fun WeekPage(
                 WeekPicker(if (current) "Last 7 days" else week.text(), { show(picked - 1) }.takeIf { picked > 0 }, { show(picked + 1) }.takeIf { !current })
                 Legend(kinds.values.flatten().distinct().sorted(), Modifier.weight(1f))
             }
-            // Down to what it was: after the title, the days, the load, and what there is about lifting.
-            val below = 3 + (if (problem != null) 1 else 0) + if (stats.sessions.isNotEmpty()) 2 else 0
+            // Down to what it was: after the title, the days, the muscles if there are any, and the load.
+            val below = 3 + (if (problem != null) 1 else 0) + if (stats.sessions.isNotEmpty()) 1 else 0
             val toList: () -> Unit = { scope.launch { list.animateScrollToItem(below, -bar) } }
             DayStrip(week, kinds, toList.takeIf { week.sessions.isNotEmpty() || others.isNotEmpty() })
             SportRows(week, activities, exercises, goals, sports, nav)
         }
+        if (stats.sessions.isNotEmpty()) item(key = "muscles") { MuscleLedger(week, Measure.Sets, stats, exercises, goals, nav, onFold) }
         item(key = "load") {
             if (sleep.average(week.start, week.start.plusDays(6)) == null) Spacer(Modifier.height(16.dp)) else SectionLabel("Strain and sleep")
             LoadRow(week, soFar, activities, exercises, sports, current, nav)
             SleepRows(week, sleep, nav)
         }
-        if (stats.sessions.isNotEmpty()) item(key = "stats") {
-            val one = weeks[read]
-            WeeklyStats(weeks, read, measure, { measure = it }, { read = it }, { nav.open("consistency") }, if (read == picked) null else ({ show(read); scope.launch { list.animateScrollToItem(0) } }))
-            when (measure) {
-                Measure.Sets -> {}  // for this week they are below
-                Measure.Load -> SportLedger(one, during(one), exercises, sports, nav)
-                else -> MuscleLedger(one, measure, stats, exercises, goals, nav, onFold)
-            }
-        }
-        if (stats.sessions.isNotEmpty()) item(key = "muscles") { MuscleLedger(week, Measure.Sets, stats, exercises, goals, nav, onFold) }
         item { SectionLabel(if (activities.isEmpty()) "Workouts" else "Activities") }
         if (week.sessions.isEmpty() && others.isEmpty()) {
             item { Note("None in these 7 days.", Modifier.padding(start = MARGIN, end = MARGIN, bottom = 16.dp), type.bodyLarge) }
@@ -150,7 +144,20 @@ private fun WeekPage(
                 ActionRow("All ${if (all == 1) "" else "$all "}${if (activities.isEmpty()) "workouts" else "activities"}") { nav.open("log") }
                 Rule(Modifier.padding(horizontal = MARGIN))
             }
-            ActionRow("Connections") { nav.open("connections") }
+        }
+        if (stats.sessions.isNotEmpty()) item(key = "stats") {
+            val one = weeks[read]
+            WeeklyStats(weeks, read, measure, { measure = it }, { read = it }, { nav.open("consistency") }, if (read == picked) null else ({ show(read); scope.launch { list.animateScrollToItem(0) } }))
+            when (measure) {
+                Measure.Load, Measure.Hours -> SportLedger(one, measure, during(one), exercises, sports, nav)
+                else -> MuscleLedger(one, measure, stats, exercises, goals, nav, onFold, own = false)
+            }
+        }
+        item {
+            // The muscles end in a line of their own.
+            val open = stats.sessions.isNotEmpty() && (measure == Measure.Load || measure == Measure.Hours)
+            if (open) Spacer(Modifier.height(8.dp))
+            RuledAction("Connections", above = open) { nav.open("connections") }
         }
     }
 }
@@ -322,14 +329,28 @@ private fun Mark(kind: Kind, side: Dp) {
 private fun ActivityRow(activity: Activity, nav: Navigator, onCommute: (Activity, Boolean) -> Unit) {
     val mine = activity.logged
     val context = LocalContext.current
+    @Composable
+    fun Options() {
+        val commute = (if (activity.isCommute) "Not a commute" else "Mark as commute") to { onCommute(activity, !activity.isCommute) }
+        val canBe = activity.isCommute || activity.canBeCommute && (activity.ownCommute != null || activity.meters < COMMUTE_MAYBE && activity.movingSec < 3600)
+        val actions = listOfNotNull(ON_STRAVA to { context.showOnStrava(activity) }, commute.takeIf { canBe })
+        // What you typed in has them on its own page.
+        if (mine == null) Box(Modifier.padding(start = 12.dp).tucked()) { ActionMenu("Options for ${activity.label}", *actions.toTypedArray(), bold = ON_STRAVA) }
+    }
+    // Getting somewhere is worth a line, not a heading.
+    if (activity.isCommute) return Column(Modifier.opening(activity, nav).padding(horizontal = MARGIN)) {
+        Rule()
+        Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Note(activity.date().format(commuteDay), Modifier.width(52.dp), type.bodySmall)
+            Note("Commute", Modifier.padding(end = 12.dp))
+            Note(activity.figures().joinToString("  ·  "), Modifier.weight(1f))
+            Options()
+        }
+    }
     DayRow(activity.date(), Modifier.opening(activity, nav)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(activity.heading, Modifier.weight(1f), style = type.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val commute = (if (activity.isCommute) "Not a commute" else "Mark as commute") to { onCommute(activity, !activity.isCommute) }
-            val canBe = activity.isCommute || activity.canBeCommute && (activity.ownCommute != null || activity.meters < COMMUTE_MAYBE && activity.movingSec < 3600)
-            val actions = listOfNotNull(ON_STRAVA to { context.showOnStrava(activity) }, commute.takeIf { canBe })
-            // What you typed in has them on its own page.
-            if (mine == null) Box(Modifier.padding(start = 12.dp).tucked()) { ActionMenu("Options for ${activity.label}", *actions.toTypedArray(), bold = ON_STRAVA) }
+            Text(activity.label, Modifier.weight(1f), style = type.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Options()
         }
         activity.title?.let { Note(it) }
         Note(activity.figures().joinToString("  ·  "))
@@ -356,7 +377,7 @@ internal fun Context.showOnStrava(activity: Activity) {
     }
 }
 
-private val Activity.heading get() = if (isCommute) "Commute" else label
+private val commuteDay = DateTimeFormatter.ofPattern("EEE d")
 
 /** A three dot button that takes up no more than its dots, so that it fits a line of text and ends where the line does. It can still be tapped all around them. */
 internal fun Modifier.tucked() = layout { measurable, constraints ->
@@ -411,7 +432,7 @@ private fun DayRow(day: LocalDate, modifier: Modifier, content: @Composable Colu
 /** Asked so that bad days can be left out when judging progress. */
 @Composable
 private fun ConditionPicker(condition: Condition?, onPick: (Condition?) -> Unit) {
-    Column(Modifier.padding(start = MARGIN, end = MARGIN, top = 24.dp)) {
+    Column(Modifier.padding(horizontal = MARGIN)) {
         Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             (listOf(null) + Condition.entries).forEach { one ->
                 val chosen = one == condition
@@ -445,18 +466,26 @@ fun WorkoutDetail(
     }
     val upload = connections.uploads[id]
     var deleting by remember { mutableStateOf(false) }
+    var naming by remember { mutableStateOf(false) }
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    // Straight after finishing it is offered on the page.
+    val canSave = !justFinished && !naming && templates.none { it.template.id == past.session.templateId } && past.sets.any { it.done }
     Page(
         past.session.name, if (justFinished) null else nav::back,
         action = {
             val delete = "Delete workout" to { deleting = true }
             val send = "Send to Strava" to { sync.send(id); Unit }
-            if (connections.strava.connected && (upload == null || upload.error != null)) ActionMenu("Workout options", send, delete)
-            else ActionMenu("Workout options", delete)
+            val save = "Save as template" to { naming = true; scope.launch { list.animateScrollToItem(0) }; Unit }
+            val canSend = connections.strava.connected && (upload == null || upload.error != null)
+            ActionMenu("Workout options", *listOfNotNull(send.takeIf { canSend }, save.takeIf { canSave }, delete).toTypedArray())
         },
-        footer = { if (justFinished) FooterButton("Close") { nav.clear() } },
+        footer = { if (justFinished) FooterButton("Close") { nav.clear() } }, state = list,
     ) {
         item {
             if (!justFinished) Note(dayText(past.session.startedAt), Modifier.padding(start = MARGIN, bottom = 20.dp))
+            // How it went, before what it was made of.
+            form.text()?.let { Text(it, Modifier.padding(start = MARGIN, end = MARGIN, bottom = 16.dp), style = type.headlineSmall) }
             val load = "Strain" to "${past.load(remember(exercises) { exercises.associateBy { it.name.lowercase() } }).roundToInt()}"
             if (past.onlyYoga) Figures("Time" to minutesText(past.minutes), load, "Effort" to (past.sets.yoga().mapNotNull { it.effort }.maxOrNull() ?: Yoga.usual).name)
             else Figures(
@@ -465,7 +494,6 @@ fun WorkoutDetail(
                 else countText(past.sets.count { it.isClimb && it.done }, "climb").split(" ").let { (count, noun) -> noun.replaceFirstChar { it.uppercase() } to count },
             )
             remember(sleep, past) { sleep.on(past.date()) }?.line()?.let { Text(it, Modifier.padding(start = MARGIN, end = MARGIN, top = 12.dp), style = type.bodyLarge) }
-            form.text()?.let { Text(it, Modifier.padding(start = MARGIN, end = MARGIN, top = 12.dp), style = type.bodyLarge) }
             fun took(some: List<SessionSet>) = some.sumOf { timings[it.id]?.liftSec ?: 0 }.takeIf { it > 0 }
             val stretched = took(past.sets.yoga())
             val lifted = took(past.sets.filter { !it.isYoga })
@@ -505,8 +533,7 @@ fun WorkoutDetail(
                 }
             }
         }
-        item { ConditionPicker(past.session.condition) { write { repository.setCondition(id, it) } } }
-        item { TemplateOffer(past, justFinished, templates, repository, write) }
+        if (justFinished || naming) item(key = "template") { TemplateOffer(past, templates, repository, write) }
         item {
             Row(Modifier.fillMaxWidth().padding(end = MARGIN), verticalAlignment = Alignment.CenterVertically) {
                 SectionLabel("Exercises")
@@ -532,6 +559,10 @@ fun WorkoutDetail(
                 if (!group.first().isYoga && group.any { timings[it.id]?.liftSec != null }) TimedSetLines(group, timings, below, easy) else SetLines(group, below, easy)
             }
         }
+        item {
+            SectionLabel("How you felt")
+            ConditionPicker(past.session.condition) { write { repository.setCondition(id, it) } }
+        }
     }
     if (deleting) {
         Confirm("Delete this workout?", "It will be removed from your history and records. This can't be undone.", "Delete", { deleting = false }) {
@@ -541,9 +572,10 @@ fun WorkoutDetail(
     }
 }
 
+/** To save a workout as a template, or straight after it, to keep the one it came from up to date. */
 @Composable
 private fun TemplateOffer(
-    past: PastSession, justFinished: Boolean, templates: List<TemplateWithSets>,
+    past: PastSession, templates: List<TemplateWithSets>,
     repository: WorkoutRepository, write: Writer,
 ) {
     val done = past.sets.filter { it.done }
@@ -552,7 +584,7 @@ private fun TemplateOffer(
     fun plan(sets: List<SessionSet>) = sets.lifting().groupingBy { listOf(it.exercise, it.reps, it.weightLb) }.eachCount() to (sets.climbing() + sets.yoga()).map { it.exercise }.toSet()
     var message by remember { mutableStateOf<String?>(null) }
     var name by remember { mutableStateOf("") }
-    val differs = template != null && justFinished && plan(past.sets) != plan(template.sets)
+    val differs = template != null && plan(past.sets) != plan(template.sets)
     if (message == null && template != null && !differs) return
     Column(Modifier.padding(start = MARGIN, end = MARGIN, top = 24.dp)) {
         if (message != null) {

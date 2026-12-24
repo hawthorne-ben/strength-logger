@@ -21,7 +21,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.strengthlogger.app.data.*
 
-/** Every exercise you have done and how it is going: what needs something first, then the rest, the latest first. */
+/** Every exercise you have done and how it is going: what needs something first, then the rest, the latest first. Body weight counts in some of them, so it is here too, and first if it is due. */
 @Composable
 fun LiftsScreen(stats: Stats, exercises: List<Exercise>, templates: List<TemplateWithSets>, nav: Navigator) {
     var query by rememberSaveable { mutableStateOf("") }
@@ -50,11 +50,16 @@ fun LiftsScreen(stats: Stats, exercises: List<Exercise>, templates: List<Templat
                     item { Note("Exercises show up here once you finish a workout with them.", Modifier.padding(horizontal = MARGIN, vertical = 20.dp), type.bodyLarge) }
                 }
                 val rest = done.filter { it !in ready && it !in flat }
+                if (stats.body.isStale()) item(key = "body") { BodyweightRow(stats.body) { nav.open("bodyweight") } }
                 for ((title, names) in listOf("Ready for more" to ready.keys, "No progress" to flat.keys, (if (ready.isEmpty() && flat.isEmpty()) "" else "The rest") to rest)) {
                     if (names.isEmpty()) continue
                     if (title.isNotEmpty()) stickyLabel(title)
                     items(names.toList(), key = { it }) { LiftRow(it, stats, ready[it], flat[it], open) }
                 }
+            }
+            if (query.isBlank() && !stats.body.isStale()) item(key = "body") {
+                if (done.isEmpty()) Rule(Modifier.padding(horizontal = MARGIN))
+                BodyweightRow(stats.body) { nav.open("bodyweight") }
             }
             item(key = "all") { ActionRow("All exercises, or add your own") { nav.open("exercises") } }
     }

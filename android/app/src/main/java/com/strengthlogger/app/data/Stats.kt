@@ -38,10 +38,10 @@ fun List<PastSession>.usualWarmupSec(): Int? {
 fun minutesText(minutes: Int) = if (minutes >= 60) "${minutes / 60}h ${minutes % 60}m" else "${minutes}m"
 
 /** The workouts of the seven days from [start]. */
-data class Week(val start: LocalDate, val sessions: List<PastSession>, /** Of everything, if that was added up. */ val load: Double = 0.0) {
+data class Week(val start: LocalDate, val sessions: List<PastSession>, /** Of everything, if that was added up. */ val load: Double = 0.0, /** Of what was done elsewhere. */ val otherMinutes: Int = 0) {
     val volumeLb = sessions.sumOf { it.volumeLb }
     val hardSets = sessions.sumOf { it.hardSets.size }
-    val minutes = sessions.sumOf { it.minutes }
+    val minutes = sessions.sumOf { it.minutes } + otherMinutes
 }
 
 data class ExerciseDay(val session: Session, val sets: List<SessionSet>, val bodyLb: Double? = null) {

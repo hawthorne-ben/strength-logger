@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
@@ -23,7 +24,7 @@ fun TodayScreen(
     templates: List<TemplateWithSets>, stats: Stats, exercises: List<Exercise>, goals: Map<String, Goal>, busy: Boolean,
     onStart: (String?) -> Unit, nav: Navigator,
     activities: List<Activity> = emptyList(), sports: Sports = Sports(), sleep: SleepLog = SleepLog(),
-    refreshing: Boolean = false, problem: String? = null, onRefresh: (() -> Unit)? = null, soFar: Stats = stats,
+    refreshing: Boolean = false, problem: String? = null, onRefresh: (() -> Unit)? = null, soFar: Stats = stats, backupStuck: Boolean = false,
 ) = Refreshable(refreshing, onRefresh) { asked ->
     val today = LocalDate.now()
     val plan = remember(stats, templates, exercises, goals, activities, sports, sleep, today) { stats.todayPlan(templates, exercises, goals, activities, sports, today, sleep = sleep) }
@@ -46,6 +47,12 @@ fun TodayScreen(
 
     Page("Today", moves = false, large = { DayLine(soFar, activities, exercises, sports, sleep, today, nav) }) {
         if (asked && problem != null) item { Text(problem, Modifier.padding(start = MARGIN, end = MARGIN, bottom = 16.dp), style = type.bodyLarge) }
+        if (backupStuck) item(key = "backup") {
+            Text(
+                "Your workouts aren't being backed up",
+                Modifier.fillMaxWidth().clickable(role = Role.Button) { nav.open("connections") }.padding(horizontal = MARGIN, vertical = 12.dp), style = type.bodyLarge, color = attention,
+            )
+        }
         if (!nothingYet) item(key = "done") { Rule(Modifier.padding(horizontal = MARGIN)) }
         items(doneToday, key = { if (it is PastSession) it.session.id else (it as Activity).key }) { one ->
             if (one is PastSession) LineItem(one.session.name, Modifier.clickable { nav.open("past", one.session.id) }, note = timeText(one.session.startedAt)) {
@@ -124,6 +131,8 @@ fun TodayScreen(
             ActionRow("Suggest a workout") { nav.open("suggest", newId()) }
             Rule(Modifier.padding(horizontal = MARGIN))
             ActionRow(if (templates.isEmpty()) "New template, or start from scratch" else "All templates, or start from scratch") { nav.open("templates") }
+            Rule(Modifier.padding(horizontal = MARGIN))
+            ActionRow(LOG_CARDIO) { nav.open("cardio") }
         }
     }
 }

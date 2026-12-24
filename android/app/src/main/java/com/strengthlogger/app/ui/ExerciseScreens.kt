@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -12,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -146,11 +148,30 @@ fun ExerciseDetail(
         ready != null && heaviest > 0 && !ExerciseLibrary.isAssisted(name) -> "It doesn't go heavier than ${WatchProtocol.formatWeight(heaviest)} lb" to { write { repository.setMost(name, heaviest) } }
         else -> null
     }
+    var all by rememberSaveable { mutableStateOf(false) }
+    // What you did last time, before what follows from all of them.
+    fun LazyListScope.history() {
+        if (days.isEmpty()) return
+        item { SectionLabel("History") }
+        items(if (all) days else days.take(TIMES), key = { it.session.id }) { day ->
+            Column(Modifier.fillMaxWidth().clickable { nav.open("past", day.session.id) }.padding(horizontal = MARGIN)) {
+                Rule()
+                Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(dayText(day.session.startedAt), Modifier.weight(1f), style = type.titleMedium)
+                    Note(day.session.name)
+                }
+                SetLines(day.sets, Modifier.padding(bottom = 14.dp))
+            }
+        }
+        if (days.size > TIMES) item(key = "times") { RuledAction(if (all) "Show less" else "Show all ${days.size}") { all = !all } }
+    }
     Page(name, nav::back, action = { if (limit != null) ActionMenu("Options for $name", limit) }) {
         if (climb && days.isNotEmpty()) {
             item { ClimbProgress(name, stats) }
+            history()
         } else if (name == Yoga.NAME) {
             item { YogaProgress(stats) }
+            history()
         } else if (working.isEmpty()) {
             ExerciseLibrary.about(name)?.let { item { Text(it, Modifier.padding(start = MARGIN, end = MARGIN, bottom = 12.dp), style = type.bodyLarge) } }
             item {
@@ -159,6 +180,7 @@ fun ExerciseDetail(
                     Modifier.padding(horizontal = MARGIN), type.bodyLarge,
                 )
             }
+            history()
         } else {
             item {
                 if (long) {
@@ -212,6 +234,7 @@ fun ExerciseDetail(
                     ProgressChart(points, when (course?.gauge) { Gauge.LongSets -> null; Gauge.Reps -> "reps"; else -> "lb" })
                 }
             }
+            history()
             if (weighted && share == 0.0 && !long) {
                 item {
                     RepMaxes(telling.maxOf { it.estimatedMax() }, upNext?.let { set ->
@@ -244,19 +267,11 @@ fun ExerciseDetail(
                 )
             }
         }
-        if (days.isNotEmpty()) item { SectionLabel("History") }
-        items(days, key = { it.session.id }) { day ->
-            Column(Modifier.fillMaxWidth().clickable { nav.open("past", day.session.id) }.padding(horizontal = MARGIN)) {
-                Rule()
-                Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(dayText(day.session.startedAt), Modifier.weight(1f), style = type.titleMedium)
-                    Note(day.session.name)
-                }
-                SetLines(day.sets, Modifier.padding(bottom = 14.dp))
-            }
-        }
     }
 }
+
+/** How many of the last times show without asking. */
+private const val TIMES = 3
 
 @Composable
 private fun RepMaxes(oneRepMax: Double, onUse: ((RepMax) -> Unit)?) {
