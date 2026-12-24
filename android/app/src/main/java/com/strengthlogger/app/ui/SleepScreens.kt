@@ -89,7 +89,7 @@ private fun Tonight.why(): String? = listOfNotNull(
  * today was one. With [past] it is all as it was at the end of that day.
  */
 @Composable
-fun SleepScreen(sleep: SleepLog, nav: Navigator, bigDay: Boolean = false, lead: SleepLead = SleepLead.Debt, past: LocalDate? = null) {
+fun SleepScreen(sleep: SleepLog, nav: Navigator, bigDay: Boolean = false, lead: SleepLead = SleepLead.Debt, past: LocalDate? = null, onNap: (Nap, Boolean) -> Unit = { _, _ -> }) {
     val today = past ?: LocalDate.now()
     val state = remember(sleep, today) { sleep.on(today) }
     val every = remember(sleep, today) { (0L until SLEEP_ALL).map { today.minusDays(it) }.map { it to sleep[it] }.dropLastWhile { it.second == null } }
@@ -108,7 +108,7 @@ fun SleepScreen(sleep: SleepLog, nav: Navigator, bigDay: Boolean = false, lead: 
         // Without the one that was asked for, there is still the debt.
         val first = if (lead == SleepLead.Night && night != null || lead == SleepLead.Average && average != null) lead else SleepLead.Debt
         when (first) {
-            SleepLead.Night -> item { LastNight(night!!, state) }
+            SleepLead.Night -> item { LastNight(night!!, sleep.naps(night).count { it.counts }, state) }
             SleepLead.Average -> item {
                 OverTime(sleep, today, average!!) {
                     Column(Modifier.weight(1f)) {
@@ -153,7 +153,7 @@ fun SleepScreen(sleep: SleepLog, nav: Navigator, bigDay: Boolean = false, lead: 
             if (all) item(key = "week$i") { WeekOfSleep(weeks[i], first = i == 0) }
             items(nights.size, key = { "${nights[it].first}" }) { n ->
                 val (day, night) = nights[n]
-                Night(day, night, from, to, weeks[i], open = read == "$day") { read = if (read == "$day") null else "$day" }
+                Night(day, night, night?.let(sleep::naps).orEmpty(), from, to, weeks[i], open = read == "$day", onNap) { read = if (read == "$day") null else "$day" }
             }
         }
         if (every.size > SLEEP_SHOWN) item(key = "more") {
@@ -164,11 +164,11 @@ fun SleepScreen(sleep: SleepLog, nav: Navigator, bigDay: Boolean = false, lead: 
 
 /** When it was, and how it compares if it was short. */
 @Composable
-private fun LastNight(night: SleepNight, state: SleepState?) = Column(Modifier.padding(horizontal = MARGIN)) {
+private fun LastNight(night: SleepNight, naps: Int, state: SleepState?) = Column(Modifier.padding(horizontal = MARGIN)) {
     Text(slept(night.minutes!!), style = type.displayLarge)
     Text("last night", style = type.bodyLarge)
     night.times()?.let { Note(it, style = type.bodyLarge) }
-    if (night.napMinutes > 0) Note("and a ${slept(night.napMinutes)} nap", style = type.bodyLarge)
+    if (night.napMinutes > 0) Note(if (naps > 1) "and ${slept(night.napMinutes)} of naps" else "and a ${slept(night.napMinutes)} nap", style = type.bodyLarge)
     // Of the night alone, whatever the debt is.
     if (state != null && state.nightIsShort) Text(
         "${slept(state.under)} less than usual", style = type.bodyLarge, color = if (state.copy(debt = 0).level >= SleepLevel.Short) attention else colors.onSurface,
@@ -284,10 +284,10 @@ private val LENGTH = 76.dp
 
 /**
  * From going to bed until waking up, on the same clock as the others, and how much of that was sleep. The two dashed lines
- * behind it are when that is on average in its [week]. Tapping it shows the times.
+ * behind it are when that is on average in its [week]. Tapping it shows the times, also of [naps], where one can be left out.
  */
 @Composable
-private fun Night(day: LocalDate, night: SleepNight?, from: Int, to: Int, week: SleepWeek, open: Boolean, onClick: () -> Unit) {
+private fun Night(day: LocalDate, night: SleepNight?, naps: List<Nap>, from: Int, to: Int, week: SleepWeek, open: Boolean, onNap: (Nap, Boolean) -> Unit, onClick: () -> Unit) {
     val ink = colors.primary
     val rule = colors.outlineVariant
     val usual = colors.outline.copy(alpha = 0.6f)
@@ -298,7 +298,8 @@ private fun Night(day: LocalDate, night: SleepNight?, from: Int, to: Int, week: 
     val times = if (bed != null && wake != null) "${time(bed).format(clockFormat)} – ${time(wake).format(clockFormat)}" else null
     val spoken = label + ": " + (if (times != null) "${slept(night!!.minutes!!)}, ${times.replace("–", "to")}" else "not known") +
         if ((night?.napMinutes ?: 0) > 0) ", nap ${slept(night!!.napMinutes)}" else ""
-    Column(Modifier.fillMaxWidth().clickable(times != null, onClickLabel = if (open) "Hide times" else "Show times", onClick = onClick).padding(horizontal = MARGIN)) {
+    val more = times != null || naps.isNotEmpty()
+    Column(Modifier.fillMaxWidth().clickable(more, onClickLabel = if (open) "Hide times" else "Show times", onClick = onClick).padding(horizontal = MARGIN)) {
         Row(Modifier.height(IntrinsicSize.Min).heightIn(min = 40.dp).clearAndSetSemantics { contentDescription = spoken }, verticalAlignment = Alignment.CenterVertically) {
             Text(label, Modifier.width(DAY), style = type.bodyMedium, color = if (day == today) colors.onSurface else colors.onSurfaceVariant)
             Canvas(Modifier.weight(1f).fillMaxHeight()) {
@@ -316,8 +317,15 @@ private fun Night(day: LocalDate, night: SleepNight?, from: Int, to: Int, week: 
                 night?.napMinutes?.takeIf { it > 0 }?.let { Note("+ ${slept(it)} nap", style = type.labelSmall) }
             }
         }
-        AnimatedVisibility(open && times != null, enter = expandVertically(tween(Motion.MOVE)) + fadeIn(tween(Motion.MOVE)), exit = shrinkVertically(tween(Motion.MOVE)) + fadeOut(tween(Motion.QUICK))) {
-            Note(night?.times().orEmpty(), Modifier.padding(start = DAY, top = 2.dp, bottom = 10.dp))
+        AnimatedVisibility(open && more, enter = expandVertically(tween(Motion.MOVE)) + fadeIn(tween(Motion.MOVE)), exit = shrinkVertically(tween(Motion.MOVE)) + fadeOut(tween(Motion.QUICK))) {
+            Column(Modifier.padding(start = DAY, top = 2.dp, bottom = 10.dp)) {
+                night?.times()?.let { Note(it) }
+                for (nap in naps) Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val at = "${time(night!!.clock(nap.from)).format(clockFormat)} – ${time(night.clock(nap.to)).format(clockFormat)}"
+                    Note("Nap, $at  ·  ${if (nap.counts) slept(nap.minutes) else "not counted"}", Modifier.weight(1f))
+                    Box(Modifier.padding(start = 12.dp).tucked()) { ActionMenu("Options for the nap at ${at.substringBefore(" –")}", (if (nap.counts) "Not a nap" else "Count this nap") to { onNap(nap, !nap.counts) }) }
+                }
+            }
         }
     }
 }

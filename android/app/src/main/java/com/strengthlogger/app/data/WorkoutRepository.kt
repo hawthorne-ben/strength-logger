@@ -137,10 +137,13 @@ class WorkoutRepository(
 
     // ---- Sleep ----
 
-    val sleep: Flow<SleepLog> = dao.nights().distinctUntilChanged().map(::SleepLog)
+    val sleep: Flow<SleepLog> = combine(dao.nights(), dao.notNaps(), ::SleepLog).distinctUntilChanged()
 
     /** What is read again replaces what there was. */
     suspend fun saveNights(nights: List<SleepNight>) = dao.upsertNights(nights)
+
+    /** Whether [nap] was one. Kept apart from the nights, which are read again. */
+    suspend fun setNap(nap: Nap, was: Boolean) = if (was) dao.clearNotNaps(nap.from, nap.to) else dao.upsert(NotNap(nap.from, nap.to))
 
     // ---- Session ----
 
@@ -338,6 +341,7 @@ class WorkoutRepository(
             val commutes = old.allCommutes()
             val settings = old.allSettings()
             val nights = old.allNights()
+            val notNaps = old.allNotNaps()
             db.withTransaction {
                 templates.forEach {
                     dao.template(it.template.id)?.takeIf(replaceable)?.let { mine -> dao.deleteTemplate(mine.template.id) }
@@ -357,6 +361,7 @@ class WorkoutRepository(
                 commutes.forEach { dao.insertNew(it) }
                 settings.forEach { dao.insertNew(it) }
                 dao.insertNewNights(nights)
+                notNaps.forEach { dao.insertNew(it) }
                 // What was just added goes by the settings on the phone.
                 dao.ownSidesNow().forEach { setEachSide(it.exercise, it.eachSide) }
             }

@@ -181,7 +181,13 @@ data class SleepNight(
     val offsetSec: Int,
     /** The app that recorded it. */
     val source: String,
+    /** When the naps were, like "1797000000-1797002400-38": from, to, and the minutes asleep. See [napList]. */
+    @ColumnInfo(defaultValue = "''") val naps: String = "",
 )
+
+/** Something recorded as a nap that wasn't one, like the watch lying on a table. In epoch seconds. */
+@Entity
+data class NotNap(@PrimaryKey val startedAt: Long, val endedAt: Long)
 
 /** Whether a ride on Strava was a commute, where you said so yourself. */
 @Entity

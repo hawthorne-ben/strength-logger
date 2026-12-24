@@ -73,6 +73,8 @@ class SleepScreenTest {
             "debt" to SleepLog((0..3).map { night(it, 390 + it) }),
             "worse" to SleepLog((0..27).map { i -> if (i < 7) night(i, 395 + i * 7 % 30, 50 + i * 11 % 40) else night(i, 455 + i * 7 % 40, i * 11 % 40) }),
             "irregular" to SleepLog(listOf(0, 100, 40, 60, 10, 90, 210).mapIndexed { i, late -> night(i, 520 - late * 3 / 4, late) }))
+        val napped = night(0, 458, nap = 165).let { it.copy(naps = "${it.wokeAt!! + 25_000}-${it.wokeAt!! + 27_700}-45,${it.wokeAt!! + 29_000}-${it.wokeAt!! + 36_200}-120") }
+        var notNaps by mutableStateOf(emptyList<NotNap>())
         runBlocking {
             for (sport in listOf(Kind.Ride, Kind.Climb, Kind.Yoga)) repo.setSportGoal(sport, usualGoal(sport))
             repo.saveTemplate("Upper", "Upper", newExercise("Bench Press", emptyList()) + newExercise("Barbell Row", emptyList()))
@@ -96,6 +98,7 @@ class SleepScreenTest {
                 "night" -> SleepScreen(log, nav, lead = SleepLead.Night)
                 "average" -> SleepScreen(log, nav, lead = SleepLead.Average)
                 "past" -> SleepScreen(log, nav, lead = SleepLead.Average, past = today.minusDays(7))
+                "naps" -> SleepScreen(SleepLog(before + napped, notNaps), nav, lead = SleepLead.Night) { nap, was -> notNaps = if (was) emptyList() else listOf(NotNap(nap.from, nap.to)) }
                 "bigday" -> SleepScreen(log, nav, true)
                 "exercise" -> ExerciseDetail(Yoga.NAME, stats, ExerciseLibrary.builtIn, templates, null, nav, repo, writer)
                 "lifts" -> LiftsScreen(stats, ExerciseLibrary.builtIn, templates, nav)
@@ -103,8 +106,10 @@ class SleepScreenTest {
         }
         ui.waitUntilAtLeastOneExists(hasText("Arms"), 5000)
         ui.onNodeWithText("You slept", substring = true).assertDoesNotExist()
-        ui.onNodeWithText("7:38").assertExists().performClick()
+        ui.onNodeWithText("7h 38m").assertExists().performClick()
         assertEquals("sleep/Night", stack.last())
+        ui.onNodeWithText("Strain").performClick()
+        assertEquals("load/Day", stack.last())
         picture("${look}_60_today_fine")
         shown = "today" to "short"; picture("${look}_61_today_short")
         ui.onAllNodesWithText("You slept 2h 10m less than usual", substring = true).onFirst().assertExists()
@@ -168,6 +173,16 @@ class SleepScreenTest {
         shown = "sleep" to "debt"; picture("${look}_66_sleep_new")
         ui.onNodeWithText("Shows after 1 more night").assertExists()
         ui.onNodeWithText("is enough", substring = true).assertDoesNotExist()
+        shown = "naps" to "fine"
+        ui.onNodeWithText("and 2h 45m of naps").assertExists()
+        ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Show 4 weeks"))
+        ui.onNodeWithContentDescription("nap 2h 45m", substring = true).performClick()
+        picture("${look}_66b_naps")
+        ui.onAllNodesWithContentDescription("Options for the nap", substring = true).onLast().performClick()
+        ui.onNodeWithText("Not a nap").performClick()
+        ui.onNodeWithText("not counted", substring = true).assertExists()
+        ui.onNodeWithContentDescription("nap 45m", substring = true).assertExists()
+        picture("${look}_66c_naps")
         shown = "exercise" to "fine"; picture("${look}_67_exercise")
         shown = "lifts" to "fine"; picture("${look}_68_lifts")
     }

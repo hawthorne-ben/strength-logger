@@ -89,8 +89,8 @@ fun Activity.load(ftp: Int? = null): Double {
 /** As it is called on screen, where load is "strain": next to weights and volume, "load" reads as what is on the bar. */
 enum class LoadState { Low, Usual, High }
 
-/** What makes a day, or two in a row, heavy whatever is usual. */
-private const val HUGE_DAY = 120.0
+/** What makes a day, or two in a row, heavy whatever is usual. The first is also where every bar of strain a day ends. */
+const val HUGE_DAY = 120.0
 private const val BIG_DAY = 80.0
 
 private const val DAYS = 3L
@@ -106,8 +106,18 @@ data class Load(
     val huge: Double? = null,
     /** From when [average] is known for sure. Null if there is nothing yet. */
     val knownFrom: LocalDate? = null,
+    /** A day on average over the last seven, and over the last three. Those off count too, here and in [usually]. */
+    val week: Double = 0.0,
+    /** The last two days, the first one first. */
+    val lastTwo: Pair<Double, Double> = 0.0 to 0.0,
 ) {
-    val usual get() = average?.let { LIGHT * it..HEAVY * it }
+    val recentADay get() = recent / DAYS
+
+    /** A day on average in the four weeks before the last three days. */
+    val usually get() = average?.let { it / DAYS }
+
+    /** Whether the last three days together are what makes it [LoadState.High]. */
+    val overUsual get() = average != null && recent > HEAVY * average
 }
 
 fun Stats.loadByDay(activities: List<Activity>, exercises: List<Exercise>, ftp: Int? = null, zone: ZoneId = ZoneId.systemDefault()): Map<LocalDate, Double> {
@@ -119,14 +129,15 @@ fun Stats.loadByDay(activities: List<Activity>, exercises: List<Exercise>, ftp: 
 /**
  * The last three days next to what is usual. Today only counts once you have done something, so
  * that a morning isn't a rest day. Rides go back further than lifting here does at first, and would
- * make the lifting look like a lot, so what is usual starts where the lifting does.
+ * make the lifting look like a lot, so what is usual starts where the lifting does. [over] if [today] is a day in
+ * the past, which counts whatever was done.
  */
 fun Stats.load(
-    activities: List<Activity>, exercises: List<Exercise>, ftp: Int? = null, today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault(),
+    activities: List<Activity>, exercises: List<Exercise>, ftp: Int? = null, today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault(), over: Boolean = false,
 ): Load {
     val byDay = loadByDay(activities, exercises, ftp, zone)
     fun on(day: LocalDate) = byDay[day] ?: 0.0
-    val to = if (on(today) > 0) today else today.minusDays(1)
+    val to = if (over || on(today) > 0) today else today.minusDays(1)
     val from = to.minusDays(DAYS - 1)
     val recent = (0 until DAYS).sumOf { on(to.minusDays(it)) }
     val first = sessions.minOfOrNull { it.session.day(zone) } ?: activities.minOfOrNull { it.date(zone) }
@@ -143,8 +154,12 @@ fun Stats.load(
         recent > HEAVY * average -> LoadState.High
         else -> LoadState.Usual
     }
-    return Load(recent, from, to, average, state, huge, first?.plusDays(14))
+    return Load(recent, from, to, average, state, huge, first?.plusDays(14), (0L..6L).sumOf { on(to.minusDays(it)) } / 7, on(to.minusDays(1)) to on(to))
 }
+
+/** Also with what is done so far of the workout under way. */
+fun Stats.with(active: ActiveWorkout?): Stats =
+    if (active == null || active.sets.none { it.done }) this else Stats(listOf(PastSession(active.session, active.sets, active.bodyLb)) + sessions, body)
 
 /** Whether [day] alone took a lot. */
 fun Stats.isBigDay(day: LocalDate, activities: List<Activity>, exercises: List<Exercise>, ftp: Int? = null, zone: ZoneId = ZoneId.systemDefault()) =
@@ -154,9 +169,9 @@ fun Stats.isBigDay(day: LocalDate, activities: List<Activity>, exercises: List<E
 data class LoadDay(val date: LocalDate, val amount: Double, val average: Double?)
 
 /** Up to [days] days, the oldest first, ending today or yesterday as [Stats.load] does. */
-fun loadDays(byDay: Map<LocalDate, Double>, today: LocalDate, days: Int = 84): List<LoadDay> {
+fun loadDays(byDay: Map<LocalDate, Double>, today: LocalDate, days: Int = 84, over: Boolean = false): List<LoadDay> {
     val first = byDay.filterValues { it > 0 }.keys.minOrNull() ?: return emptyList()
-    val to = if ((byDay[today] ?: 0.0) > 0) today else today.minusDays(1)
+    val to = if (over || (byDay[today] ?: 0.0) > 0) today else today.minusDays(1)
     return (days - 1L downTo 0).map { to.minusDays(it) }.filter { it >= first }.map { day ->
         LoadDay(day, byDay[day] ?: 0.0, if (day.minusDays(6) < first) null else (0L..6L).sumOf { byDay[day.minusDays(it)] ?: 0.0 } / 7)
     }

@@ -1,7 +1,5 @@
 package com.strengthlogger.app.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -10,21 +8,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.layout.FirstBaseline
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import com.strengthlogger.app.data.*
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.TextStyle
-import java.util.Locale
 
 /** What to do today: one workout and why that one. The others are below it. Each opens to a page with what is in it. */
 @Composable
@@ -32,7 +23,7 @@ fun TodayScreen(
     templates: List<TemplateWithSets>, stats: Stats, exercises: List<Exercise>, goals: Map<String, Goal>, busy: Boolean,
     onStart: (String?) -> Unit, nav: Navigator,
     activities: List<Activity> = emptyList(), sports: Sports = Sports(), sleep: SleepLog = SleepLog(),
-    refreshing: Boolean = false, problem: String? = null, onRefresh: (() -> Unit)? = null,
+    refreshing: Boolean = false, problem: String? = null, onRefresh: (() -> Unit)? = null, soFar: Stats = stats,
 ) = Refreshable(refreshing, onRefresh) { asked ->
     val today = LocalDate.now()
     val plan = remember(stats, templates, exercises, goals, activities, sports, sleep, today) { stats.todayPlan(templates, exercises, goals, activities, sports, today, sleep = sleep) }
@@ -47,18 +38,19 @@ fun TodayScreen(
     // All of a proposal leads to what it is about, around its own button.
     fun open(one: Proposal) = when {
         one.template != null -> nav.open("workout", one.template!!.template.id)
+        one is Proposal.Sport && one.up.easy == EasyBecause.Load || one is Proposal.Rest && one.why == RestBecause.Load -> nav.openStrain(StrainLead.Recent)
         one is Proposal.Sport -> nav.open("sport", "${one.up.goal.sport}")
         one is Proposal.Rest && one.why == RestBecause.Sleep -> nav.openSleep(if (plan.sleep?.byDebt == true) SleepLead.Debt else SleepLead.Night)
-        else -> nav.open("load")
+        else -> nav.openStrain(StrainLead.Day)
     }
 
-    Page("Today", moves = false, large = { Days(stats, activities, exercises, sports, sleep, today, nav) }) {
+    Page("Today", moves = false, large = { DayLine(soFar, activities, exercises, sports, sleep, today, nav) }) {
         if (asked && problem != null) item { Text(problem, Modifier.padding(start = MARGIN, end = MARGIN, bottom = 16.dp), style = type.bodyLarge) }
         if (!nothingYet) item(key = "done") { Rule(Modifier.padding(horizontal = MARGIN)) }
         items(doneToday, key = { if (it is PastSession) it.session.id else (it as Activity).key }) { one ->
             if (one is PastSession) LineItem(one.session.name, Modifier.clickable { nav.open("past", one.session.id) }, note = timeText(one.session.startedAt)) {
                 Note(if (one.sets.lifting().none { it.done } && one.isYoga) one.sets.yogaText().orEmpty() else countText(one.hardSets.size, "hard set"))
-            } else (one as Activity).let { LineItem(it.label, Modifier.opening(it), note = timeText(it.startedAt)) { Note(it.shortFigures().joinToString("  ·  ")) } }
+            } else (one as Activity).let { LineItem(it.label, Modifier.opening(it, nav), note = timeText(it.startedAt)) { Note(it.shortFigures().joinToString("  ·  ")) } }
         }
         if (templates.isEmpty()) {
             item {
@@ -94,7 +86,7 @@ fun TodayScreen(
                     }
                     is Proposal.Rest -> {
                         val severe = plan.sleep?.level == SleepLevel.Severe
-                        Text(first.reason(plan.sleep), below, style = type.bodyLarge, color = if (severe) attention else colors.onSurface)
+                        Text(first.reason(plan), below, style = type.bodyLarge, color = if (severe) attention else colors.onSurface)
                         if (first.yoga) BoxButton("Start yoga", wide, enabled = !busy, height = 56.dp) { onStart(yogaStart(templates)) }
                     }
                 }
@@ -111,7 +103,7 @@ fun TodayScreen(
                         Text(second.title, style = type.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         when (second) {
                             is Proposal.Sport -> Note(second.up.reason(plan))
-                            is Proposal.Rest -> Note(second.reason(plan.sleep))
+                            is Proposal.Rest -> Note(second.reason(plan))
                             is Proposal.Lift -> {}
                         }
                     }
@@ -186,15 +178,15 @@ private val Proposal.title get() = when (this) {
     is Proposal.Rest -> if (ride) (if (yoga) "Easy ride or yoga" else "Easy ride or rest") else if (yoga) "Yoga or rest" else "Rest day"
 }
 
-private fun Proposal.Rest.reason(sleep: SleepState?) = when (why) {
-    RestBecause.Load -> "The last 3 days were hard"
-    RestBecause.Sleep -> sleep?.text().orEmpty()
+private fun Proposal.Rest.reason(plan: TodayPlan) = when (why) {
+    RestBecause.Load -> plan.heavy?.why().orEmpty()
+    RestBecause.Sleep -> plan.sleep?.text().orEmpty()
     RestBecause.Tired -> "What you train is still tired"
 }
 
 private fun easyText(why: EasyBecause, plan: TodayPlan) = when (why) {
     EasyBecause.Sleep -> plan.sleep?.text().orEmpty()
-    EasyBecause.Load -> "The last 3 days were hard"
+    EasyBecause.Load -> plan.heavy?.why().orEmpty()
     EasyBecause.Legs -> plan.strain?.let(::strainText) ?: "Your legs might be tired" + plan.legDay?.let { " from ${if (it == LocalDate.now()) "today" else "yesterday"}'s lifting" }.orEmpty()
     EasyBecause.LastRide -> "Your last ride was hard"
     EasyBecause.BigRide -> "Your last ride was a big one"
@@ -232,67 +224,30 @@ internal fun lastDone(at: Long?) = if (at == null) "Not done yet" else "Last don
 
 fun PastSession.date(): LocalDate = Instant.ofEpochSecond(session.startedAt).atZone(ZoneId.systemDefault()).toLocalDate()
 
-private val SQUARE = 16.dp
-private val SQUARES_MIDDLE = 26.dp
-private val SQUARES_BELOW = 18.dp
 private val dateFormat = java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d")
 
-/** Puts a line of text, as tall as it is given, with the middle of its capitals at [middle] from the top, which the letters under the squares don't move. */
-private fun Modifier.capsOn(middle: Dp, size: TextUnit) = layout { measurable, constraints ->
-    val line = measurable.measure(constraints.copy(minHeight = 0))
-    val y = middle.roundToPx() + (size.toPx() * CAPS / 2).roundToInt() - line[FirstBaseline]
-    layout(line.width, if (constraints.hasBoundedHeight) constraints.maxHeight else maxOf(0, y + line.height)) { line.place(0, y) }
-}
-
-/** How tall capitals are, for the size of a font. */
-private const val CAPS = 0.7f
-
-/** The least that something done is shaded, so that it doesn't look like a day off. */
-private const val FAINTEST = 0.15f
-
-/**
- * How you slept, or how the last days compare if that isn't known. Next to it a square for each of
- * the last seven days, shaded by its load: the most of them is solid.
- */
+/** The date, and under it last night at one edge and the strain so far today at the other. Without a night there is only the strain. */
 @Composable
-private fun Days(stats: Stats, activities: List<Activity>, exercises: List<Exercise>, sports: Sports, sleep: SleepLog, today: LocalDate, nav: Navigator) {
-    val days = (6L downTo 0L).map { today.minusDays(it) }
-    val loads = remember(stats, activities, exercises, sports.ftp, today) { stats.loadByDay(activities, exercises, sports.ftp).filterKeys { it in days } }
-    val most = loads.values.maxOrNull()?.takeIf { it > 0 } ?: 1.0
+private fun DayLine(stats: Stats, activities: List<Activity>, exercises: List<Exercise>, sports: Sports, sleep: SleepLog, today: LocalDate, nav: Navigator) {
+    val strain = remember(stats, activities, exercises, sports.ftp, today) { stats.loadByDay(activities, exercises, sports.ftp)[today] ?: 0.0 }.roundToInt()
     val night = sleep[today]?.minutes
-    val state = remember(stats, activities, exercises, sports.ftp, today) { stats.load(activities, exercises, sports.ftp, today).state }
-    Row(
-        Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp).height(IntrinsicSize.Min),
-    ) {
-        // The date is on the line of the letters under the squares.
+    // Of the night alone, as on its page.
+    val short = remember(sleep, today) { sleep.on(today)?.let { it.nightIsShort && it.copy(debt = 0).level >= SleepLevel.Short } == true }
+    Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
+        Note(today.format(dateFormat), Modifier.padding(horizontal = MARGIN))
+        // Each half opens its own page.
         @Composable
-        fun RowScope.figure(value: String?, meaning: String, open: () -> Unit) = Box(
-            Modifier.weight(1f).fillMaxHeight().then(if (value == null) Modifier else Modifier.clickable(onClick = open)).padding(start = MARGIN),
+        fun RowScope.half(name: String, value: String, ink: Color, end: Boolean, open: () -> Unit) = Box(
+            Modifier.weight(1f).clickable(onClick = open).heightIn(min = 48.dp).padding(horizontal = MARGIN), if (end) Alignment.CenterEnd else Alignment.CenterStart,
         ) {
-            if (value != null) Row(Modifier.fillMaxHeight().capsOn(SQUARES_MIDDLE, type.titleLarge.fontSize)) {
-                Text(value, Modifier.alignByBaseline(), style = type.titleLarge, maxLines = 1)
-                Note(meaning, Modifier.alignByBaseline().padding(start = 6.dp))
+            Row {
+                Note(name, Modifier.alignByBaseline().padding(end = 8.dp), type.bodyLarge)
+                Text(value, Modifier.alignByBaseline(), style = type.titleMedium, color = ink, maxLines = 1)
             }
-            Note(today.format(dateFormat), Modifier.align(Alignment.BottomStart).padding(bottom = SQUARES_BELOW), type.labelSmall)
         }
-        if (night != null) figure("%d:%02d".format(night / 60, night % 60), "sleep") { nav.openSleep(SleepLead.Night) } else figure(state?.name, "3-day strain") { nav.open("load") }
-        Row(
-            Modifier.clickable { nav.open("load") }.clearAndSetSemantics { contentDescription = "Strain of the last 7 days" }.padding(start = 16.dp, end = MARGIN, top = SQUARES_MIDDLE - SQUARE / 2, bottom = SQUARES_BELOW), horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            days.forEach { day ->
-                val load = loads[day]
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        Modifier.size(SQUARE)
-                            .then(if (load == null) Modifier else Modifier.background(colors.primary.copy(alpha = maxOf(FAINTEST, (load / most).toFloat()))))
-                            .then(if (load != null && day != today) Modifier else Modifier.border(1.dp, if (day == today) colors.onSurface else colors.outlineVariant))
-                    )
-                    Text(
-                        day.dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.getDefault()), Modifier.padding(top = 4.dp),
-                        style = type.labelSmall, color = if (day == today) colors.onSurface else colors.onSurfaceVariant,
-                    )
-                }
-            }
+        Row(Modifier.fillMaxWidth()) {
+            if (night != null) half("Sleep", slept(night), if (short) attention else colors.onSurface, false) { nav.openSleep(SleepLead.Night) }
+            half("Strain", "$strain", if (strain == 0) colors.onSurfaceVariant else colors.onSurface, night != null) { nav.openStrain(StrainLead.Day) }
         }
     }
 }

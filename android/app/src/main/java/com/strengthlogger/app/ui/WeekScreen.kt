@@ -65,16 +65,16 @@ const val WEEKS = 12
 fun WeekScreen(
     stats: Stats, exercises: List<Exercise>, goals: Map<String, Goal>, nav: Navigator,
     activities: List<Activity> = emptyList(), busy: Boolean = false, problem: String? = null, onRefresh: (() -> Unit)? = null,
-    sports: Sports = Sports(), sleep: SleepLog = SleepLog(), onCommute: (Activity, Boolean) -> Unit = { _, _ -> }, onDelete: (Cardio) -> Unit = {},
+    sports: Sports = Sports(), sleep: SleepLog = SleepLog(), onCommute: (Activity, Boolean) -> Unit = { _, _ -> }, soFar: Stats = stats,
 ) {
-    val page = @Composable { trouble: String? -> WeekPage(stats, exercises, goals, nav, activities, trouble, sports, sleep, onCommute, onDelete) }
+    val page = @Composable { trouble: String? -> WeekPage(stats, exercises, goals, nav, activities, trouble, sports, sleep, onCommute, soFar) }
     Refreshable(busy, onRefresh) { page(problem.takeIf { onRefresh != null }) }
 }
 
 @Composable
 private fun WeekPage(
     stats: Stats, exercises: List<Exercise>, goals: Map<String, Goal>, nav: Navigator, activities: List<Activity>, problem: String?,
-    sports: Sports, sleep: SleepLog, onCommute: (Activity, Boolean) -> Unit, onDelete: (Cardio) -> Unit,
+    sports: Sports, sleep: SleepLog, onCommute: (Activity, Boolean) -> Unit, soFar: Stats,
 ) {
     val today = LocalDate.now()
     val weeks = remember(stats, activities, exercises, sports.ftp, today) {
@@ -119,7 +119,7 @@ private fun WeekPage(
         }
         item(key = "load") {
             if (sleep.average(week.start, week.start.plusDays(6)) == null) Spacer(Modifier.height(16.dp)) else SectionLabel("Strain and sleep")
-            LoadRow(week, weeks.maxOf { it.load }, stats, activities, exercises, sports, current, nav)
+            LoadRow(week, soFar, activities, exercises, sports, current, nav)
             SleepRows(week, sleep, nav)
         }
         if (stats.sessions.isNotEmpty()) item(key = "stats") {
@@ -141,7 +141,7 @@ private fun WeekPage(
             if (one is PastSession) {
                 val records = remember(stats) { stats.records(one.session.id).size }
                 PastRow(one, records) { nav.open("past", one.session.id) }
-            } else ActivityRow(one as Activity, onCommute, onDelete)
+            } else ActivityRow(one as Activity, nav, onCommute)
         }
         item {
             LogCardioRow(nav)
@@ -162,7 +162,7 @@ private class Found(val past: PastSession? = null, val sets: List<SessionSet> = 
 
 /** Everything there is but commutes, by month. Searching for an exercise also shows what you did of it. */
 @Composable
-fun LogScreen(stats: Stats, nav: Navigator, activities: List<Activity> = emptyList(), onCommute: (Activity, Boolean) -> Unit = { _, _ -> }, onDelete: (Cardio) -> Unit = {}) {
+fun LogScreen(stats: Stats, nav: Navigator, activities: List<Activity> = emptyList(), onCommute: (Activity, Boolean) -> Unit = { _, _ -> }) {
     var query by rememberSaveable { mutableStateOf("") }
     val found = remember(stats, query) {
         if (query.isBlank()) stats.sessions.map { Found(it) }
@@ -181,7 +181,7 @@ fun LogScreen(stats: Stats, nav: Navigator, activities: List<Activity> = emptyLi
             rows.groupBy { YearMonth.from(Instant.ofEpochSecond(it.at).atZone(ZoneId.systemDefault())) }.forEach { (month, rows) ->
                 stickyLabel(month.format(if (month.year == LocalDate.now().year) thisYear else otherYears))
                 items(rows, key = { it.activity?.key ?: it.past!!.session.id }) { one ->
-                    one.activity?.let { ActivityRow(it, onCommute, onDelete) }
+                    one.activity?.let { ActivityRow(it, nav, onCommute) }
                     one.past?.let { past ->
                         val records = remember(stats, past) { stats.records(past.session.id).size }
                         PastRow(past, records, one.sets) { nav.open("past", past.session.id) }
@@ -291,7 +291,7 @@ private fun DayStrip(week: Week, kinds: Map<LocalDate, List<Kind>>, onClick: (()
     }
 }
 
-/** A square for what was done here, like on Today, and an outline for the rest. */
+/** A square for what was done here and an outline for the rest. */
 @Composable
 private fun Mark(kind: Kind, side: Dp) {
     val ink = colors.primary
@@ -319,16 +319,17 @@ private fun Mark(kind: Kind, side: Dp) {
 
 /** Something from Strava, which also has the rest of it, or something you typed in. */
 @Composable
-private fun ActivityRow(activity: Activity, onCommute: (Activity, Boolean) -> Unit, onDelete: (Cardio) -> Unit) {
+private fun ActivityRow(activity: Activity, nav: Navigator, onCommute: (Activity, Boolean) -> Unit) {
     val mine = activity.logged
     val context = LocalContext.current
-    DayRow(activity.date(), Modifier.opening(activity)) {
+    DayRow(activity.date(), Modifier.opening(activity, nav)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(activity.heading, Modifier.weight(1f), style = type.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val commute = (if (activity.isCommute) "Not a commute" else "Mark as commute") to { onCommute(activity, !activity.isCommute) }
             val canBe = activity.isCommute || activity.canBeCommute && (activity.ownCommute != null || activity.meters < COMMUTE_MAYBE && activity.movingSec < 3600)
-            val actions = listOfNotNull(if (mine == null) ON_STRAVA to { context.showOnStrava(activity) } else null, commute.takeIf { canBe }, mine?.let { "Delete" to { onDelete(it) } })
-            Box(Modifier.padding(start = 12.dp).tucked()) { ActionMenu("Options for ${activity.label}", *actions.toTypedArray(), bold = ON_STRAVA) }
+            val actions = listOfNotNull(ON_STRAVA to { context.showOnStrava(activity) }, commute.takeIf { canBe })
+            // What you typed in has them on its own page.
+            if (mine == null) Box(Modifier.padding(start = 12.dp).tucked()) { ActionMenu("Options for ${activity.label}", *actions.toTypedArray(), bold = ON_STRAVA) }
         }
         activity.title?.let { Note(it) }
         Note(activity.figures().joinToString("  ·  "))
@@ -336,18 +337,18 @@ private fun ActivityRow(activity: Activity, onCommute: (Activity, Boolean) -> Un
     }
 }
 
-/** A tap shows it on Strava, if that is where it is from. */
+/** A tap shows it on Strava, or its own page if you typed it in. */
 @Composable
-internal fun Modifier.opening(activity: Activity): Modifier {
+internal fun Modifier.opening(activity: Activity, nav: Navigator): Modifier {
     val context = LocalContext.current
-    if (activity.logged != null) return this
+    activity.logged?.let { return clickable { nav.open("logged", it.id) } }
     return clickable(onClickLabel = ON_STRAVA) { context.showOnStrava(activity) }
 }
 
 /** Worded as Strava asks for, which also wants it bold, underlined or orange. */
-private const val ON_STRAVA = "View on Strava"
+internal const val ON_STRAVA = "View on Strava"
 
-private fun Context.showOnStrava(activity: Activity) {
+internal fun Context.showOnStrava(activity: Activity) {
     try {
         startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.strava.com/activities/${activity.id}")))
     } catch (_: ActivityNotFoundException) {
@@ -358,7 +359,7 @@ private fun Context.showOnStrava(activity: Activity) {
 private val Activity.heading get() = if (isCommute) "Commute" else label
 
 /** A three dot button that takes up no more than its dots, so that it fits a line of text and ends where the line does. It can still be tapped all around them. */
-private fun Modifier.tucked() = layout { measurable, constraints ->
+internal fun Modifier.tucked() = layout { measurable, constraints ->
     val all = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0, maxHeight = Constraints.Infinity))
     val around = 13.dp.roundToPx()
     layout(all.width - around - 16.dp.roundToPx(), all.height - 2 * around) { all.place(-around, -around) }

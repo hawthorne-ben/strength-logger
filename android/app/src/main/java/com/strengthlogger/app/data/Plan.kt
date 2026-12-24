@@ -46,6 +46,8 @@ data class TodayPlan(
     val sleep: SleepState? = null,
     /** When lifting last tired your legs, if they still are. */
     val legDay: LocalDate? = null,
+    /** What the last days came to, if that was a lot. */
+    val heavy: Load? = null,
 )
 
 /** How far back rides say something about the next one. */
@@ -87,7 +89,8 @@ fun Stats.todayPlan(
     val climbSoon = sports.goals[Kind.Climb]?.let { goal -> waited(Kind.Climb)?.let { it >= goal.maxGapDays - 1 } } == true
     val ranked = nextUp(templates, exercises, goals, today, zone, strained, slept?.severity ?: 0.0, if (climbSoon) CLIMBING_MUSCLES else emptySet())
     val resting = justTrained(exercises, today, zone) + strained
-    val heavy = load(activities, exercises, sports.ftp, today, zone).state == LoadState.High
+    val load = load(activities, exercises, sports.ftp, today, zone)
+    val heavy = load.state == LoadState.High
 
     val rides = activities.filter { it.kind == Kind.Ride && it.isTraining && it.date(zone) <= today }.sortedByDescending { it.startedAt }
     fun ago(one: Activity) = ChronoUnit.DAYS.between(one.date(zone), today)
@@ -141,5 +144,5 @@ fun Stats.todayPlan(
     val legDay = listOf(today, today.minusDays(1)).find { day ->
         sessions.filter { it.session.day(zone) == day }.credits(exercises).let { did -> LIFTED_LEGS.any { did[it].total().hard > 0 } }
     }?.takeIf { LIFTED_LEGS.any { it in justTrained(exercises, today, zone) } }
-    return TodayPlan(first, second, ranked.filter { it !in used }, strains.maxByOrNull { it.first.startedAt }?.first, slept?.takeIf { short }, legDay)
+    return TodayPlan(first, second, ranked.filter { it !in used }, strains.maxByOrNull { it.first.startedAt }?.first, slept?.takeIf { short }, legDay, load.takeIf { heavy })
 }

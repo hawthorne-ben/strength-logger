@@ -239,6 +239,21 @@ class MigrationTest {
         db.close()
     }
 
+    @Test fun version15KeepsNights() = runBlocking {
+        helper.createDatabase("m15.db", 15).use { it.execSQL("INSERT INTO SleepNight VALUES ('2026-12-15', 1000, 30000, 440, 60, 80, 0, 'x')") }
+        helper.runMigrationsAndValidate("m15.db", 16, true, AppDatabase.MIGRATION_15_16).close()
+        val db = open("m15.db")
+        val repo = WorkoutRepository(db)
+        assertEquals(60, repo.sleep.first().nights.single().napMinutes)
+        repo.saveNights(listOf(SleepNight("2026-12-15", 1000, 30000, 440, 60, 80, 0, "x", "50000-53600-60")))
+        val nap = repo.sleep.first().let { it.naps(it.nights.single()).single() }
+        repo.setNap(nap, false)
+        assertEquals(0, repo.sleep.first().nights.single().napMinutes)
+        repo.setNap(nap, true)
+        assertEquals(60, repo.sleep.first().nights.single().napMinutes)
+        db.close()
+    }
+
     /** Give it a copy of a real database: REAL_DB=/path/to/strength.db */
     @Test fun realDatabase() = runBlocking {
         val source = System.getenv("REAL_DB")?.let(::File)

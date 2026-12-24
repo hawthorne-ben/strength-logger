@@ -1,5 +1,7 @@
 package com.strengthlogger.app.ui
 
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
@@ -8,11 +10,15 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.strengthlogger.app.data.*
 import java.time.LocalDate
@@ -48,19 +54,40 @@ fun SportRows(week: Week, activities: List<Activity>, exercises: List<Exercise>,
     }
 }
 
-/** How the last three days compare to what is usual, or for an older week how it compares to the biggest one. */
+/** What the strain page starts with: the number you tapped to get there. */
+enum class StrainLead { Day, Week, Recent }
+
+/** To the strain page, as it was at the end of [day] if that isn't today. */
+fun Navigator.openStrain(lead: StrainLead, day: LocalDate? = null) = open("load", if (day == null || day >= LocalDate.now()) "$lead" else "$lead/$day")
+
+/** Strain a day, always on the same scale, with a mark at what is usual. */
 @Composable
-fun LoadRow(week: Week, most: Double, stats: Stats, activities: List<Activity>, exercises: List<Exercise>, sports: Sports, current: Boolean, nav: Navigator) {
-    val load = remember(stats, activities, exercises, sports.ftp) { stats.load(activities, exercises, sports.ftp) }
-    Column {
-        if (!current) BarRow("7-day strain", if (most > 0) week.load / most else 0.0, null, { nav.open("load") }) { Text("${week.load.roundToInt()}", style = type.titleMedium) }
-        else {
-            val average = load.average
-            // The middle of the line is what is usual.
-            BarRow("3-day strain", if (load.recent > 0) load.recent / (2 * (average ?: load.recent)) else 0.0, average?.let { load.usual!!.start / (2 * it)..load.usual!!.endInclusive / (2 * it) }, { nav.open("load") }) {
-                Text(load.state?.name ?: "${load.recent.roundToInt()}", style = type.titleMedium, color = if (load.state == LoadState.High) attention else colors.onSurface)
-            }
+fun StrainBar(amount: Double, usually: Double?, modifier: Modifier) = BarLine(amount / HUGE_DAY, modifier, mark = usually?.let { it / HUGE_DAY })
+
+/** The average day of that week. */
+@Composable
+fun LoadRow(week: Week, stats: Stats, activities: List<Activity>, exercises: List<Exercise>, sports: Sports, current: Boolean, nav: Navigator) {
+    val end = week.start.plusDays(6)
+    val load = remember(week.start, stats, activities, exercises, sports.ftp) { stats.load(activities, exercises, sports.ftp, end, over = !current) }
+    Row(
+        Modifier.fillMaxWidth().clickable { nav.openStrain(StrainLead.Week, end) }.padding(horizontal = MARGIN).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Strain", Modifier.width(104.dp), style = type.bodyLarge)
+        StrainBar(load.week, load.usually, Modifier.weight(1f))
+        Row(Modifier.width(84.dp), horizontalArrangement = Arrangement.End) {
+            Text("${load.week.roundToInt()}", style = type.titleMedium)
+            Note(" a day", style = type.titleMedium)
         }
+    }
+}
+
+/** Why the last days were a lot, in numbers. */
+fun Load.why(): String {
+    val usually = usually
+    return when {
+        overUsual && usually != null -> "${recentADay.roundToInt()} strain a day over the last 3 days, usually ${usually.roundToInt()}"
+        huge != null -> "${huge.roundToInt()} strain in one day"
+        else -> "${lastTwo.first.roundToInt()} and ${lastTwo.second.roundToInt()} strain in two days"
     }
 }
 
@@ -85,7 +112,7 @@ fun SportLedger(week: Week, others: List<Activity>, exercises: List<Exercise>, s
     Column(Modifier.padding(bottom = 8.dp)) {
         SectionLabel("Strain by sport")
         amounts.forEach { (kind, amount) ->
-            BarRow(kind.name, amount / amounts.first().second, null, { nav.open("load") }) { Text("${amount.roundToInt()}", style = type.titleMedium) }
+            BarRow(kind.name, amount / amounts.first().second, null, { nav.openStrain(StrainLead.Week, week.start.plusDays(6)) }) { Text("${amount.roundToInt()}", style = type.titleMedium) }
         }
     }
 }
@@ -151,51 +178,133 @@ private fun FtpField(ftp: Int?, onFtp: (Int?) -> Unit) {
     }
 }
 
-private val weekday = DateTimeFormatter.ofPattern("EEEE")
 private val monthDay = DateTimeFormatter.ofPattern("MMM d")
 
-/** How the last three days compare to what is usual, how that has been going, and what it is made of, day by day. */
+/** Something you typed in: what you said about it, what it came to, and whether it is on Strava. */
 @Composable
-fun LoadScreen(stats: Stats, activities: List<Activity>, exercises: List<Exercise>, sports: Sports, nav: Navigator) {
-    val load = remember(stats, activities, exercises, sports) { stats.load(activities, exercises, sports.ftp) }
-    val known = remember(exercises) { exercises.associateBy { it.name.lowercase() } }
-    val today = LocalDate.now()
-    val days = remember(stats, activities, known, sports, today) {
-        (0L..6L).map { today.minusDays(it) }.map { day ->
-            day to stats.sessions.filter { it.date() == day }.map { Triple(it.session.name, it.load(known), it.session.id as String?) } +
-                activities.filter { it.date() == day }.map { Triple(if (it.isCommute) "Commute" else it.label, it.load(sports.ftp), null) }
-        }.filter { it.second.isNotEmpty() }
+fun LoggedScreen(id: String, sports: Sports, sleep: SleepLog, nav: Navigator, onDelete: (Cardio) -> Unit) {
+    // One just deleted stays until the page is gone.
+    var seen by remember { mutableStateOf<Cardio?>(null) }
+    val found = sports.cardio.find { it.id == id }
+    SideEffect { if (found != null) seen = found }
+    val one = found ?: seen ?: return
+    val activity = one.activity()
+    val context = LocalContext.current
+    var deleting by remember { mutableStateOf(false) }
+    Page(
+        one.label, nav::back,
+        action = {
+            val actions = listOfNotNull(if (one.activityId != null) ON_STRAVA to { context.showOnStrava(activity) } else null, "Delete" to { deleting = true })
+            ActionMenu("Options for ${one.label}", *actions.toTypedArray(), bold = ON_STRAVA)
+        },
+    ) {
+        item {
+            Note("${dayText(one.startedAt)}, ${timeText(one.startedAt)}", Modifier.padding(start = MARGIN, end = MARGIN, bottom = 20.dp))
+            Figures("Time" to minutesText(one.minutes), "Strain" to "${activity.load(sports.ftp).roundToInt()}", "Effort" to one.effort.name)
+            val below = Modifier.padding(start = MARGIN, end = MARGIN, top = 12.dp)
+            remember(sleep, one) { sleep.on(activity.date()) }?.line()?.let { Text(it, below, style = type.bodyLarge) }
+            (one.error ?: if (one.toStrava) "Waiting to go to Strava" else if (one.activityId != null) "Sent to Strava" else null)?.let { Note(it, below, type.bodyLarge) }
+        }
     }
-    val history = remember(stats, activities, exercises, sports, today) { loadDays(stats.loadByDay(activities, exercises, sports.ftp), today) }
+    if (deleting) Confirm(
+        "Delete this ${one.label.lowercase()}?",
+        if (one.activityId != null) "Only you can delete it on Strava. Until you do, it comes back here from there." else "This can't be undone.",
+        "Delete", { deleting = false },
+    ) {
+        nav.back()
+        onDelete(one)
+    }
+}
+
+/**
+ * Strain a day, never a total, so that all of it is on one scale: it starts with [lead], then each of the last seven days,
+ * the averages next to each other, and how that has been going. With [past] it is all as it was at the end of that day.
+ * [active] is the workout under way.
+ */
+@Composable
+fun LoadScreen(
+    stats: Stats, activities: List<Activity>, exercises: List<Exercise>, sports: Sports, nav: Navigator, active: String? = null,
+    lead: StrainLead = StrainLead.Day, past: LocalDate? = null,
+) {
+    val today = past ?: LocalDate.now()
+    val over = past != null
+    val load = remember(stats, activities, exercises, sports, today) { stats.load(activities, exercises, sports.ftp, today, over = over) }
+    val byDay = remember(stats, activities, exercises, sports) { stats.loadByDay(activities, exercises, sports.ftp) }
+    val history = remember(byDay, today) { loadDays(byDay, today, over = over) }
     val lifting = remember(stats) { stats.sessions.lastOrNull()?.date() }
+    val usually = load.usually
+    val high = load.state == LoadState.High
+    var read by rememberSaveable { mutableStateOf(if (lead == StrainLead.Day) "$today" else null) }
+    // Until something is done today, the averages go up to yesterday.
+    fun over(days: Int) = "a day " + when {
+        past != null -> "over ${if (days == 7) "" else "$days days, "}${past.minusDays(days - 1L).format(monthDay)} – ${past.format(monthDay)}"
+        load.to == today -> "over the last $days days"
+        else -> "over the $days days up to yesterday"
+    }
     Page("Strain", nav::back) {
         item {
-            val period = if (load.to == today) "in the last 3 days" else "in the 3 days up to yesterday"
-            val usual = load.usual
-            if (load.state != null) BigFigure(load.state.name, "${load.recent.roundToInt()} $period") else BigFigure("${load.recent.roundToInt()}", period)
-            when {
-                usual != null -> "Usually ${usual.start.roundToInt()} to ${usual.endInclusive.roundToInt()}"
-                load.knownFrom != null -> "What is usual shows from ${load.knownFrom.format(monthDay)}"
-                else -> null
-            }?.let { Note(it, Modifier.padding(horizontal = MARGIN), type.bodyLarge) }
-            // High for another reason than the total.
-            if (load.state == LoadState.High && (usual == null || load.recent <= usual.endInclusive)) Note(
-                load.huge?.let { "${it.roundToInt()} of it in one day" } ?: "Two big days in a row", Modifier.padding(horizontal = MARGIN), type.bodyLarge,
+            val amount = when (lead) { StrainLead.Day -> byDay[today] ?: 0.0; StrainLead.Week -> load.week; StrainLead.Recent -> load.recentADay }
+            BigFigure(
+                "${amount.roundToInt()}", when (lead) { StrainLead.Day -> past?.format(monthDay) ?: "today"; StrainLead.Week -> over(7); StrainLead.Recent -> over(3) },
+                if (lead == StrainLead.Recent && high) attention else colors.onSurface,
             )
-            val average = load.average
-            if (usual != null && average != null) BarLine(
-                load.recent / (2 * average), Modifier.fillMaxWidth().padding(start = MARGIN - 4.dp, end = MARGIN - 4.dp, top = 16.dp), usual.start / (2 * average)..usual.endInclusive / (2 * average),
-            )
+            // High for another reason than the average.
+            if (lead == StrainLead.Recent && high && !load.overUsual) Text(load.why(), Modifier.padding(horizontal = MARGIN), style = type.bodyLarge)
+            if (usually != null) Note("Usually ${usually.roundToInt()}" + if (lead == StrainLead.Day) " a day" else "", Modifier.padding(horizontal = MARGIN), type.bodyLarge)
+            StrainBar(amount, usually, Modifier.fillMaxWidth().padding(start = MARGIN - 4.dp, end = MARGIN - 4.dp, top = 16.dp))
+        }
+        item { SectionLabel(if (past == null) "Last 7 days" else "${past.minusDays(6).format(monthDay)} – ${past.format(monthDay)}") }
+        items((0L..6L).map { today.minusDays(it) }, key = { "$it" }) { day ->
+            val done = remember(stats, activities, day) { (stats.sessions.filter { it.date() == day }.map { it.session.startedAt to it } + activities.filter { it.date() == day }.map { it.startedAt to it }).sortedByDescending { it.first }.map { it.second } }
+            StrainDay(day, byDay[day] ?: 0.0, usually, done, exercises, sports, nav, active, open = read == "$day") { read = if (read == "$day") null else "$day" }
+        }
+        item {
+            SectionLabel("Average a day")
+            @Composable
+            fun line(name: String, amount: Double, ink: Color = colors.onSurface) = LineItem(name) { Text("${amount.roundToInt()}", style = type.titleMedium, color = ink) }
+            line("3 days", load.recentADay, if (high) attention else colors.onSurface)
+            line("7 days", load.week)
+            if (usually != null) line("4 weeks", usually)
+            else if (load.knownFrom != null) Note("Compares from ${load.knownFrom.format(monthDay)}", Modifier.padding(start = MARGIN, end = MARGIN, top = 12.dp))
         }
         if (history.any { it.average != null }) item(key = "trend") {
             SectionLabel("7-day average")
             LoadChart(history, lifting)
         }
-        days.forEach { (day, rows) ->
-            item(key = "$day") { SectionLabel(when (day) { today -> "Today"; today.minusDays(1) -> "Yesterday"; else -> day.format(weekday) }) }
-            items(rows) { (name, amount, id) -> LineItem(name, if (id == null) Modifier else Modifier.clickable { nav.open("past", id) }) { Text("${amount.roundToInt()}", style = type.titleMedium) } }
-        }
         item { Note("100 is about three hours of riding in the hills.", Modifier.padding(start = MARGIN, end = MARGIN, top = 16.dp)) }
+    }
+}
+
+private val dayName = DateTimeFormatter.ofPattern("EEE d")
+
+/** One day on the same scale as the others. Tapping it shows what it came from. */
+@Composable
+private fun StrainDay(
+    day: LocalDate, amount: Double, usually: Double?, done: List<Any>, exercises: List<Exercise>, sports: Sports, nav: Navigator, active: String?, open: Boolean, onClick: () -> Unit,
+) = Column(Modifier.fillMaxWidth()) {
+    val known = remember(exercises) { exercises.associateBy { it.name.lowercase() } }
+    val today = day == LocalDate.now()
+    val label = if (today) "Today" else day.format(dayName)
+    Row(
+        Modifier.fillMaxWidth().clickable(done.isNotEmpty(), onClickLabel = if (open) "Hide activities" else "Show activities", onClick = onClick)
+            .clearAndSetSemantics { contentDescription = "$label: ${amount.roundToInt()} strain" }.padding(horizontal = MARGIN).heightIn(min = 40.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, Modifier.width(60.dp), style = type.bodyMedium, color = if (today) colors.onSurface else colors.onSurfaceVariant)
+        StrainBar(amount, usually, Modifier.weight(1f))
+        Text("${amount.roundToInt()}", Modifier.width(44.dp), style = type.titleMedium, textAlign = TextAlign.End, color = if (done.isEmpty()) colors.onSurfaceVariant else colors.onSurface)
+    }
+    AnimatedVisibility(open && done.isNotEmpty(), enter = expandVertically(tween(Motion.MOVE)) + fadeIn(tween(Motion.MOVE)), exit = shrinkVertically(tween(Motion.MOVE)) + fadeOut(tween(Motion.QUICK))) {
+        Column(Modifier.padding(bottom = 8.dp)) {
+            for (one in done) {
+                val (name, part) = if (one is PastSession) one.session.name to one.load(known) else (one as Activity).let { (if (it.isCommute) "Commute" else it.label) to it.load(sports.ftp) }
+                val to = if (one is PastSession) Modifier.clickable { if (one.session.id == active) nav.toSession() else nav.open("past", one.session.id) } else Modifier.opening(one as Activity, nav)
+                Row(to.fillMaxWidth().padding(start = MARGIN + 60.dp, end = MARGIN).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(name, Modifier.weight(1f), style = type.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Note("${part.roundToInt()}", style = type.bodyLarge)
+                }
+            }
+        }
     }
 }
 

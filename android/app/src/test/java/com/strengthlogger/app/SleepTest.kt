@@ -54,6 +54,19 @@ class SleepTest {
         assertNull("and it says nothing about last night", SleepLog(nights(listOf(slept(0, 14.0, 14.75)))).on(today)!!.night)
     }
 
+    @Test fun whatWasNoNapDoesNotCount() {
+        // A nap, and a watch that then lay on a table.
+        val day = one(slept(0, -1.0, 6.0), slept(0, 14.0, 14.75), slept(0, 15.5, 17.5))
+        assertEquals(420 to 165, day.minutes to day.napMinutes)
+        val (nap, table) = SleepLog(listOf(day)).naps(day)
+        assertEquals(listOf(45, 120), listOf(nap.minutes, table.minutes))
+        val log = SleepLog(listOf(day), listOf(NotNap(table.from + 60, table.to - 120)))
+        assertEquals("also if its times changed a little", listOf(true, false), log.naps(day).map { it.counts })
+        assertEquals(45, log[today]!!.napMinutes)
+        assertEquals(0 to 0, SleepLog(listOf(day), listOf(NotNap(nap.from, table.to))).let { it[today]!!.napMinutes to it.on(today)!!.nap })
+        assertEquals("from before the times were kept", 165, SleepLog(listOf(day.copy(naps = ""))).let { assertEquals(emptyList<Nap>(), it.naps(it[today]!!)); it[today]!!.napMinutes })
+    }
+
     @Test fun onlyOneAppCounts() {
         val both = listOf(slept(0, -1.0, 7.0, "phone"), slept(0, -0.5, 6.5, "pebble"))
         assertEquals("phone" to 480, nights(both).single().let { it.source to it.minutes })

@@ -29,25 +29,33 @@ fun usualGoal(sport: Kind) = when (sport) {
 
 val Cardio.label get() = if (indoor && kind == Kind.Ride) "Indoor ride" else kind.name
 
-private fun Cardio.activity() = Activity(activityId ?: 0, kind.name, "", startedAt, minutes * 60, 0.0, 0.0, indoor = indoor, logged = this)
+internal fun Cardio.activity() = Activity(activityId ?: 0, kind.name, "", startedAt, minutes * 60, 0.0, 0.0, indoor = indoor, logged = this)
 
 /**
  * Puts what you typed in between what is on Strava, and leaves out what would be there twice. What
  * went there from here keeps your own version, as that says how hard it was. If something else
- * recorded the same ride after all, that one knows more.
+ * recorded the same ride after all, that one knows more. Each can only be one of those you typed in.
  */
 fun List<Activity>.withOwn(sports: Sports, zone: ZoneId = ZoneId.systemDefault()): List<Activity> {
     val sent = sports.cardio.mapNotNullTo(HashSet()) { it.activityId }
     val others = filter { it.id !in sent }.map { one -> sports.commutes[one.id]?.let { one.copy(ownCommute = it) } ?: one }
-    val typed = sports.cardio.map { it.activity() }.filter { mine -> others.none { it.isSameAs(mine, zone) } }
+    val recorded = others.toMutableList()
+    val typed = sports.cardio.map { it.activity() }.filter { mine ->
+        val same = recorded.filter { it.isSameAs(mine, zone) }.minByOrNull { abs(it.startedAt - mine.startedAt) }
+        if (same != null) recorded -= same
+        same == null
+    }
     return (others + typed).sortedByDescending { it.startedAt }
 }
 
-/** At the same time, or as long on the same day, since you type it in afterwards. */
+/**
+ * About as long at the same time, or just as long on the same day, since you type it in afterwards. A ride that went
+ * somewhere is never one you did indoors, whenever that was: a commute can be left running through it.
+ */
 private fun Activity.isSameAs(typed: Activity, zone: ZoneId): Boolean {
-    if (kind != typed.kind) return false
+    if (kind != typed.kind || typed.indoor && !indoor && meters > 0) return false
     val together = startedAt < typed.startedAt + typed.movingSec + SLACK_SEC && typed.startedAt < startedAt + movingSec + SLACK_SEC
-    return together || date(zone) == typed.date(zone) && abs(movingSec - typed.movingSec) <= 0.1 * typed.movingSec
+    return together && movingSec in typed.movingSec / 2..typed.movingSec * 2 || date(zone) == typed.date(zone) && abs(movingSec - typed.movingSec) <= 0.1 * typed.movingSec
 }
 
 private const val SLACK_SEC = 900

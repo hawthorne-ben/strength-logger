@@ -19,15 +19,23 @@ import kotlinx.coroutines.flow.Flow
 
 @Database(
     entities = [Template::class, TemplateSet::class, Session::class, SessionSet::class, CustomExercise::class, StravaUpload::class, Bodyweight::class, MuscleGoal::class, OwnShares::class, OwnSide::class, OwnMost::class,
-        SportGoal::class, Cardio::class, OwnCommute::class, Setting::class, SleepNight::class],
-    version = 15,
+        SportGoal::class, Cardio::class, OwnCommute::class, Setting::class, SleepNight::class, NotNap::class],
+    version = 16,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): WorkoutDao
 
     companion object {
         fun builder(context: Context, name: String) = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)
+
+        /** When naps were, and which weren't any. */
+        val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE SleepNight ADD COLUMN naps TEXT NOT NULL DEFAULT ''")
+                db.execSQL("CREATE TABLE NotNap (startedAt INTEGER NOT NULL, endedAt INTEGER NOT NULL, PRIMARY KEY(startedAt))")
+            }
+        }
 
         /** Machines that don't go any heavier. */
         val MIGRATION_14_15 = object : Migration(14, 15) {
@@ -413,6 +421,11 @@ interface WorkoutDao {
     @Query("SELECT * FROM SleepNight") suspend fun allNights(): List<SleepNight>
     @Upsert suspend fun upsertNights(nights: List<SleepNight>)
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertNewNights(nights: List<SleepNight>)
+    @Query("SELECT * FROM NotNap") fun notNaps(): Flow<List<NotNap>>
+    @Query("SELECT * FROM NotNap") suspend fun allNotNaps(): List<NotNap>
+    @Upsert suspend fun upsert(nap: NotNap)
+    @Query("DELETE FROM NotNap WHERE startedAt < :to AND endedAt > :from") suspend fun clearNotNaps(from: Long, to: Long)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertNew(nap: NotNap): Long
 
     // ---- Strava ----
 

@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -307,8 +308,8 @@ fun flatText(plateau: Plateau) = "No progress in ${countText(plateau.weeks, "wee
 
 /** The one figure a screen is about. */
 @Composable
-fun BigFigure(value: String, meaning: String) {
-    Text(value, Modifier.padding(horizontal = MARGIN), style = type.displayLarge)
+fun BigFigure(value: String, meaning: String, color: Color = Color.Unspecified) {
+    Text(value, Modifier.padding(horizontal = MARGIN), style = type.displayLarge, color = color)
     Text(meaning, Modifier.padding(horizontal = MARGIN), style = type.bodyLarge)
 }
 

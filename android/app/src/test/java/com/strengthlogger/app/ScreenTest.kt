@@ -15,6 +15,8 @@ import com.strengthlogger.app.ui.GoalsScreen
 import com.strengthlogger.app.ui.SportScreen
 import com.strengthlogger.app.ui.LoadScreen
 import com.strengthlogger.app.ui.LogCardioScreen
+import com.strengthlogger.app.ui.LoggedScreen
+import com.strengthlogger.app.ui.StrainLead
 import com.strengthlogger.app.ui.BoxButton
 import com.strengthlogger.app.ui.LineField
 import com.strengthlogger.app.ui.SearchPage
@@ -364,12 +366,16 @@ class ScreenTest {
             val all = (extra + strava.filter { it.id !in gone }).withOwn(sports)
             StrengthTheme { Surface { key(shown) { when (shown) {
                 "today" -> TodayScreen(templates, stats, ExerciseLibrary.builtIn, emptyMap(), false, {}, nav, all, sports, onRefresh = { asked++ })
-                "week" -> WeekScreen(stats, ExerciseLibrary.builtIn, aims, nav, all, sports = sports, onCommute = { ride, commute -> writer { repo.setCommute(ride.id, commute) } }, onDelete = { writer { repo.deleteCardio(it.id) } })
+                "week" -> WeekScreen(stats, ExerciseLibrary.builtIn, aims, nav, all, sports = sports, onCommute = { ride, commute -> writer { repo.setCommute(ride.id, commute) } })
                 "sport" -> SportScreen(Kind.Ride, sports, nav, { writer { repo.setSportGoal(Kind.Ride, it) } }) { writer { repo.setFtp(it) } }
                 "consistency" -> ConsistencyScreen(stats, ExerciseLibrary.builtIn, aims, sports, all + listOf(34, 41, 48, 60).map { ride(100L + it, it, 18.0, 700.0, 80) }, nav)
                 "newconsistency" -> ConsistencyScreen(Stats(stats.sessions.take(1)), ExerciseLibrary.builtIn, aims, sports, all, nav)
+                "loadweek" -> LoadScreen(stats, all, ExerciseLibrary.builtIn, sports, nav, lead = StrainLead.Week)
+                "loadpast" -> LoadScreen(stats, all, ExerciseLibrary.builtIn, sports, nav, lead = StrainLead.Week, past = LocalDate.now().minusDays(7))
+                "loadhigh" -> LoadScreen(stats, all, ExerciseLibrary.builtIn, sports, nav, lead = StrainLead.Recent)
                 "load" -> LoadScreen(if (new) Stats(stats.sessions.take(1)) else stats, all, ExerciseLibrary.builtIn, sports, nav)
                 "goals" -> GoalsScreen(stats, ExerciseLibrary.builtIn, emptyMap(), sports, nav)
+                "logged" -> LoggedScreen(sports.cardio.firstOrNull()?.id ?: "", sports, SleepLog(), nav) { writer { repo.deleteCardio(it.id) } }
                 "log" -> LogCardioScreen(null, sports, true, nav) { writer { repo.addCardio(it) } }
             } } } }
         }
@@ -428,7 +434,9 @@ class ScreenTest {
         ui.onNode(showWeek).inSight().performClick()
         ui.waitUntilDoesNotExist(hasText("Last 7 days"), 5000)
         ui.waitForIdle()
-        ui.onNodeWithText("7-day strain").assertExists()
+        ui.onNodeWithText("7-day strain").assertDoesNotExist()
+        ui.onAllNodesWithText("Strain").onFirst().performClick()
+        assertEquals("load/Week/${LocalDate.now().minusDays(7)}", stack.last())
         picture("${look}_31e_week")
         ui.onNodeWithContentDescription("Week after").performClick()
         ui.waitUntilExactlyOneExists(hasText("Last 7 days"), 5000)
@@ -454,12 +462,24 @@ class ScreenTest {
 
         shown = "load"; picture("${look}_32_load")
         ui.onNodeWithText("Usually", substring = true).assertExists()
+        ui.onNodeWithText("today").assertExists()
+        val yesterday = ui.onNodeWithContentDescription(LocalDate.now().minusDays(1).format(java.time.format.DateTimeFormatter.ofPattern("EEE d")), substring = true)
+        yesterday.performClick()
+        picture("${look}_32d_load_day")
+        yesterday.performClick()
+        ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription("7-day average strain", substring = true))
+        ui.onNodeWithText("4 weeks").assertExists()
         ui.onNodeWithContentDescription("7-day average strain", substring = true).performTouchInput { click(Offset(width * 0.6f, height * 0.5f)) }
         ui.onNodeWithText("·  average", substring = true).assertExists()
         picture("${look}_32b_load")
         new = true  // three workouts, after months of rides
-        ui.waitUntilExactlyOneExists(hasText("What is usual shows from", substring = true), 5000)
+        ui.waitUntilExactlyOneExists(hasText("Compares from", substring = true), 5000)
         picture("${look}_32c_load")
+        shown = "loadweek"; picture("${look}_32e_load_week")
+        ui.onNodeWithText("a day over", substring = true).assertExists()
+        shown = "loadpast"; picture("${look}_32f_load_past")
+        ui.onNodeWithText("Today").assertDoesNotExist()
+        shown = "loadhigh"; picture("${look}_32g_load_high")
 
         shown = "today"
         ui.waitForIdle()
@@ -492,12 +512,18 @@ class ScreenTest {
         picture("${look}_36_after")
         shown = "week"
         ui.waitForIdle()
-        ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription("Options for Indoor ride"))
+        ui.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Indoor ride"))
         ui.onNode(hasScrollToNodeAction()).performTouchInput { swipeUp(height * 0.6f, height * 0.3f, 600) }
         ui.waitForIdle()
         picture("${look}_36b_week")
+        ui.onNodeWithText("Indoor ride").performClick()
+        assertEquals("logged/" + runBlocking { repo.sports.first().cardio.single().id }, stack.last())
+        shown = "logged"; picture("${look}_36c_logged")
+        for (one in listOf("45m", "43", "Hard", "Waiting to go to Strava")) ui.onNodeWithText(one).assertExists()
         ui.onNodeWithContentDescription("Options for Indoor ride").performClick()
-        ui.onNodeWithText("Delete").assertExists()
+        ui.onNodeWithText("View on Strava").assertDoesNotExist()
+        ui.onNodeWithText("Delete").performClick()
+        ui.onNodeWithText("This can't be undone.").assertExists()
         ui.onNodeWithText("Delete").performClick()
         ui.waitUntil(5000) { runBlocking { repo.sports.first().cardio.isEmpty() } }
 

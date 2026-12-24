@@ -64,6 +64,9 @@ private const val NIGHT = 180 * 60L
 private const val SHORT_NIGHT = 90 * 60L
 private const val NAP = 20 * 60L
 
+/** Being awake for longer than this makes two naps of it, so that one of them can be wrong. */
+private const val NAP_GAP = 600L
+
 /** One stretch of sleep as an app recorded it, in epoch seconds. [asleep] leaves out being awake in between. */
 data class Slumber(val from: Long, val to: Long, val asleep: List<LongRange>, val still: List<LongRange>?, val offsetSec: Int, val source: String) {
     private fun local(at: Long) = Instant.ofEpochSecond(at).atOffset(ZoneOffset.ofTotalSeconds(offsetSec))
@@ -86,6 +89,20 @@ private fun List<LongRange>.length(): Long {
     return sum
 }
 
+/** What was asleep, in pieces with no more than [NAP_GAP] between them. */
+private fun List<Slumber>.naps(): List<Nap> = flatMap { it.asleep }.sortedBy { it.first }.fold(emptyList<List<LongRange>>()) { done, one ->
+    val last = done.lastOrNull()
+    if (last != null && one.first - last.maxOf { it.last } <= NAP_GAP) done.dropLast(1) + listOf(last + listOf(one)) else done + listOf(listOf(one))
+}.map { piece -> Nap(piece.first().first, piece.maxOf { it.last }, (piece.length() / 60).toInt()) }
+
+/** One nap, in epoch seconds, and how many [minutes] of it were asleep. */
+data class Nap(val from: Long, val to: Long, val minutes: Int, val counts: Boolean = true)
+
+/** Empty for those saved before it was known when they were. */
+val SleepNight.napList get() = naps.split(',').mapNotNull { one ->
+    one.split('-').mapNotNull { it.toLongOrNull() }.takeIf { it.size == 3 }?.let { (from, to, minutes) -> Nap(from, to, minutes.toInt()) }
+}
+
 /**
  * Makes nights out of what was recorded. Of each day, the longest sleep is the night if it is three
  * hours or more, or half that and it lasted into the morning. The rest are naps, and so is all of it
@@ -101,18 +118,20 @@ fun nights(recorded: List<Slumber>, preferred: Set<String> = emptySet()): List<S
     fun List<Slumber>.length() = flatMap { it.asleep }.length()
     val longest = blocks.maxBy { it.length() }
     val night = longest.takeIf { one -> one.length() >= NIGHT || one.length() >= SHORT_NIGHT && one.any { it.lastsIntoMorning } }
-    val naps = blocks.filter { it !== night }.map { it.length() }.filter { it >= NAP }.sum()
+    val others = blocks.filter { it !== night && it.length() >= NAP }
+    val naps = others.sumOf { it.length() }
     if (night == null && naps == 0L) return@mapNotNull null
     SleepNight(
         "$day", night?.first()?.from, night?.maxOf { it.to }, night?.let { (it.length() / 60).toInt() }, (naps / 60).toInt(),
         night?.mapNotNull { it.still }?.ifEmpty { null }?.let { (it.flatten().length() / 60).toInt() }, longest.last().offsetSec, source,
+        others.flatMap { it.naps() }.joinToString(",") { "${it.from}-${it.to}-${it.minutes}" },
     )
 }.sortedBy { it.day }
 
 val SleepNight.date: LocalDate get() = LocalDate.parse(day)
 
 /** Minutes after 6 PM the evening before, on the clock where you were. Goes on past midnight, so it can be averaged. */
-private fun SleepNight.clock(at: Long) = ((at + offsetSec - date.minusDays(1).atTime(18, 0).toEpochSecond(ZoneOffset.UTC)) / 60).toInt()
+internal fun SleepNight.clock(at: Long) = ((at + offsetSec - date.minusDays(1).atTime(18, 0).toEpochSecond(ZoneOffset.UTC)) / 60).toInt()
 val SleepNight.bedClock get() = bedAt?.let(::clock)
 val SleepNight.wakeClock get() = wokeAt?.let(::clock)
 
@@ -172,9 +191,15 @@ data class SleepWeek(val from: LocalDate, val to: LocalDate, val minutes: Int?, 
 private const val TREND_FROM = 20
 private const val DEBT_TREND_FROM = 60
 
-class SleepLog(all: List<SleepNight> = emptyList()) {
-    val nights = all.sortedBy { it.day }
-    private val byDay = all.associateBy { it.date }
+class SleepLog(all: List<SleepNight> = emptyList(), private val notNaps: List<NotNap> = emptyList()) {
+    /** Their nap minutes are without what wasn't a nap. */
+    val nights = all.map { night -> naps(night).let { naps -> if (naps.all { it.counts }) night else night.copy(napMinutes = naps.filter { it.counts }.sumOf { it.minutes }) } }.sortedBy { it.day }
+    private val byDay = nights.associateBy { it.date }
+
+    /** One doesn't count if most of it was said not to be a nap. When it was can still change a little when it is read again. */
+    fun naps(night: SleepNight): List<Nap> = night.napList.map { nap ->
+        nap.copy(counts = notNaps.none { 2 * (minOf(it.endedAt, nap.to) - maxOf(it.startedAt, nap.from)) > nap.to - nap.from })
+    }
 
     operator fun get(day: LocalDate) = byDay[day]
 
@@ -265,6 +290,6 @@ class SleepLog(all: List<SleepNight> = emptyList()) {
 
     private fun Int.toFives() = (this / 5.0).roundToInt() * 5
 
-    override fun equals(other: Any?) = other is SleepLog && other.nights == nights
+    override fun equals(other: Any?) = other is SleepLog && other.nights == nights && other.notNaps == notNaps
     override fun hashCode() = nights.hashCode()
 }

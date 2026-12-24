@@ -124,11 +124,12 @@ private fun Week.shares(measure: Measure, exercises: List<Exercise>): Map<String
     Measure.Load -> emptyMap()  // not all of it is from lifting
 }
 
-/** Filled up to [filled], where 1 is all of it, on a line that is thicker where the [goal] is. */
+/** Filled up to [filled], where 1 is all of it, on a line that is thicker where the [goal] is. A [mark] is one place on it. */
 @Composable
-fun BarLine(filled: Double, modifier: Modifier, goal: ClosedFloatingPointRange<Double>? = null) {
+fun BarLine(filled: Double, modifier: Modifier, goal: ClosedFloatingPointRange<Double>? = null, mark: Double? = null) {
     val ink = colors.primary
     val rule = colors.outlineVariant
+    val faint = colors.outline
     Canvas(modifier.height(14.dp).padding(horizontal = 4.dp)) {
         fun x(part: Double) = part.coerceIn(0.0, 1.0).toFloat() * size.width
         val middle = size.height / 2
@@ -139,6 +140,7 @@ fun BarLine(filled: Double, modifier: Modifier, goal: ClosedFloatingPointRange<D
         }
         val bar = 4.dp.toPx()
         drawRect(ink, Offset(0f, middle - bar / 2), Size(x(filled), bar))
+        if (mark != null) drawLine(faint, Offset(x(mark), 0f), Offset(x(mark), size.height), 1.5.dp.toPx())
     }
 }
 

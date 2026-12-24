@@ -1,6 +1,7 @@
 package com.strengthlogger.app
 
 import com.strengthlogger.app.data.*
+import com.strengthlogger.app.ui.why
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.LocalDate
@@ -61,6 +62,14 @@ class SportsTest {
         assertTrue("two together", big(ride(0, 100), ride(0, 100)))
     }
 
+    @Test fun theWorkoutUnderWayCountsAsYouGo() {
+        val past = lift(0, "Bench Press")
+        fun today(done: Int) = Stats(listOf(lift(1, "Bench Press"))).with(ActiveWorkout(past.session.copy(finishedAt = null), past.sets.mapIndexed { i, set -> if (i < done) set else set.copy(completedAt = null) }))
+            .loadByDay(emptyList(), ExerciseLibrary.builtIn, zone = utc)[today]
+        assertNull(today(0))
+        assertEquals(today(3)!! / 3, today(1)!!, 1e-9)
+    }
+
     @Test fun loadOfEachSport() {
         assertEquals(27.0, ride(0, 60).load(), 0.1)
         assertEquals(94.5, ride(0, 150, 900.0).load(), 0.1)
@@ -109,8 +118,15 @@ class SportsTest {
         val spin = typed(0, 45, Effort.Easy)
         fun both(vararg strava: Activity, mine: Cardio = spin) = strava.toList().withOwn(Sports(cardio = listOf(mine)), utc)
         assertEquals(2, both(ride(1, 45)).size)
-        assertEquals("recorded too", null, both(ride(0, 47)).single().logged)
-        assertEquals("the same day, as long", 1, both(ride(0, 44).copy(startedAt = at(0, 7))).size)
+        fun trainer(min: Int) = ride(0, min).copy(indoor = true)
+        assertEquals("recorded too", null, both(trainer(47)).single().logged)
+        assertEquals("without distance", 1, both(ride(0, 47, km = 0.0)).size)
+        assertEquals("the same day, as long", 1, both(trainer(44).copy(startedAt = at(0, 7))).size)
+        assertEquals("much longer", 2, both(trainer(100)).size)
+        assertEquals("a commute left running through it", 2, both(ride(0, 40, km = 8.0).copy(startedAt = at(0) - 1200)).size)
+        assertEquals("one as long outside", 2, both(ride(0, 45)).size)
+        val twice = listOf(spin, spin.copy(id = "again", startedAt = spin.startedAt + 6000))
+        assertEquals("one recorded of two", listOf("again", null), listOf(trainer(45)).withOwn(Sports(cardio = twice), utc).map { it.logged?.id })
         assertEquals("another one that day", 2, both(ride(0, 90).copy(startedAt = at(0, 6))).size)
         assertEquals("another sport", 2, both(ride(0, 45, sport = "Run")).size)
         val sent = ride(0, 45)
@@ -256,10 +272,24 @@ class SportsTest {
         assertTrue(loadDays(emptyMap(), today).isEmpty())
     }
 
+    @Test fun averagesAreADay() {
+        val rides = (0..40).map { ride(it, 60) }  // 27 each
+        fun load(done: List<Activity>, day: LocalDate = today, over: Boolean = false) = Stats().load(done, ExerciseLibrary.builtIn, null, day, utc, over)
+        load(rides).let { assertEquals(listOf(27.0, 27.0, 27.0), listOf(it.recentADay, it.week, it.usually!!).map { a -> Math.round(a * 10) / 10.0 }) }
+        assertEquals("days off count", 27.0 * 4 / 7, load(rides.filterIndexed { i, _ -> i !in 1..3 }).week, 0.01)
+        assertEquals("a morning isn't a day off", 27.0, load(rides.drop(1)).week, 0.01)
+        assertEquals("but a day in the past is", 27.0 * 6 / 7, load(rides.filterIndexed { i, _ -> i != 7 }, today.minusDays(7), over = true).week, 0.01)
+        val hard = load(rides.drop(3) + (0..2).map { ride(it, 100) })
+        assertEquals(LoadState.High to true, hard.state to hard.overUsual)
+        assertEquals("45 strain a day over the last 3 days, usually 27", hard.why())
+    }
+
     @Test fun saysWhyItIsHeavy() {
         fun load(vararg done: Activity) = Stats().load(done.toList(), ExerciseLibrary.builtIn, null, today, utc)
         assertEquals(168.0, load(ride(1, 240, 2000.0)).huge!!, 0.1)
         assertNull("two big days", load(ride(1, 150, 600.0), ride(2, 150, 600.0)).huge)
+        assertEquals("86 and 95 strain in two days", load(ride(1, 150, 900.0), ride(2, 150, 600.0)).why())
+        assertEquals("168 strain in one day", load(ride(1, 240, 2000.0)).why())
         assertEquals(today.plusDays(13), load(ride(1, 60)).knownFrom)
         assertNull(load().knownFrom)
     }
